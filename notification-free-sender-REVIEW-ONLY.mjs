@@ -1,3 +1,4 @@
+import {richNotePlainText} from './note-rich-editor.mjs';
 // Zero-fee, fail-closed CRM task/note background notification sender.
 // Enabled only by the owner-authorized GitHub scheduled workflow AND the
 // matching published CRM public sender switch. No credentials or private
@@ -164,7 +165,8 @@ async function main(){
      if(!record||!notificationEventStillRelevant(event,record,uid)){
       await receipt.update({status:'SKIPPED',skippedAt:FieldValue.serverTimestamp()});continue;
      }
-     const summary=[record.title,record.content||record.description].filter(x=>typeof x==='string')
+     const previewContent=payload.noteId?richNotePlainText(record.content,line=>line.startsWith('📎 CRM附件 ')||line.startsWith('📷')):record.content||record.description;
+     const summary=[record.title,previewContent].filter(x=>typeof x==='string')
       .join(' · ').split('\n').filter(line=>!line.startsWith('📎 CRM附件 ')&&!line.startsWith('📷')).join(' ');
      payload.preview=summary.replace(/[\u0000-\u001f]/g,' ').slice(0,160);
      const response=await webpush.sendNotification({

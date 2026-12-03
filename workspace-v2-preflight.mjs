@@ -118,7 +118,7 @@ assert.match(page,/id="refreshCloud"/);
 // Edit must scroll the owning CRM viewport when embedded, not just iframe body.
 assert.match(page,/function openEditor\(item=null\)/);
 assert.match(page,/window\.parent\.postMessage\(\{type:'HONBIN_CLOUD_NOTE_EDITOR'\},location\.origin\)/);
-assert.match(page,/\$\('noteContent'\)\.focus\(\{preventScroll:true\}\)/);
+assert.match(page,/richEditor\.focus\(\)/);
 assert.match(page,/id="notificationOverview"/);
 assert.match(page,/id="tabNotifications"/);
 assert.match(page,/<section class="notification-page" id="notificationOverview" hidden/);

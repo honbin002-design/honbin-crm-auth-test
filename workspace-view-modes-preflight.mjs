@@ -8,7 +8,7 @@ import {readFileSync} from 'node:fs';
 const html=readFileSync('workspace-v2.html','utf8');
 const fragment=(start,end)=>{const a=html.indexOf(start),b=html.indexOf(end,a);assert(a>=0&&b>a);return html.slice(a,b)};
 class Element{
- constructor(tag='div'){this.tagName=tag.toUpperCase();this.children=[];this.hidden=false;this.dataset={};this.value='';this.checked=false;this.textContent='';this.parentNode=null;this.classes=new Set();this.classList={add:x=>this.classes.add(x),remove:x=>this.classes.delete(x),contains:x=>this.classes.has(x)}}
+ constructor(tag='div'){this.tagName=tag.toUpperCase();this.children=[];this.hidden=false;this.dataset={};this.value='';this.checked=false;this.textContent='';this.parentNode=null;this.classes=new Set();this.classList={add:x=>this.classes.add(x),remove:x=>this.classes.delete(x),contains:x=>this.classes.has(x),toggle:(x,on)=>on?this.classes.add(x):this.classes.delete(x)}}
  append(...children){for(const c of children){if(c.parentNode)c.parentNode.children=c.parentNode.children.filter(x=>x!==c);c.parentNode=this;this.children.push(c)}}
  replaceChildren(...children){for(const c of this.children)c.parentNode=null;this.children=[];this.append(...children)}
  get isConnected(){return this.root||!!this.parentNode?.isConnected}
@@ -23,6 +23,8 @@ const sandbox={$,window,photoLine,attachmentLine,scope:()=>({mode:'PRIVATE'}),do
  requestAnimationFrame:f=>f(),mk:(tag,text='')=>Object.assign(new Element(tag),{textContent:text}),
  mayWrite:()=>writable,say:m=>messages.push(m),context:()=>({uid:'synthetic'}),session:()=>({uid:'synthetic'}),check:()=>{},drafts:{read:async()=>draft},items:[],current:null,pendingId:null};
 const ctx=vm.createContext(sandbox);
+vm.runInContext(readFileSync('note-rich-editor.mjs','utf8').replaceAll('export function ','function '),ctx);
+vm.runInContext("const isNoteAttachment=line=>!!(attachmentLine(line)||photoLine(line)); const richEditor={load(){},focus(){}}; function setNoteContent(value){$('noteContent').value=value;richEditor.load(value)}",ctx);
 vm.runInContext(fragment('function clearEditor(){','function draftSnap()')+fragment('let availableNoteDraft=null','async function loadNotes('),ctx);
 const run=code=>vm.runInContext(code,ctx);
 $('noteEditor').hidden=true;
