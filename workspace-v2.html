@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#205a9a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="鴻繽記事">
-<link rel="stylesheet" href="./note-rich-editor.css?v=20261203">
+<link rel="stylesheet" href="./note-rich-editor.css?v=20261203-paste">
 <style>
 :root{font:16px/1.55 -apple-system,BlinkMacSystemFont,"Noto Sans TC",sans-serif;color:#20334d;background:#f5f7fb}
 *{box-sizing:border-box}html{scroll-padding-top:18px}body{max-width:760px;margin:auto;padding:16px 14px calc(100px + env(safe-area-inset-bottom));overflow-x:hidden}
@@ -178,8 +178,8 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
   <div id="notesList"></div><div class="pager"><button class="alt" id="notePrev" type="button">上一批</button><span id="notePageStatus" role="status">第 1 批</span><button class="alt" id="noteNext" type="button">下一批</button></div></div>
   <div class="panel" id="noteEditor" hidden><h2 id="noteHeading">新增記事</h2>
    <label for="noteTitle">標題</label><input id="noteTitle" maxlength="120">
-   <label>內容</label><div id="richNoteEditor"></div><textarea id="noteContent" maxlength="30000" hidden></textarea>
-   <div id="noteAttachmentPanel" class="drive-photo-input"><label for="noteAttachmentFiles">從手機上傳照片／檔案</label><input id="noteAttachmentFiles" type="file" multiple><button id="uploadNoteAttachments" type="button">上傳選取檔案／重試</button><p id="noteAttachmentStatus" class="hint" role="status" aria-live="polite"></p><p class="hint">選取後自動上傳，照片與檔案集中保存在公司 Drive 的「CRM」資料夾；每個檔案最多 20 MB。私人內容僅本人可在 CRM 查看，共用內容依記事簿權限查看。</p><div id="noteAttachmentResults"></div></div><details><summary>已有 Google Drive 照片連結</summary><div id="notePhotoPanel" class="drive-photo-input" hidden><label for="notePhotoUrl">Google Drive 照片連結</label><input id="notePhotoUrl" type="url" inputmode="url" placeholder="貼上照片的 Google Drive 分享連結" autocomplete="off"><button type="button" id="addNotePhoto" class="alt">＋ 加入照片連結</button><p class="hint">先用 Google Drive 上傳照片，僅分享給需要查看的記事簿成員；不要設定「知道連結的任何人」。記事只保存連結，照片仍由 Drive 管理。</p></div></details>
+   <label>內容</label><p class="hint">可從手機備忘錄或電腦複製後，直接貼入內容或表格。</p><div id="richNoteEditor"></div><textarea id="noteContent" maxlength="30000" hidden></textarea>
+   <div id="noteAttachmentPanel" class="drive-photo-input"><label for="noteAttachmentFiles">從手機上傳照片／檔案</label><input id="noteAttachmentFiles" type="file" multiple><button id="uploadNoteAttachments" type="button">上傳選取檔案／重試</button><button class="alt" id="discardClipboardImages" type="button" hidden>捨棄未上傳的貼上圖片</button><p id="noteAttachmentStatus" class="hint" role="status" aria-live="polite"></p><p class="hint">選取後自動上傳，照片與檔案集中保存在公司 Drive 的「CRM」資料夾；每個檔案最多 20 MB。私人內容僅本人可在 CRM 查看，共用內容依記事簿權限查看。</p><div id="noteAttachmentResults"></div></div><details><summary>已有 Google Drive 照片連結</summary><div id="notePhotoPanel" class="drive-photo-input" hidden><label for="notePhotoUrl">Google Drive 照片連結</label><input id="notePhotoUrl" type="url" inputmode="url" placeholder="貼上照片的 Google Drive 分享連結" autocomplete="off"><button type="button" id="addNotePhoto" class="alt">＋ 加入照片連結</button><p class="hint">先用 Google Drive 上傳照片，僅分享給需要查看的記事簿成員；不要設定「知道連結的任何人」。記事只保存連結，照片仍由 Drive 管理。</p></div></details>
    <div class="row" style="margin-top:12px"><button id="saveNote">儲存</button><button id="closeNote" class="alt">返回</button></div>
    <p id="noteTiming" class="hint">記事文字先保存在本機；附件選取後上傳 Drive，按「儲存」完成雲端記事。</p>
   </div>
@@ -289,7 +289,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 <button class="float-refresh" id="refreshCloud" type="button" aria-label="重新整理共用記事、任務與通知" disabled>↻ 重新整理</button>
 <button class="back-top alt" id="backTop" type="button" aria-label="回到頁首">↑ 頁首</button>
 <script type="module">
-import {createRichEditor,parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261203';
+import {createRichEditor,parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261203-paste';
 import {firebaseConfig,firestoreReadyForRealData} from './notes-preview-config.mjs';
 import {noteService} from './firebase-note-service.mjs?v=20261029-immutable-events-v1';
 import {addDrivePhoto,photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
@@ -411,9 +411,9 @@ function tab(name,{skipTaskLoad=false,fromNotification=false}={}){
  }
 }
 const isNoteAttachment=line=>!!(attachmentLine(line)||photoLine(line));
-const richEditor=createRichEditor({root:$('richNoteEditor'),source:$('noteContent'),onChange:saveDraft,isAttachment:isNoteAttachment,attachmentLabel:line=>attachmentLine(line)?.name||'Google Drive 照片'});
+const richEditor=createRichEditor({root:$('richNoteEditor'),source:$('noteContent'),onChange:saveDraft,isAttachment:isNoteAttachment,attachmentLabel:line=>attachmentLine(line)?.name||'Google Drive 照片',canPaste:()=>mayWrite()&&!attachmentUploadBusy&&!busy,onPasteFiles:queueClipboardImages});
 function setNoteContent(value){$('noteContent').value=value;richEditor.load(value)}
-function clearEditor(){$('noteAttachmentFiles').value='';$('noteAttachmentStatus').textContent='';$('noteAttachmentResults').replaceChildren();$('noteEditor').hidden=true;$('notesPanel').classList.remove('note-editing');current=null;pendingId=null;noteEditOrigin=null;$('noteTitle').value='';setNoteContent('')}
+function clearEditor(){clipboardImages=[];$('discardClipboardImages').hidden=true;$('noteAttachmentFiles').value='';$('noteAttachmentStatus').textContent='';$('noteAttachmentResults').replaceChildren();$('noteEditor').hidden=true;$('notesPanel').classList.remove('note-editing');current=null;pendingId=null;noteEditOrigin=null;$('noteTitle').value='';setNoteContent('')}
 function draftSnap(){return {title:$('noteTitle').value,content:$('noteContent').value,active:current?{...current}:null,pendingCreateId:pendingId}}
 function saveDraft(){const c=context();if(!c||!drafts||!mayWrite()||$('noteEditor').hidden)return;void drafts.save(c,draftSnap()).catch(()=>say('本機草稿保存失敗，請先複製內容備份。'))}
 let availableNoteDraft=null,noteEditOrigin=null,cloudView=null;
@@ -445,7 +445,7 @@ function showCloudRecord({kind,item,body,canEdit,onEdit}){
  body.hidden=false;$('cloudRecordBody').replaceChildren(body);$('cloudRecordView').hidden=false;
  scrollCloudRecord();
 }
-let centralDrive=null,attachmentUploadBusy=false;
+let centralDrive=null,attachmentUploadBusy=false,clipboardImages=[];
 const completedAttachmentFiles=new WeakMap();
 function getCentralDrive(){return centralDrive||(centralDrive=centralDriveClient({endpoint:CRM_DRIVE_ENDPOINT,currentUser:()=>auth?.currentUser}))}
 const previewFiles=new Map();
@@ -1564,6 +1564,9 @@ $('resumeNoteDraft').onclick=resumeNoteDraft;
 $('cloudRecordEdit').onclick=editCloudRecord;
 $('cloudRecordBack').onclick=backCloudRecord;
 $('noteTitle').oninput=saveDraft;$('noteContent').oninput=saveDraft;
+function queueClipboardImages(files){
+ clipboardImages.push(...files);$('discardClipboardImages').hidden=false;void uploadSelectedAttachments();
+}
 async function uploadSelectedAttachments(){
  if(attachmentUploadBusy||busy)return;
  const status=$('noteAttachmentStatus');let controls=[],checkpoint=null;
@@ -1572,7 +1575,7 @@ async function uploadSelectedAttachments(){
   const verify=()=>{check(checkpoint);if(!mayWrite()||$('noteEditor').hidden||JSON.stringify(scope())!==JSON.stringify(sc)||(current?.id||pendingId||'')!==id)throw Error('記事已切換，已停止上傳。')};
   verify();if(!drafts)throw Error('本機草稿無法使用，請先重新整理再上傳。');
   const existing=$('noteContent').value.split('\n').map(attachmentLine).filter(Boolean);
-  const files=[...$('noteAttachmentFiles').files].filter(file=>!existing.some(x=>x.id===completedAttachmentFiles.get(file)?.id));
+  const files=[...new Set([...clipboardImages,...$('noteAttachmentFiles').files])].filter(file=>!existing.some(x=>x.id===completedAttachmentFiles.get(file)?.id));
   if(!files.length)throw Error('請選擇手機中的照片或檔案');
   if(existing.length+files.length>10)throw Error('每筆記事最多 10 個上傳附件');
   if(files.some(f=>f.size<1||f.size>20*1024*1024))throw Error('每個檔案需介於 1 byte 與 20 MB');
@@ -1584,24 +1587,25 @@ async function uploadSelectedAttachments(){
   for(const file of files){
    status.textContent='正在上傳 '+(++index)+'／'+files.length+'：'+file.name+'，請保持畫面開啟……';
    const result=await getCentralDrive().upload(file,sc,verify);verify();
-   $('noteContent').value=appendAttachment($('noteContent').value,result);completedAttachmentFiles.set(file,result);
+   $('noteContent').value=appendAttachment($('noteContent').value,result);completedAttachmentFiles.set(file,result);clipboardImages=clipboardImages.filter(pending=>pending!==file);
    await drafts.save(context(),draftSnap());verify();
    rememberImage(previewKey(sc,result),file);void keepThumb(file,thumbKey(sc,result),checkpoint);
    renderCentralAttachment($('noteAttachmentResults'),result,null,file);
   }
   $('noteAttachmentFiles').value='';status.textContent='已上傳至 CRM 資料夾並保存在本機草稿。請按「儲存」完成記事。';
- }catch(error){status.textContent=attachmentError(error);say(status.textContent)}
+ }catch(error){status.textContent=attachmentError(error)+(clipboardImages.length?'；尚有 '+clipboardImages.length+' 張貼上圖片未上傳，請按上傳／重試。':'');say(status.textContent)}
  finally{
-  attachmentUploadBusy=false;controls.forEach(([el,disabled])=>el.disabled=disabled);richEditor.load($('noteContent').value);
+  attachmentUploadBusy=false;$('discardClipboardImages').hidden=!clipboardImages.length;controls.forEach(([el,disabled])=>el.disabled=disabled);richEditor.load($('noteContent').value,{keepNotice:true});
   if(checkpoint&&(checkpoint.uid!==uid||checkpoint.epoch!==epoch)){centralDrive=null;$('noteAttachmentResults').replaceChildren();$('noteAttachmentStatus').textContent='帳號已改變，已停止上傳。';$('login').disabled=!!auth?.currentUser;$('logout').disabled=!auth?.currentUser}
  }
 }
+$('discardClipboardImages').onclick=()=>{if(clipboardImages.length&&confirm('捨棄尚未上傳的圖片，保留記事文字及表格？')){clipboardImages=[];$('discardClipboardImages').hidden=true;$('noteAttachmentStatus').textContent='已捨棄未上傳的圖片，可繼續儲存記事。'}};
 $('uploadNoteAttachments').onclick=uploadSelectedAttachments;
 $('noteAttachmentFiles').onchange=uploadSelectedAttachments;
 $('addNotePhoto').onclick=()=>{try{if($('mode').value!=='SHARED'||!mayWrite())throw Error('只有共用記事的編輯者可加入照片');setNoteContent(addDrivePhoto($('noteContent').value,$('notePhotoUrl').value));$('notePhotoUrl').value='';saveDraft();$('noteTiming').textContent='已加入照片連結；按「儲存」後共用成員才會看到。';}catch(error){say(String(error?.message||error))}};
-$('closeNote').onclick=()=>{const origin=noteEditOrigin;clearEditor();if(origin)openNoteView(origin);void restoreDraft().catch(()=>{});};
+$('closeNote').onclick=()=>{if(clipboardImages.length&&!confirm('尚有貼上圖片未上傳，返回將捨棄這些圖片，確定？'))return;const origin=noteEditOrigin;clearEditor();if(origin)openNoteView(origin);void restoreDraft().catch(()=>{});};
 $('saveNote').onclick=()=>run(async()=>{
- if(!mayWrite())throw Error('READ_ONLY');const s=session(),sc=scope(),title=$('noteTitle').value,content=$('noteContent').value;
+ if(!mayWrite())throw Error('READ_ONLY');if(clipboardImages.length)throw Error('尚有貼上圖片未上傳，請先按上傳／重試。');const s=session(),sc=scope(),title=$('noteTitle').value,content=$('noteContent').value;
  if(!drafts)throw Error('LOCAL_DRAFT_UNAVAILABLE');
  if(!current&&!pendingId)pendingId=notes.newId(sc);
  if(content.length>30000)throw Error('記事內容超過 30000 字，請先縮短。');

@@ -22,3 +22,11 @@
 .rn-table:has(td:nth-child(4)) td{width:120px;min-width:86px}
 .rn-table:not(:has(td:nth-child(4))) td:first-child{width:42%}
 .rn-table:not(:has(td:nth-child(4))) td .rn-input{min-width:0}
+.rn-italic{font-style:italic}
+.rn-paragraph{display:flex;align-items:flex-start;flex-wrap:wrap;gap:4px}
+.rn-paragraph>.rn-input{flex:1;min-width:0}
+#richNoteEditor .rn-check{width:22px;min-height:22px;flex:none;margin:8px 3px}
+.rn-list-label{padding-top:7px;flex:none}
+.rn-heading{font-weight:700;font-size:1.15rem!important}
+.rn-format-preview{width:100%;padding:4px 8px;border-left:2px solid #d4e0eb;font-size:.88rem;color:#43566d}
+.rn-value a{color:#205a9a;text-decoration:underline;overflow-wrap:anywhere}

@@ -2,9 +2,14 @@
 // unchanged attachment markers. Never interpret stored content as HTML.
 const PREFIX='🗂CRM1 ';
 const colors=['','red','blue','green','orange','purple'];
-const marks=value=>({bold:value?.bold===true,underline:value?.underline===true,
+const safeHref=value=>{try{const u=new URL(value);return ['https:','http:','mailto:','tel:'].includes(u.protocol)?u.href:''}catch{return ''}};
+const marks=value=>({bold:value?.bold===true,italic:value?.italic===true,underline:value?.underline===true,href:safeHref(value?.href),
  color:colors.includes(value?.color)?value.color:'',highlight:value?.highlight===true});
-const cell=value=>({text:typeof value?.text==='string'?value.text:'',...marks(value)});
+const cell=value=>{
+ const text=typeof value?.text==='string'?value.text:'';
+ const runs=Array.isArray(value?.runs)?value.runs.map(r=>({text:String(r?.text??''),...marks(r)})):[];
+ return {text,...marks(value),...(runs.length&&runs.map(r=>r.text).join('')===text?{runs}:{}),...(Number.isInteger(value?.heading)&&value.heading>=1&&value.heading<=6?{heading:value.heading}:{}),...(['bullet','number','check'].includes(value?.list)?{list:value.list,checked:value.checked===true,number:Number.isSafeInteger(value.number)?value.number:1}:{})};
+};
 function decode(line){
  if(!line.startsWith(PREFIX))return null;
  try{
@@ -29,25 +34,54 @@ export function parseNote(content,isAttachment=()=>false){
  flush();return blocks;
 }
 export function serializeNote(blocks){
- const compact=value=>({text:value.text,...(value.bold?{bold:true}:{}),...(value.underline?{underline:true}:{}),...(value.color?{color:value.color}:{}),...(value.highlight?{highlight:true}:{})});
+ const compact=value=>({text:value.text,...(value.italic?{italic:true}:{}),...(value.href?{href:value.href}:{}),...(value.runs?{runs:value.runs.map(compact)}:{}),...(value.heading?{heading:value.heading}:{}),...(value.list?{list:value.list,checked:value.checked===true,number:Number.isSafeInteger(value.number)?value.number:1}:{}),...(value.bold?{bold:true}:{}),...(value.underline?{underline:true}:{}),...(value.color?{color:value.color}:{}),...(value.highlight?{highlight:true}:{})});
  return blocks.map((block,index)=>{
   if(block.type==='attachment')return block.line;
-  if(block.type==='text'&&!block.bold&&!block.underline&&!block.color&&!block.highlight&&blocks[index-1]?.type!=='text'&&blocks[index+1]?.type!=='text'&&!block.text.split('\n').some(line=>line.startsWith(PREFIX)))return block.text;
+  if(block.type==='text'&&!block.bold&&!block.italic&&!block.href&&!block.runs&&!block.heading&&!block.list&&!block.underline&&!block.color&&!block.highlight&&blocks[index-1]?.type!=='text'&&blocks[index+1]?.type!=='text'&&!block.text.split('\n').some(line=>line.startsWith(PREFIX)))return block.text;
   return PREFIX+JSON.stringify(block.type==='table'?{type:'table',rows:block.rows.map(row=>row.map(compact))}:{type:'text',...compact(block)});
  }).join('\n');
 }
 export function richNotePlainText(content,isAttachment=()=>false){
- return parseNote(content,isAttachment).map(block=>block.type==='table'?block.rows.map(row=>row.map(c=>c.text).join(' | ')).join('\n'):block.type==='text'?block.text:'').join('\n').trim();
+ return parseNote(content,isAttachment).map(block=>block.type==='table'?block.rows.map(row=>row.map(c=>c.text).join(' | ')).join('\n'):block.type==='text'?textLabel(block)+block.text:'').join('\n').trim();
+}
+function sliceText(value,start,end=value.text.length){
+ const part={...value,text:value.text.slice(start,end)};
+ if(value.runs){
+  let offset=0;part.runs=[];
+  for(const run of value.runs){const a=Math.max(0,start-offset),b=Math.min(run.text.length,end-offset);if(b>a)part.runs.push({...run,text:run.text.slice(a,b)});offset+=run.text.length}
+ }
+ return part;
+}
+function updateText(value,next){
+ const old=value.text;
+ if(value.runs){
+  let start=0,end=0;
+  while(start<old.length&&start<next.length&&old[start]===next[start])start++;
+  while(end<old.length-start&&end<next.length-start&&old[old.length-end-1]===next[next.length-end-1])end++;
+  const before=sliceText(value,0,start).runs,after=sliceText(value,old.length-end).runs;
+  value.runs=[...before,...(next.length-start-end?[{text:next.slice(start,next.length-end),...marks(before.at(-1)||after[0]||value)}]:[]),...after];
+ }
+ value.text=next;
 }
 function element(tag,cls,text){
  const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;
 }
 function style(node,value){
  node.classList.toggle('rn-bold',!!value.bold);
+ node.classList.toggle('rn-italic',!!value.italic);
  node.classList.toggle('rn-underline',!!value.underline);
  node.classList.toggle('rn-highlight',!!value.highlight);
  node.dataset.color=value.color||'';
 }
+function fillRich(node,value){
+ const runs=value.runs||[value];
+ for(const run of runs){
+  const href=safeHref(run.href),span=element(href?'a':'span','',run.text);
+  if(href){span.href=href;span.target='_blank';span.rel='noopener noreferrer'}
+  style(span,run);node.append(span);
+ }
+}
+function textLabel(value){return value.list==='bullet'?'• ':value.list==='number'?(value.number||1)+'. ':value.list==='check'?(value.checked?'☑ ':'☐ '):''}
 function tableNode(block,makeCell){
  const wrap=element('div','rn-table-wrap'),table=element('table','rn-table'),tbody=element('tbody');
  block.rows.forEach((row,r)=>{
@@ -58,18 +92,18 @@ function tableNode(block,makeCell){
 }
 export function renderRichBlock(body,block){
  if(block.type==='table'){
-  body.append(tableNode(block,value=>{const span=element('div','rn-value',value.text);style(span,value);return span}));
+  body.append(tableNode(block,value=>{const span=element('div','rn-value');style(span,value);fillRich(span,value);return span}));
  }else if(block.type==='text'){
-  const p=element('div','rn-text rn-value',block.text);style(p,block);body.append(p);
+  const p=element(block.heading?'h'+block.heading:'div','rn-text rn-value');style(p,block);p.append(element('span','rn-list-prefix',textLabel(block)));fillRich(p,block);body.append(p);
  }
 }
-export function createRichEditor({root,source,onChange,isAttachment,attachmentLabel}){
- let blocks=[],active=null,selected=null;
+export function createRichEditor({root,source,onChange,isAttachment,attachmentLabel,onPasteFiles=()=>{},canPaste=()=>true}){
+ let blocks=[],active=null,selected=null,pasteNotice='';
  const toolbar=element('div','rn-toolbar'),canvas=element('div','rn-canvas'),status=element('div','hint rn-status');
  status.setAttribute('role','status');root.append(toolbar,canvas,status);
  function sync(){
   source.value=serializeNote(blocks);
-  status.textContent=source.value.length>30000?'內容超過 30000 字，請縮短後再儲存。':'';
+  status.textContent=source.value.length>30000?'內容超過 30000 字，請縮短後再儲存。':pasteNotice;
   onChange();
  }
  function button(label,action,title=label){
@@ -80,7 +114,8 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
  function applyMark(name,value){
   const item=target();if(!item)return;
   item[name]=value===undefined?!item[name]:value;
-  if(selected)style(selected,item);sync();updateTools();
+  if(item.runs)item.runs=item.runs.map(run=>({...run,[name]:item[name]}));
+  if(selected){style(selected,item);const preview=selected.parentNode.querySelector('.rn-format-preview');if(preview){preview.replaceChildren();fillRich(preview,item)}}sync();updateTools();
  }
  function addBlock(block){
   const index=active?blocks.indexOf(active.block)+1:blocks.length;
@@ -88,8 +123,8 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
   if(active?.block.type==='text'&&selected&&block.type==='table'){
    const paragraph=active.block,position=selected.selectionEnd;
    if(position<paragraph.text.length){
-    blocks.splice(index,0,{...paragraph,text:paragraph.text.slice(position)});
-    paragraph.text=paragraph.text.slice(0,position);
+    blocks.splice(index,0,sliceText(paragraph,position));
+    Object.assign(paragraph,sliceText(paragraph,0,position));
    }
   }
   blocks.splice(index,0,block);active={block,value:block.type==='table'?block.rows[0][0]:block,r:0,c:0};
@@ -98,6 +133,7 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
  button('＋文字',()=>addBlock({type:'text',...cell({text:''})}));
  button('▦ 表格',()=>addBlock({type:'table',rows:Array.from({length:2},()=>Array.from({length:3},()=>cell()))}));
  const bold=button('粗體',()=>applyMark('bold'));
+ const italic=button('斜體',()=>applyMark('italic'));
  const underline=button('底線',()=>applyMark('underline'));
  const highlight=button('標示',()=>applyMark('highlight'));
  const select=element('select','rn-color');select.setAttribute('aria-label','文字顏色');
@@ -126,8 +162,8 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
  });
  function updateTools(){
   const value=target(),table=active?.block?.type==='table';
-  [bold,underline,highlight,select].forEach(b=>b.disabled=!value||active.block.type==='attachment');
-  [[bold,'bold'],[underline,'underline'],[highlight,'highlight']].forEach(([b,k])=>b.setAttribute('aria-pressed',String(!!value?.[k])));
+  [bold,italic,underline,highlight,select].forEach(b=>b.disabled=!value||active.block.type==='attachment');
+  [[bold,'bold'],[italic,'italic'],[underline,'underline'],[highlight,'highlight']].forEach(([b,k])=>b.setAttribute('aria-pressed',String(!!value?.[k])));
   select.value=value?.color||'';tableTools.forEach(b=>b.hidden=!table);
   [up,down,remove].forEach(b=>b.disabled=!active);
  }
@@ -139,24 +175,192 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
   style(input,value);
   const activate=()=>{active={block,value,r,c};selected=input;updateTools()};
   input.addEventListener('focus',activate);
-  input.addEventListener('input',()=>{value.text=input.value;resize(input);sync()});
+  input.addEventListener('input',()=>{updateText(value,input.value);const preview=input.parentNode.querySelector('.rn-format-preview');if(preview){preview.replaceChildren();fillRich(preview,value)}resize(input);sync()});
   if(active?.value===value)selected=input;
   return input;
  }
  function render(focus){
   canvas.replaceChildren();selected=null;
   blocks.forEach(block=>{
-   if(block.type==='table')canvas.append(tableNode(block,(value,r,c)=>inputFor(block,value,r,c)));
+   if(block.type==='table')canvas.append(tableNode(block,(value,r,c)=>{const group=element('div','rn-cell-editor');group.append(inputFor(block,value,r,c));if(value.runs||value.href){const preview=element('div','rn-format-preview rn-value');fillRich(preview,value);group.append(preview)}return group}));
    else if(block.type==='attachment'){
     const b=element('button','alt rn-attachment',attachmentLabel(block.line));b.type='button';
     b.onclick=()=>{active={block,value:null};selected=null;updateTools()};canvas.append(b);
-   }else canvas.append(inputFor(block,block));
+   }else {
+    const group=element('div','rn-paragraph');
+    if(block.list==='check'){
+     const check=element('input','rn-check');check.type='checkbox';check.checked=block.checked;
+     check.setAttribute('aria-label','待辦完成');check.onchange=()=>{block.checked=check.checked;sync()};group.append(check);
+    }else if(block.list)group.append(element('span','rn-list-label',textLabel(block)));
+    const input=inputFor(block,block);if(block.heading)input.classList.add('rn-heading');
+    group.append(input);
+    if(block.runs||block.href){const preview=element('div','rn-format-preview rn-value');fillRich(preview,block);group.append(preview)}
+    canvas.append(group);
+   }
   });
   updateTools();
   requestAnimationFrame(()=>{canvas.querySelectorAll('textarea').forEach(resize);if(focus&&selected)selected.focus({preventScroll:true})});
  }
+ function paste(event){
+  if(!canPaste()||!event.clipboardData)return;
+  const data=event.clipboardData;
+  const html=data.getData('text/html'),plain=data.getData('text/plain');
+  const files=Array.from(data.items||[]).filter(i=>i.kind==='file').map(i=>i.getAsFile()).filter(Boolean);
+  if(!files.length)files.push(...Array.from(data.files||[]));
+  const result=importClipboard(html,plain,files);
+  if(!result.blocks.length&&!result.files.length&&!result.warnings.length)return;
+  event.preventDefault();
+  const imported=result.blocks;
+  if(active?.block.type==='table'&&imported.length===1&&imported[0].type==='table'){
+   const {block,r,c}=active,rows=imported[0].rows;
+   if(r+rows.length>300||c+rows[0].length>20||block.rows.slice(r,r+rows.length).some(row=>row.slice(c,c+rows[0].length).some(v=>v.text))){
+    addBlock(imported[0]);result.warnings.push('為保留原表格內容，已插入獨立表格。');
+   }else{
+    const width=Math.max(block.rows[0].length,c+rows[0].length);
+    while(block.rows.length<r+rows.length)block.rows.push([]);
+    block.rows.forEach(row=>{while(row.length<width)row.push(cell())});
+    rows.forEach((row,i)=>row.forEach((v,j)=>block.rows[r+i][c+j]=v));
+    active.value=block.rows[r][c];
+   }
+  }else if(active?.value&&imported.length===1&&imported[0].type==='text'&&(active.block.type==='table'||(active.value.text&&!imported[0].heading&&!imported[0].list))){
+   const value=active.value,from=selected?.selectionStart??value.text.length,to=selected?.selectionEnd??from;
+   const a=sliceText(value,0,from),b=sliceText(value,to),paste=imported[0];
+   value.text=a.text+paste.text+b.text;
+   if(value.runs||paste.runs||JSON.stringify(marks(value))!==JSON.stringify(marks(paste)))value.runs=[...(a.runs||[a]),...(paste.runs||[paste]),...(b.runs||[b])].filter(r=>r.text).map(r=>({text:r.text,...marks(r)}));
+  }else if(imported.length){
+   const at=active?blocks.indexOf(active.block):blocks.length;
+   if(active?.block.type==='text'){
+    const value=active.block,from=selected?.selectionStart??value.text.length,to=selected?.selectionEnd??from;
+    const left=sliceText(value,0,from),right=sliceText(value,to);
+    blocks.splice(at,1,...(left.text?[left]:[]),...imported,...(right.text?[right]:[]));
+   }else blocks.splice(active?at+1:at,0,...imported);
+   active=null;
+  }
+  pasteNotice=['已貼入 '+imported.length+' 個內容區塊。',...result.warnings].join(' ');
+  render(false);sync();
+  if(result.files.length)onPasteFiles(result.files);
+ }
+ canvas.addEventListener('paste',paste);
  return {
-  load(content){blocks=parseNote(content,isAttachment);if(!blocks.length)blocks=[{type:'text',...cell()}];active=null;render(false)},
+  load(content,{keepNotice=false}={}){if(!keepNotice)pasteNotice='';blocks=parseNote(content,isAttachment);if(!blocks.length)blocks=[{type:'text',...cell()}];active=null;render(false);status.textContent=pasteNotice},
   focus(){canvas.querySelector('textarea')?.focus({preventScroll:true})}
  };
+}
+
+// Clipboard HTML is parsed into a deliberately small data model. No copied
+// DOM, attributes, scripts, external images or CSS are inserted into the page.
+export function importClipboard(html,plain,clipboardFiles=[]){
+ const blocks=[],files=clipboardFiles.filter(f=>/^image\//i.test(f.type)),warnings=[];
+ if(clipboardFiles.length!==files.length)warnings.push('非圖片附件請使用記事的檔案上傳功能。');
+ let matchedImageFiles=0;
+ const providedImages=files.length;
+ const ignored=new Set(['SCRIPT','STYLE','META','LINK','IFRAME','OBJECT','EMBED','SVG','HEAD','NOSCRIPT']);
+ function attrs(node,parent){
+  const s=node.style||{},tag=node.tagName;
+  const rgb=String(s.color||'').match(/rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/i);
+  let color=parent.color;
+  if(colors.includes(s.color))color=s.color;
+  else if(rgb){const [r,g,b]=rgb.slice(1).map(Number);if(r>g*1.3&&r>b*1.3)color='red';else if(b>r*1.3&&b>g*1.1)color='blue';else if(g>r*1.2&&g>b*1.2)color='green';else if(r>150&&g>70&&b<100)color='orange'}
+  return marks({...parent,bold:parent.bold||['B','STRONG'].includes(tag)||s.fontWeight==='bold'||Number(s.fontWeight)>=600,
+   italic:parent.italic||['I','EM'].includes(tag)||s.fontStyle==='italic',
+   underline:parent.underline||tag==='U'||String(s.textDecoration).includes('underline')||String(s.textDecorationLine).includes('underline'),
+   highlight:parent.highlight||tag==='MARK'||!!(s.backgroundColor&&!['transparent','rgb(255, 255, 255)','white'].includes(s.backgroundColor)),
+   color,href:tag==='A'?safeHref(node.getAttribute('href')):parent.href});
+ }
+ function image(node){
+  const src=node.getAttribute('src')||'',alt=node.getAttribute('alt')||'圖片';
+  if(matchedImageFiles<providedImages){matchedImageFiles++;return ''}
+  if(/^data:image\/(png|jpeg|gif|webp|heic|heif);base64,/i.test(src)){
+   try{const [header,encoded]=src.split(',',2),mime=header.slice(5).split(';')[0];if(encoded.length>28*1024*1024)throw Error('too large');
+    const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));files.push(new File([bytes],'貼上圖片-'+(files.length+1)+'.'+mime.split('/')[1],{type:mime}));return '';
+   }catch{warnings.push('有圖片無法解析，請另外使用照片上傳。')}
+  }
+  if(safeHref(src)&&/^https?:/i.test(src)){warnings.push('外部圖片已保留原始連結，請視需要另行上傳。');return alt+'：'+src}
+  warnings.push('有圖片未包含可讀取的影像資料，請另外使用照片上傳。');return '['+alt+'：待上傳]';
+ }
+ function runsOf(node,base={}){
+  if(node.nodeType===3)return [{text:node.nodeValue||'',...marks(base)}];
+  if(node.nodeType!==1||ignored.has(node.tagName))return [];
+  if(node.tagName==='BR')return [{text:'\n',...marks(base)}];
+  if(node.tagName==='IMG'){const text=image(node);return text?[{text,...marks(base)}]:[]}
+  if(node.tagName==='INPUT')return node.getAttribute('type')==='checkbox'?[]:[{text:node.getAttribute('value')||'',...marks(base)}];
+  const m=attrs(node,base);
+  const result=Array.from(node.childNodes).flatMap(n=>runsOf(n,m));
+  if(['DIV','P','LI'].includes(node.tagName)&&result.length)result.push({text:'\n',...marks(m)});
+  return result;
+ }
+ function valueFrom(runs){
+  const merged=[];
+  for(const run of runs){if(!run.text)continue;const prev=merged.at(-1);if(prev&&JSON.stringify(marks(prev))===JSON.stringify(marks(run)))prev.text+=run.text;else merged.push({...run})}
+  const text=merged.map(r=>r.text).join('');
+  if(merged.length===1)return cell(merged[0]);
+  return cell({text,runs:merged});
+ }
+ function paragraph(node,extra={}){
+  const runs=Array.from(node.childNodes).flatMap(n=>runsOf(n,attrs(node,{})));
+  const value=valueFrom(runs);
+  const check=node.querySelector?.('input[type="checkbox"]');
+  if(check)extra={...extra,list:'check',checked:check.hasAttribute('checked')};
+  else if(/^[☐☑☒✓]\s*/.test(value.text)){extra={...extra,list:'check',checked:!value.text.startsWith('☐')};updateText(value,value.text.replace(/^[☐☑☒✓]\s*/,''))}
+  blocks.push({type:'text',...value,...extra});
+ }
+ function table(node){
+  const rows=Array.from(node.rows);
+  if(rows.length>300){warnings.push('表格超過支援大小，已保留為純文字。');blocks.push({type:'text',...cell({text:rows.map(row=>Array.from(row.cells).map(td=>td.textContent).join('\t')).join('\n')})});return}
+  const grid=[];
+  let merged=false,overflow=false;
+  rows.forEach((row,r)=>{
+   grid[r]||=[];let c=0;
+   for(const td of row.cells){
+    while(grid[r][c])c++;
+    const rs=Math.max(1,td.rowSpan||1),cs=Math.max(1,td.colSpan||1);
+    if(r+rs>300||c+cs>20){overflow=true;break}
+    if(rs>1||cs>1)merged=true;
+    const value=valueFrom(runsOf(td));
+    for(let y=r;y<r+rs;y++){grid[y]||=[];for(let x=c;x<c+cs;x++)grid[y][x]=y===r&&x===c?value:cell()}
+    c+=cs;
+   }
+  });
+  if(overflow||grid.length>300){warnings.push('表格超過支援大小，已保留為純文字。');blocks.push({type:'text',...cell({text:rows.map(row=>Array.from(row.cells).map(td=>td.textContent).join('\t')).join('\n')})});return}
+  const width=Math.max(0,...grid.map(r=>r.length));
+  if(width){blocks.push({type:'table',rows:grid.map(r=>Array.from({length:width},(_,c)=>r[c]||cell()))});if(merged)warnings.push('合併儲存格已展開為可編輯欄列。')}
+ }
+ const blockTags=new Set(['DIV','P','SECTION','ARTICLE','BLOCKQUOTE','PRE','H1','H2','H3','H4','H5','H6','UL','OL','TABLE','LI']);
+ function walk(node){
+  let inline=[];
+  const flush=()=>{if(inline.length){const value=valueFrom(inline);if(value.text.trim()||value.text.includes('\n'))blocks.push({type:'text',...value});inline=[]}};
+  for(const n of node.childNodes){
+   if(n.nodeType===1&&ignored.has(n.tagName))continue;
+   if(n.nodeType!==1||!blockTags.has(n.tagName)){inline.push(...runsOf(n));continue}
+   flush();
+   if(n.tagName==='TABLE'){table(n);continue}
+   if(['UL','OL'].includes(n.tagName)){
+    let number=Number(n.getAttribute('start'))||1;
+    for(const li of n.children){if(li.tagName==='LI')paragraph(li,{list:n.tagName==='UL'?'bullet':'number',number:number++});else walk(li)}
+    if(n.querySelector('ul ul,ul ol,ol ul,ol ol'))warnings.push('多層清單已轉為單層文字。');
+    continue;
+   }
+   if(/^H[1-6]$/.test(n.tagName)){paragraph(n,{heading:Number(n.tagName[1])});continue}
+   if(Array.from(n.children).some(c=>blockTags.has(c.tagName)))walk(n);
+   else paragraph(n);
+  }
+  flush();
+ }
+ if(html){
+  try{const template=document.createElement('template');template.innerHTML=html;walk(template.content)}
+  catch{warnings.push('格式無法辨識，已使用純文字。');blocks.length=0}
+ }
+ if(!blocks.some(b=>b.type==='table'||b.text?.trim())&&plain){
+  blocks.length=0;
+  const rows=plain.replace(/\r\n?/g,'\n').replace(/\n$/,'').split('\n');
+  if(rows.length>=1&&rows.every(row=>row.includes('\t'))&&rows.length<=300&&Math.max(...rows.map(row=>row.split('\t').length))<=20){
+   const values=rows.map(row=>row.split('\t')),width=Math.max(...values.map(r=>r.length));
+   blocks.push({type:'table',rows:values.map(r=>Array.from({length:width},(_,i)=>cell({text:r[i]||''})))});
+  }else blocks.push({type:'text',...cell({text:plain})});
+  if(html)warnings.push('已使用剪貼簿純文字備援。');
+ }
+ if(html&&blocks.length)warnings.push('已轉換為 CRM 可編輯格式；特殊版面、字型及圖片位置可能不同，請核對內容。');
+ if(!html&&plain&&!blocks.some(b=>b.type==='table'))warnings.push('剪貼簿只提供純文字；原格式無法保留。');
+ if(files.length)warnings.push('圖片將透過既有 Google Drive 上傳並附加在記事末端。');
+ return {blocks,files,warnings:[...new Set(warnings)]};
 }
