@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#205a9a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="鴻繽記事">
-<link rel="stylesheet" href="./note-rich-editor.css?v=20261203-paste">
+<link rel="stylesheet" href="./note-rich-editor.css?v=20261204-cell-fix">
 <style>
 :root{font:16px/1.55 -apple-system,BlinkMacSystemFont,"Noto Sans TC",sans-serif;color:#20334d;background:#f5f7fb}
 *{box-sizing:border-box}html{scroll-padding-top:18px}body{max-width:760px;margin:auto;padding:16px 14px calc(100px + env(safe-area-inset-bottom));overflow-x:hidden}
@@ -289,7 +289,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 <button class="float-refresh" id="refreshCloud" type="button" aria-label="重新整理共用記事、任務與通知" disabled>↻ 重新整理</button>
 <button class="back-top alt" id="backTop" type="button" aria-label="回到頁首">↑ 頁首</button>
 <script type="module">
-import {createRichEditor,parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261203-paste';
+import {createRichEditor,parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261204-cell-fix';
 import {firebaseConfig,firestoreReadyForRealData} from './notes-preview-config.mjs';
 import {noteService} from './firebase-note-service.mjs?v=20261029-immutable-events-v1';
 import {addDrivePhoto,photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';

@@ -98,7 +98,7 @@ export function renderRichBlock(body,block){
  }
 }
 export function createRichEditor({root,source,onChange,isAttachment,attachmentLabel,onPasteFiles=()=>{},canPaste=()=>true}){
- let blocks=[],active=null,selected=null,pasteNotice='';
+ let blocks=[],active=null,selected=null,pasteNotice='',rendering=false;
  const toolbar=element('div','rn-toolbar'),canvas=element('div','rn-canvas'),status=element('div','hint rn-status');
  status.setAttribute('role','status');root.append(toolbar,canvas,status);
  function sync(){
@@ -115,7 +115,7 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
   const item=target();if(!item)return;
   item[name]=value===undefined?!item[name]:value;
   if(item.runs)item.runs=item.runs.map(run=>({...run,[name]:item[name]}));
-  if(selected){style(selected,item);const preview=selected.parentNode.querySelector('.rn-format-preview');if(preview){preview.replaceChildren();fillRich(preview,item)}}sync();updateTools();
+  if(selected)style(selected,item);active.refresh?.();sync();updateTools();
  }
  function addBlock(block){
   const index=active?blocks.indexOf(active.block)+1:blocks.length;
@@ -167,22 +167,53 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
   select.value=value?.color||'';tableTools.forEach(b=>b.hidden=!table);
   [up,down,remove].forEach(b=>b.disabled=!active);
  }
- function resize(input){input.style.height='auto';input.style.height=Math.max(input.scrollHeight,36)+'px'}
+ // One mounted representation per field. Mixed formatting is rendered when
+ // idle; entering the field replaces it with a native textarea. The original
+ // model and its styled runs remain intact, including intentional repetitions.
+ function resize(input){
+  if(!input.isConnected)return;
+  input.style.height='0px';
+  input.style.height=Math.max(input.scrollHeight,38)+'px';
+ }
  function inputFor(block,value,r=0,c=0){
+  const field=element('div','rn-field');
   const input=element('textarea','rn-input');input.rows=1;input.value=value.text;
-  input.setAttribute('aria-label',block.type==='table'?'第 '+(r+1)+' 列，第 '+(c+1)+' 欄':'記事文字');
-  input.placeholder=block.type==='text'?'輸入記事內容':'';
+  const label=block.type==='table'?'第 '+(r+1)+' 列，第 '+(c+1)+' 欄':'記事文字';
+  input.setAttribute('aria-label',label);input.placeholder=block.type==='text'?'輸入記事內容':'';
+  if(value.heading)input.classList.add('rn-heading');
   style(input,value);
-  const activate=()=>{active={block,value,r,c};selected=input;updateTools()};
+  let composing=false;
+  const commit=()=>{if(!rendering&&field.isConnected&&value.text!==input.value){updateText(value,input.value);sync()}};
+  const refresh=()=>{
+   if(field.firstChild===input){style(input,value);resize(input);return}
+   const display=field.firstChild;display.replaceChildren();style(display,value);fillRich(display,value);
+  };
+  const activate=()=>{active={block,value,r,c,refresh,focus:mountInput};selected=input;updateTools()};
+  function mountInput(){
+   if(!canPaste()||!field.isConnected)return;
+   if(field.firstChild!==input){field.replaceChildren(input);input.value=value.text}
+   activate();resize(input);input.focus({preventScroll:true});resize(input);
+  }
+  function mountDisplay(){
+   const display=element('div','rn-idle rn-value');display.tabIndex=0;display.setAttribute('role','button');
+   display.setAttribute('aria-label',label+'，點選編輯');style(display,value);fillRich(display,value);
+   display.addEventListener('click',event=>{event.preventDefault();mountInput()});
+   display.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();mountInput()}});
+   field.replaceChildren(display);
+  }
   input.addEventListener('focus',activate);
-  input.addEventListener('input',()=>{updateText(value,input.value);const preview=input.parentNode.querySelector('.rn-format-preview');if(preview){preview.replaceChildren();fillRich(preview,value)}resize(input);sync()});
-  if(active?.value===value)selected=input;
-  return input;
+  input.addEventListener('compositionstart',()=>{composing=true});
+  input.addEventListener('compositionend',()=>{composing=false;commit();resize(input)});
+  input.addEventListener('input',event=>{resize(input);if(!composing&&!event.isComposing)commit()});
+  input.addEventListener('blur',()=>{composing=false;commit();if(!rendering&&field.isConnected&&(value.runs?.length||value.href))mountDisplay();setTimeout(focusState,0)});
+  if(value.runs?.length||value.href)mountDisplay();else field.append(input);
+  if(active?.value===value){selected=input;active.refresh=refresh;active.focus=mountInput}
+  return field;
  }
  function render(focus){
-  canvas.replaceChildren();selected=null;
+  rendering=true;canvas.replaceChildren();selected=null;
   blocks.forEach(block=>{
-   if(block.type==='table')canvas.append(tableNode(block,(value,r,c)=>{const group=element('div','rn-cell-editor');group.append(inputFor(block,value,r,c));if(value.runs||value.href){const preview=element('div','rn-format-preview rn-value');fillRich(preview,value);group.append(preview)}return group}));
+   if(block.type==='table')canvas.append(tableNode(block,(value,r,c)=>inputFor(block,value,r,c)));
    else if(block.type==='attachment'){
     const b=element('button','alt rn-attachment',attachmentLabel(block.line));b.type='button';
     b.onclick=()=>{active={block,value:null};selected=null;updateTools()};canvas.append(b);
@@ -192,14 +223,12 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
      const check=element('input','rn-check');check.type='checkbox';check.checked=block.checked;
      check.setAttribute('aria-label','待辦完成');check.onchange=()=>{block.checked=check.checked;sync()};group.append(check);
     }else if(block.list)group.append(element('span','rn-list-label',textLabel(block)));
-    const input=inputFor(block,block);if(block.heading)input.classList.add('rn-heading');
-    group.append(input);
-    if(block.runs||block.href){const preview=element('div','rn-format-preview rn-value');fillRich(preview,block);group.append(preview)}
+    group.append(inputFor(block,block));
     canvas.append(group);
    }
   });
-  updateTools();
-  requestAnimationFrame(()=>{canvas.querySelectorAll('textarea').forEach(resize);if(focus&&selected)selected.focus({preventScroll:true})});
+  rendering=false;updateTools();
+  requestAnimationFrame(()=>{canvas.querySelectorAll('textarea').forEach(resize);if(focus&&active?.focus)active.focus();focusState()});
  }
  function paste(event){
   if(!canPaste()||!event.clipboardData)return;
@@ -241,9 +270,11 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
   if(result.files.length)onPasteFiles(result.files);
  }
  canvas.addEventListener('paste',paste);
+ const focusState=()=>document.documentElement.classList.toggle('rn-typing',!!document.activeElement?.matches('#richNoteEditor .rn-input'));
+ root.addEventListener('focusin',focusState);root.addEventListener('focusout',()=>setTimeout(focusState,0));
  return {
   load(content,{keepNotice=false}={}){if(!keepNotice)pasteNotice='';blocks=parseNote(content,isAttachment);if(!blocks.length)blocks=[{type:'text',...cell()}];active=null;render(false);status.textContent=pasteNotice},
-  focus(){canvas.querySelector('textarea')?.focus({preventScroll:true})}
+  focus(){const first=canvas.querySelector('textarea,.rn-idle');if(first?.matches('.rn-idle'))first.click();else first?.focus({preventScroll:true})}
  };
 }
 
@@ -286,7 +317,7 @@ export function importClipboard(html,plain,clipboardFiles=[]){
   if(node.tagName==='INPUT')return node.getAttribute('type')==='checkbox'?[]:[{text:node.getAttribute('value')||'',...marks(base)}];
   const m=attrs(node,base);
   const result=Array.from(node.childNodes).flatMap(n=>runsOf(n,m));
-  if(['DIV','P','LI'].includes(node.tagName)&&result.length)result.push({text:'\n',...marks(m)});
+  if(['DIV','P','LI'].includes(node.tagName)&&result.length)result.push({text:'\n',...marks(m),blockSeparator:true});
   return result;
  }
  function valueFrom(runs){
@@ -316,7 +347,8 @@ export function importClipboard(html,plain,clipboardFiles=[]){
     const rs=Math.max(1,td.rowSpan||1),cs=Math.max(1,td.colSpan||1);
     if(r+rs>300||c+cs>20){overflow=true;break}
     if(rs>1||cs>1)merged=true;
-    const value=valueFrom(runsOf(td));
+    const runs=runsOf(td);while(runs.at(-1)?.blockSeparator)runs.pop();
+    const value=valueFrom(runs);
     for(let y=r;y<r+rs;y++){grid[y]||=[];for(let x=c;x<c+cs;x++)grid[y][x]=y===r&&x===c?value:cell()}
     c+=cs;
    }

@@ -28,5 +28,13 @@
 #richNoteEditor .rn-check{width:22px;min-height:22px;flex:none;margin:8px 3px}
 .rn-list-label{padding-top:7px;flex:none}
 .rn-heading{font-weight:700;font-size:1.15rem!important}
-.rn-format-preview{width:100%;padding:4px 8px;border-left:2px solid #d4e0eb;font-size:.88rem;color:#43566d}
 .rn-value a{color:#205a9a;text-decoration:underline;overflow-wrap:anywhere}
+
+/* The editor mounts exactly one input or formatted view per field. */
+.rn-field{min-width:0;width:100%}
+.rn-paragraph>.rn-field{flex:1;min-width:0;width:auto}
+#richNoteEditor .rn-input{box-sizing:border-box;min-height:38px;height:38px;margin:0;padding:7px 8px;line-height:22px;max-height:none;scroll-margin-bottom:25vh}
+#richNoteEditor .rn-idle{min-height:38px;padding:7px 8px;line-height:22px;cursor:text;white-space:pre-wrap;overflow-wrap:anywhere}
+.rn-table .rn-value{min-height:38px;padding:7px 8px;line-height:22px}
+.rn-idle a{pointer-events:none}
+.rn-typing .float-refresh,.rn-typing .back-top{display:none!important}
