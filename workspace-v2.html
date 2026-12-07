@@ -446,7 +446,9 @@ const richEditor=createRichEditor({root:$('richNoteEditor'),source:$('noteConten
 function setNoteContent(value){$('noteContent').value=value;richEditor.load(value)}
 function clearEditor(){clipboardImages=[];$('discardClipboardImages').hidden=true;$('noteAttachmentFiles').value='';$('noteAttachmentStatus').textContent='';$('noteAttachmentResults').replaceChildren();$('noteEditor').hidden=true;$('notesPanel').classList.remove('note-editing');current=null;pendingId=null;noteEditOrigin=null;$('noteTitle').value='';setNoteContent('')}
 function draftSnap(){return {title:$('noteTitle').value,content:$('noteContent').value,active:current?{...current}:null,pendingCreateId:pendingId}}
-function saveDraft(){const c=context();if(!c||!drafts||!mayWrite()||$('noteEditor').hidden)return;void drafts.save(c,draftSnap()).catch(()=>say('本機草稿保存失敗，請先複製內容備份。'))}
+function saveDraft(){const c=context();if(!c||!drafts||!mayWrite()||$('noteEditor').hidden)return Promise.resolve(false);try{return drafts.save(c,draftSnap()).catch(()=>{say('本機草稿保存失敗，請先複製內容備份。');return false})}catch{say('本機草稿保存失敗，請先複製內容備份。');return Promise.resolve(false)}}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)void saveDraft()});
+window.addEventListener('pagehide',()=>{void saveDraft()});
 let availableNoteDraft=null,noteEditOrigin=null,cloudView=null;
 function scrollCloudRecord(){
  requestAnimationFrame(()=>{
@@ -1758,7 +1760,7 @@ $('discardClipboardImages').onclick=()=>{if(clipboardImages.length&&confirm('捨
 $('uploadNoteAttachments').onclick=uploadSelectedAttachments;
 $('noteAttachmentFiles').onchange=uploadSelectedAttachments;
 $('addNotePhoto').onclick=()=>{try{if($('mode').value!=='SHARED'||!mayWrite())throw Error('只有共用記事的編輯者可加入照片');setNoteContent(addDrivePhoto($('noteContent').value,$('notePhotoUrl').value));$('notePhotoUrl').value='';saveDraft();$('noteTiming').textContent='已加入照片連結；按「儲存」後共用成員才會看到。';}catch(error){say(String(error?.message||error))}};
-$('closeNote').onclick=()=>{if(clipboardImages.length&&!confirm('尚有貼上圖片未上傳，返回將捨棄這些圖片，確定？'))return;const origin=noteEditOrigin;clearEditor();if(origin)openNoteView(origin);void restoreDraft().catch(()=>{});};
+$('closeNote').onclick=async()=>{if(clipboardImages.length&&!confirm('尚有貼上圖片未上傳，返回將捨棄這些圖片，確定？'))return;const ss=session();if(await saveDraft()!==true){say('草稿尚未確認保存，請先保留編輯畫面。');return}check(ss);const origin=noteEditOrigin;clearEditor();if(origin)openNoteView(origin);void restoreDraft().catch(()=>{});};
 $('saveNote').onclick=()=>run(async()=>{
  if(!mayWrite())throw Error('READ_ONLY');if(clipboardImages.length)throw Error('尚有貼上圖片未上傳，請先按上傳／重試。');const s=session(),sc=scope(),title=$('noteTitle').value,content=$('noteContent').value;
  if(!drafts)throw Error('LOCAL_DRAFT_UNAVAILABLE');
