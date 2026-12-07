@@ -155,17 +155,57 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 #app #migrationTools input{width:100%;font-size:16px}
 #app .task-title-button,#app .note-title-button{margin:0;min-height:44px}
 </style>
+
+<style id="crm-daily-layout">
+/* Task surfaces share one grid in all phone widths. No nested nav cards. */
+#app{--daily-control:44px;--daily-gap:5px}
+#app>.workspace-nav{margin:0 0 4px;padding:0}
+#app>.workspace-nav>.nav{grid-template-columns:repeat(5,minmax(0,1fr)) var(--daily-control);gap:var(--daily-gap);margin:0}
+#app>.workspace-nav .nav button{height:var(--daily-control);font-size:clamp(11px,3.2vw,14px);padding:3px 2px;white-space:nowrap;position:relative}
+#app>.workspace-nav #refreshCloud{font-size:21px}
+#app>.workspace-nav #refreshCloud[aria-busy=true]{font-size:0}
+#app>.workspace-nav #refreshCloud[aria-busy=true]::after{content:'…';font-size:19px}
+#app>.workspace-nav #notificationCount{position:absolute;left:auto;right:1px;top:1px;min-width:12px;padding:1px 3px;transform:translateY(-1px);font-size:9px}
+#app>.workspace-nav #tabNotifications:has(#notificationCount:not([hidden])){padding-top:10px}
+#app .workspace-setting-links{display:flex;gap:7px;flex-wrap:wrap}
+#app .workspace-setting-links:has(>button[hidden]:first-child):has(>button[hidden]:last-child){display:none}
+#app .compact-note-scope,#app .workspace-notes,#app .workspace-tasks{border:0;border-radius:0;box-shadow:none;background:transparent;padding:3px 0;margin:0}
+#app .workspace-notes>.workspace-heading,#app .workspace-tasks>.workspace-heading{margin:2px 0 4px}
+#app #notesPanel .note-card,#app #tasksPanel .task-card{padding:3px 5px;margin:0;border:0;border-bottom:1px solid #dbe4ee;border-radius:0;box-shadow:none;background:#fff}
+#app #notesPanel .note-card:first-child,#app #tasksPanel .task-card:first-of-type{border-radius:8px 8px 0 0}
+#app #notesPanel .note-card .note-content{margin:0 0 4px;line-height:1.3;font-size:.9rem}
+#app #notesPanel .note-card small{margin:0 0 2px}
+#app #tasksPanel .task-scope{grid-template-columns:max-content minmax(0,1fr);margin:0;padding:2px 0 4px;gap:5px}
+#app #tasksPanel .task-scope .hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#app #tasksPanel .list-controls{grid-template-columns:minmax(0,40%) minmax(0,60%);margin:0;padding:0 5px 4px 0;gap:5px}
+#app #tasksPanel .list-tabs button{height:44px}
+#app #tasksPanel .task-section{margin:4px 0;padding:0;border:0}
+#app #tasksPanel .task-section h3{margin:2px 0;padding:3px 0;font-size:.87rem}
+#app #tasksPanel .task-card h4{display:flex;align-items:center;gap:5px;margin:0;min-width:0}
+#app #tasksPanel .task-title-button{flex:1;line-height:1.25;padding:3px}
+#app #tasksPanel .task-summary{margin:0 0 4px;gap:3px;font-size:.81rem}
+#app #tasksPanel .task-summary strong{display:inline;margin-right:4px;font-size:inherit}
+#app #tasksPanel .task-summary span{display:inline}
+#app #taskFilterSummary{margin:1px 0 4px}
+#message.routine-brief{padding:3px 6px;margin:2px 0;font-size:.75rem;line-height:1.2;background:transparent;border:0}
+#app #notesPanel .note-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:5px}
+#app #notesPanel .note-card .note-title-button{grid-row:1;grid-column:1;margin:0;padding-inline:3px}
+#app #notesPanel .note-card :is(small,.note-content){grid-column:1/-1}
+#app #notesPanel .note-card .note-card-delete{grid-row:1;grid-column:2;min-height:44px;min-width:44px;width:auto;margin:0;padding:4px 7px}
+
+@media(max-width:520px){.embedded body{padding:3px 4px 4px!important}}
+</style>
 </head><body>
 <header><div><h1>鴻繽記事與任務</h1></div><span class="pill" id="who">未登入</span></header>
 <a class="crm-return" href="/-hongbin-personal-crm-beta/">← 返回鴻繽 CRM</a><script>if(location.hash==='#crm-backup-advanced')document.querySelector('.crm-return').href='/-hongbin-personal-crm-beta/#backup';</script>
 <div id="message" class="status" role="status" aria-live="polite">準備中……</div>
 <main id="app">
- <div class="panel"><div class="nav">
+ <div class="workspace-nav" id="workspaceNav"><div class="nav">
   <button id="tabNotes" class="active" type="button">記事</button>
   <button id="tabTasks" type="button">任務</button>
   <button id="tabOrders" type="button">訂貨管理</button>
   <button id="tabNotifications" type="button">通知 <span class="notice-count" id="notificationCount" hidden>0</span></button>
-  <button id="tabSettings" type="button">設定</button>
+  <button id="tabSettings" type="button">設定</button><button class="workspace-refresh alt" id="refreshCloud" type="button" aria-label="重新整理目前共用工作區" title="重新整理" disabled>↻</button>
  </div></div>
  <section id="ordersPanel" hidden aria-label="訂貨管理"><p id="ordersLoading" class="hint" role="status">訂貨資料載入中……</p><div id="ordersMount"></div></section>
  <section class="panel" id="cloudRecordView" data-mode="view" hidden aria-label="記事與任務詳細資料">
@@ -188,7 +228,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
   </div>
  </section>
  <input type="hidden" id="mode" value="SHARED">
- <button id="retrySharedMembership" type="button" class="alt" hidden>重試核對共用存取權</button><p id="crmConnectivityNotice" class="hint" role="status" hidden></p><button id="openOfflineWorkspace" class="alt" type="button" hidden>查看所有已讀離線資料</button><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><section id="notesPanel" hidden>
+ <button id="retrySharedMembership" type="button" class="alt" hidden>重試核對共用存取權</button><p id="crmConnectivityNotice" class="hint" role="status" hidden></p><button id="openOfflineWorkspace" class="alt" type="button" hidden>查看所有已讀離線資料</button><section id="notesPanel" hidden>
   <div class="panel" id="pendingInviteNotice" hidden>
    <h2>收到共用記事簿邀請</h2>
    <p id="pendingInviteSummary" class="hint" role="status">尚未確認邀請。</p>
@@ -203,10 +243,9 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
   <p id="notebookActionStatus" class="hint" role="status" aria-live="polite"></p>
  </div>
   </div>
-  <div class="panel"><div class="workspace-heading"><h2>記事列表</h2><button class="alt" id="returnToSharedList" type="button" hidden>返回共用記事列表</button><button class="alt" id="newNote">＋ 新記事</button><button class="alt" id="resumeNoteDraft" type="button" hidden>繼續編輯草稿</button><button class="alt" id="deleteNoteDraft" type="button" hidden>刪除草稿</button></div>
-  <label for="search">搜尋記事</label><input id="search" type="search" placeholder="搜尋標題或內容">
-  <details class="compact-help"><summary>使用說明</summary><p class="hint">每批最多 10 筆；搜尋目前批次。按「下一批」可查找更舊記事。</p></details>
-  <div id="notesList"></div><div class="pager"><button class="alt" id="notePrev" type="button">上一批</button><span id="notePageStatus" role="status">第 1 批</span><button class="alt" id="noteNext" type="button">下一批</button></div></div>
+  <div class="panel workspace-notes"><div class="workspace-heading"><h2>記事列表</h2><button class="alt" id="returnToSharedList" type="button" hidden>返回共用記事列表</button><button class="alt" id="newNote">＋ 新記事</button><button class="alt" id="resumeNoteDraft" type="button" hidden>繼續編輯草稿</button><button class="alt" id="deleteNoteDraft" type="button" hidden>刪除草稿</button></div>
+  <input id="search" type="search" aria-label="搜尋目前這批記事" placeholder="搜尋這批記事">
+  <div id="notesList"></div><div class="pager"><button class="alt" id="notePrev" type="button">上一批</button><span id="notePageStatus" role="status">第 1 批</span><button class="alt" id="noteNext" type="button">下一批</button></div><details class="compact-help"><summary>記事操作說明</summary><p class="hint">直接點標題開啟；搜尋只篩選目前批次，按「下一批」可查較舊記事。</p></details></div>
   <div class="panel" id="noteEditor" hidden><h2 id="noteHeading">新增記事</h2>
    <label for="noteTitle">標題</label><input id="noteTitle" maxlength="120">
    <label>內容</label><p class="hint">可從手機備忘錄或電腦複製後，直接貼入內容或表格。</p><div id="richNoteEditor"></div><textarea id="noteContent" maxlength="30000" hidden></textarea>
@@ -234,13 +273,13 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
   </div>
  </section>
  <section id="tasksPanel" hidden>
-  <div class="panel">
+  <div class="panel workspace-tasks">
    <p id="taskPublishFeedback" class="status" role="status" aria-live="polite" hidden></p>
-   <div class="task-scope"><label for="taskGroup">任務共用群組</label><select id="taskGroup"></select><p class="hint" id="taskScopeHint">任務只屬於多人共用群組，與私人記事無關。</p></div>
+   <div class="task-scope"><label for="taskGroup">任務群組</label><select id="taskGroup" aria-describedby="taskScopeHint"></select><p class="hint" id="taskScopeHint">任務只屬於多人共用群組，與私人記事無關。</p></div>
    <div class="workspace-heading"><h2>任務列表</h2><button id="toggleTaskForm" class="alt" type="button" aria-expanded="false" aria-controls="taskForm">＋ 發布任務</button></div>
    <div class="list-tabs" role="group" aria-label="任務狀態"><button id="taskOpenTab" type="button" class="active" aria-pressed="true">進行中</button><button id="taskDoneTab" type="button" aria-pressed="false">已完成</button></div>
-   <div class="list-controls"><div><label for="taskSearchField">搜尋條件</label><select id="taskSearchField"><option value="all">全部欄位</option><option value="publisher">發布人</option><option value="executor">執行人</option><option value="content">任務名稱與內容</option></select></div><div><label for="taskSearch">搜尋任務</label><input id="taskSearch" type="search" placeholder="輸入名稱或關鍵字"></div><button id="taskSearchButton" class="alt" type="button" aria-label="搜尋目前批次">搜尋</button></div>
-   <div id="tasksList"></div>
+   <div class="list-controls"><div><select id="taskSearchField" aria-label="搜尋欄位"><option value="all">全部欄位</option><option value="publisher">發布人</option><option value="executor">執行人</option><option value="content">任務名稱與內容</option></select></div><div><input id="taskSearch" type="search" aria-label="即時篩選目前這批任務" placeholder="搜尋這批任務"></div></div>
+   <p id="taskFilterSummary" class="hint" role="status" hidden></p><div id="tasksList"></div>
    <div class="pager"><button class="alt" id="taskPrev" type="button">上一批</button><span id="taskPageStatus" role="status">第 1 批</span><button class="alt" id="taskNext" type="button">下一批</button></div>
    <details class="compact-help"><summary>使用說明</summary><p class="hint">每批最多 10 筆；點任務標題看詳情與操作。搜尋目前批次，按「下一批」繼續查找更舊資料。</p></details>
    <details hidden><summary>進階：核對延期紀錄讀取</summary><div class="row" style="margin:12px 0"><button id="verifyTaskV3Read" type="button" class="alt">核對伺服器讀取權限</button></div><p id="verifyTaskV3Status" class="hint" role="status" aria-live="polite">尚未核對。</p></details>
@@ -257,7 +296,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
    </form>
   </div>
  </section>
- <section id="settingsPanel"><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
+ <section id="settingsPanel"><div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
    <label for="crmViewDensity">顯示密度</label><select id="crmViewDensity"><option value="standard">標準</option><option value="compact">緊湊</option></select>
@@ -340,7 +379,6 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
   <div id="advancedTechnicalPanel" hidden><p id="rulesOwnerLink" hidden></p></div>
  </section>
 </main>
-<button class="float-refresh" id="refreshCloud" type="button" aria-label="重新整理共用記事、任務與通知" disabled>↻ 重新整理</button>
 <button class="back-top alt" id="backTop" type="button" aria-label="回到頁首">↑ 頁首</button>
 <script type="module">
 import {createReadCache} from "./crm-offline-read-cache.mjs";
@@ -379,6 +417,7 @@ let routineNoticeTimer=0;
 const $=id=>document.getElementById(id),say=s=>{
  const el=$('message');clearTimeout(routineNoticeTimer);el.textContent=s;
  el.classList.toggle('routine',s.startsWith('已登入，請選擇'));
+ el.classList.toggle('routine-brief',s==='已恢復連線，保留目前畫面及草稿。');
  if(s==='已恢復連線，保留目前畫面及草稿。')routineNoticeTimer=setTimeout(()=>{if(el.textContent===s)el.classList.add('routine');},4500);
 };
 const mk=(tag,text)=>{const e=document.createElement(tag);e.textContent=String(text??'');return e};
@@ -514,7 +553,7 @@ function clearOrders(){
  $('ordersLoading').textContent='訂貨資料載入中……';$('ordersLoading').hidden=false;
 }
 function loadOrdersModule(){
- if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-refine1')
+ if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-layout5')
   .catch(error=>{ordersModulePromise=null;throw error});
  return ordersModulePromise;
 }
@@ -551,7 +590,7 @@ function tab(name,{skipTaskLoad=false,skipGroupRead=false,fromNotification=false
  if(!['Notes','Tasks','Orders','Notifications','Settings'].includes(name))name='Notes';
  const embedded=document.documentElement.classList.contains('embedded');
  const backupRoute=embedded?backupHostRequested:location.hash==='#crm-backup-advanced';
- const migration=$('migrationTools');
+ const migration=$('migrationTools');$('workspaceNav').hidden=backupRoute&&name==='Settings';
  migration.hidden=!backupRoute||name!=='Settings';
  if(!migration.hidden)migration.open=true;
  $('fullCRMBackup').disabled=!authenticated||!navigator.onLine;
@@ -599,7 +638,7 @@ const localPrivate=mountPrivateNotes({root:$('localPrivateNotesPanel'),currentUi
 function openLocalPrivate(){
   tab(authenticated?'Notes':'Settings');localPrivateMode=true;updateConnectivityNotice();resumeLocalAfterAuth=!privateAccount();
   for(const id of ['notesPanel','tasksPanel','ordersPanel','notificationOverview','settingsPanel'])$(id).hidden=true;
-  $('notificationCenter').hidden=true;
+  $('notificationCenter').hidden=true;$('workspaceNav').hidden=true;
   localPrivate.show();
 }
 $('localNoteBack').onclick=()=>{resumeLocalAfterAuth=false;if(!reopenSharedAfterOfflinePrivate())tab(authenticated?'Notes':'Settings')};
@@ -971,9 +1010,8 @@ function renderNotes(){
   }
   const preview=richNotePlainText(item.content,isNoteAttachment);const count=String(item.content||'').split('\n').filter(photoLine).length;
   const body=mk('p',(preview.slice(0,60)+(preview.length>60?'…':''))+(count?' 📷 '+count+' 張照片':'')+(String(item.content||'').split('\n').filter(attachmentLine).length?' 📎 '+String(item.content||'').split('\n').filter(attachmentLine).length+' 個附件':''));body.className='note-content';line.append(body);
-  const btn=mk('button','查看');btn.className='alt';btn.type='button';btn.onclick=()=>openNoteView(item);line.append(btn);
   if($('mode').value==='PRIVATE'||selected?.role==='ADMIN'){
-   const del=mk('button','刪除記事');del.className='alt';
+   const del=mk('button','刪除');del.className='alt note-card-delete';
    del.setAttribute('aria-label','刪除記事：'+item.title);
    del.addEventListener('click',()=>run(async()=>{
     const s=session(),sc=scope();
@@ -1118,7 +1156,7 @@ function taskCategory(item){
  return 'open';
 }
 async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
- if(!navigator.onLine){updateConnectivityNotice();const hit=taskSelected&&await crmReadCache.get(['tasks',taskSelected.id,taskStatus,reset?0:taskPageIndex]);if(!hit)return;const root=$('tasksList');root.replaceChildren();for(const item of hit.value.items){const card=mk('article');card.className='task-card';card.append(mk('h4',item.title||'未命名任務'),mk('p',item.description||''),mk('p',item.status==='DONE'?'已完成':'進行中'));if(item.completionReply)card.append(mk('p',item.completionReply));root.append(card)}$('taskPublish').disabled=true;$('toggleTaskForm').hidden=true;$('taskPageStatus').textContent='離線快取｜'+new Date(hit.at).toLocaleString('zh-TW');return}
+ if(!navigator.onLine){updateConnectivityNotice();const hit=taskSelected&&await crmReadCache.get(['tasks',taskSelected.id,taskStatus,reset?0:taskPageIndex]);if(!hit)return;const root=$('tasksList');root.replaceChildren();for(const item of hit.value.items){const card=mk('article');card.className='task-card';card.append(mk('h4',item.title||'未命名任務'),mk('p',item.description||''),mk('p',item.status==='DONE'?'已完成':'進行中'));if(item.completionReply)card.append(mk('p',item.completionReply));root.append(card)}$('taskPublish').disabled=true;$('toggleTaskForm').hidden=true;$('taskPageStatus').textContent='離線快取｜'+new Date(hit.at).toLocaleString('zh-TW');filterLoadedTasks();return}
  taskFocused=!!focusItem;
  if(cloudView?.kind==='task')closeCloudRecord();
  const s=session(),root=$('tasksList');
@@ -1154,8 +1192,8 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
  $('taskPrev').disabled=!!focusItem||taskPageIndex===0;$('taskNext').disabled=!!focusItem||!taskHasMore;
  $('taskPageStatus').textContent=focusItem?'通知指定任務｜返回列表請點上方狀態頁籤':
   (taskStatus==='OPEN'?'進行中':'已完成')+'｜第 '+(taskPageIndex+1)+' 批｜每批最多 10 筆';
- const search=$('taskSearch').value.trim().toLocaleLowerCase('zh-Hant'),searchField=$('taskSearchField').value;
- const entries=[];
+ $('taskFilterSummary').hidden=true;
+ const fieldIndex=new Map();
  const categories=[
   {key:'pending',label:'延期待審'},
   {key:'overdue',label:'未完成｜已逾期'},
@@ -1167,7 +1205,6 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
  for(const category of categories){
   if((category.key==='done')!==(taskStatus==='DONE'))continue;
   const matching=page.items.filter(item=>taskCategory(item)===category.key);
-  if(search)continue;
   if(!matching.length)continue;
   const section=mk('section');section.className='task-section';
   section.dataset.category=category.key;
@@ -1189,26 +1226,19 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
   const publisher=await displayName(item.createdBy),executor=(await displayName(item.assignedUid))+
    (item.completedBy?' '+await displayName(item.completedBy):'');
   if(!pageStillCurrent())return;
-  const fields={publisher,executor,content:item.title+' '+(item.description||'')+' '+(item.completionReply||'')};
-  if(search&&!String(searchField==='all'?Object.values(fields).join(' '):fields[searchField]).toLocaleLowerCase('zh-Hant').includes(search))continue;
-  entries.push(item);
+  fieldIndex.set(item.id,{publisher,executor,content:item.title+' '+(item.description||'')+' '+(item.completionReply||'')});
  }
- if(!entries.length)root.append(mk('p',search?'目前批次沒有符合條件的任務；可按「下一批」繼續搜尋。':'目前批次沒有任務。'));
- if(search&&entries.length){
-  const section=mk('section');section.className='task-section';section.dataset.category=taskStatus==='DONE'?'done':'open';
-  section.append(mk('h3','目前批次搜尋結果（'+entries.length+'）'));root.append(section);
-  for(const item of entries)sections.set(taskCategory(item),section);
- }
- for(const item of entries){
+ if(!page.items.length)root.append(mk('p','目前批次沒有任務。'));
+ for(const item of page.items){
   const category=taskCategory(item),box=mk('article');box.className='task-card';box.dataset.taskId=item.id;box.dataset.category=category;
   const done=item.status==='DONE',detail=mk('div'),body=detail;
   let openTaskHistory=()=>{};
-  box.append(Object.assign(mk('span',({pending:'延期待審',overdue:'已逾期',soon:'即將到期',open:'進行中',done:'已完成'})[category]),{className:'task-badge'}));
+  box._taskSearchFields=fieldIndex.get(item.id);
   const heading=mk('h4'),title=mk('button',item.title);title.type='button';title.className='task-title-button';
   detail.id='task-detail-'+item.id;detail.className='task-detail-panel';detail.hidden=true;
   title.setAttribute('aria-label','檢視任務：'+item.title);
   title.onclick=()=>{showCloudRecord({kind:'task',item,body:detail,canEdit:!done&&(taskCanComplete(item,uid)||!!item.extensionPendingId&&item.createdBy===uid)});openTaskHistory()};
-  heading.append(title);box.append(heading);
+  heading.append(title);if(!['open','done'].includes(category))heading.append(Object.assign(mk('span',({pending:'延期待審',overdue:'已逾期',soon:'即將到期'})[category]),{className:'task-badge'}));box.append(heading);
   const summary=mk('div');summary.className='task-summary';
   for(const [label,value] of done
    ?[['建立者',await displayName(item.createdBy)],['完成者',await displayName(item.completedBy)]]
@@ -1396,6 +1426,7 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
   box.append(detail);
   (sections.get(taskCategory(item))||root).append(box);
  }
+ filterLoadedTasks();
 }
 $('verifyTaskV3Read').onclick=()=>run(async()=>{
  const s=session(),label=$('verifyTaskV3Status');
@@ -1895,6 +1926,8 @@ async function verifyCRMBackup(files){
 $('verifyCRMBackup').onchange=async e=>{try{const checkpoint=session();const result=await verifyCRMBackup(e.target.files);check(checkpoint);alert('備份檔回讀通過：附件 '+result.count+' 筆；已知缺項 '+result.missing+'。此為檔案校驗，並非正式還原測試。')}catch(err){alert('備份驗證未通過：'+String(err.message||err))}finally{e.target.value=''}};
 
 $('tabNotes').onclick=()=>tab('Notes');$('tabTasks').onclick=()=>tab('Tasks');$('tabOrders').onclick=()=>tab('Orders');
+$('jumpPhoneNotificationSettings').hidden=!document.documentElement.classList.contains('embedded');
+$('jumpPhoneNotificationSettings').onclick=()=>window.parent.postMessage({type:'HONBIN_OPEN_PHONE_SETTINGS'},location.origin);
 $('tabNotifications').onclick=()=>tab('Notifications');$('tabSettings').onclick=()=>tab('Settings');
 $('backTop').onclick=()=>window.scrollTo({top:0,behavior:'smooth'});
 let taskRosterJob=null,verifiedTaskRosterCache=null;
@@ -2103,8 +2136,21 @@ for(const [id,status] of [['taskOpenTab','OPEN'],['taskDoneTab','DONE']])$(id).o
 });
 $('taskPrev').onclick=()=>run(async()=>{if(taskPageIndex>0){taskPageIndex--;taskPageData=null;await loadTasks({reset:false})}});
 $('taskNext').onclick=()=>run(async()=>{if(taskHasMore){taskPageIndex++;taskPageData=null;await loadTasks({reset:false})}});
-$('taskSearchButton').onclick=()=>run(()=>loadTasks({reset:false,reuse:true}));
-$('taskSearch').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('taskSearchButton').click()}};
+function filterLoadedTasks(){
+ const root=$('tasksList'),summary=$('taskFilterSummary'),selector=$('taskSearchField').value;
+ const normalize=value=>String(value||'').normalize('NFKC').trim().toLocaleLowerCase('zh-Hant');
+ const term=normalize($('taskSearch').value);let count=0;
+ for(const row of root.querySelectorAll('.task-card')){
+  const fields=row._taskSearchFields||{content:row.textContent};
+  const text=selector==='all'?Object.values(fields).join(' '):fields[selector];
+  row.hidden=!!term&&!normalize(text).includes(term);if(!row.hidden)count++;
+ }
+ for(const group of root.querySelectorAll('.task-section'))group.hidden=!!term&&![...group.querySelectorAll('.task-card')].some(x=>!x.hidden);
+ summary.hidden=!term;summary.textContent=term?(count?'這批符合 '+count+' 筆':'這批沒有符合的任務，可到下一批繼續查'):'';
+}
+$('taskSearch').addEventListener('input',filterLoadedTasks);
+$('taskSearchField').addEventListener('change',filterLoadedTasks);
+$('taskSearch').onkeydown=e=>{if(e.key==='Enter')e.preventDefault();};
 $('newNote').onclick=()=>openEditor();
 $('resumeNoteDraft').onclick=resumeNoteDraft;
 async function discardLocalNoteDraft(){if(busy||attachmentUploadBusy||!mayWrite()||!drafts||!context())return;if(!confirm('確定捨棄本機草稿？未儲存內容將清除，已儲存的雲端記事不會刪除。'))return;await run(async()=>{const c=context(),ss=session(),origin=noteEditOrigin;await drafts.remove(c);check(ss);availableNoteDraft=null;$('resumeNoteDraft').hidden=true;$('deleteNoteDraft').hidden=true;clearEditor();if(origin)openNoteView(origin);say('本機草稿已刪除。')})}
@@ -2265,7 +2311,7 @@ async function checkPushReadiness(){
  if(!registration||!registration.pushManager)throw Error('SERVICE_WORKER_PUSH_UNAVAILABLE');
  out.textContent='主畫面 App 與 Service Worker 已準備完成；目前通知權限：'+
     ({granted:'已允許',denied:'已拒絕',default:'尚未要求'}[Notification.permission]||'未確認')+
-    '。此處僅測本網頁推播準備狀態；實際 CRM 訂閱與發送狀態請查看 CRM 主畫面標題右側。';
+    '。此處僅測本網頁推播準備狀態；實際 CRM 訂閱與發送狀態請到 CRM「設定 → 手機通知」查看。';
 }
 $('checkPush').onclick=()=>run(checkPushReadiness);
 async function checkLiveRulesReadOnly(){

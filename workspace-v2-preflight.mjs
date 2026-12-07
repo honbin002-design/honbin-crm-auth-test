@@ -115,7 +115,7 @@ assert.match(page,/\.embedded header,\.embedded \.crm-return,\.embedded \.back-t
 assert.match(page,/html\.embedded\{height:auto!important;min-height:0!important;overflow-y:hidden!important/);
 assert.match(page,/\.embedded body\{height:auto!important;min-height:0!important;overflow-y:visible!important/);
 assert.match(page,/class="back-top alt" id="backTop"/);
-assert.match(page,/class="float-refresh" id="refreshCloud"/);
+assert.match(page,/class="workspace-refresh alt" id="refreshCloud"/);
 assert.match(page,/id="refreshCloud"/);
 // Edit must scroll the owning CRM viewport when embedded, not just iframe body.
 assert.match(page,/function openEditor\(item=null\)/);
