@@ -424,6 +424,7 @@ function tab(name,{skipTaskLoad=false,fromNotification=false}={}){
  }
  if(!['Notes','Tasks','Orders','Notifications','Settings'].includes(name))name='Notes';
  if(name!=='Notifications'&&!fromNotification)lastNonNotificationTab=name;
+ if(authenticated&&uid&&['Notes','Tasks','Orders'].includes(name)&&!fromNotification){try{localStorage.setItem('hongbin_crm_last_tab:'+uid,name)}catch{}}
  // A navigation tab represents exactly one full page, never a stacked
  // notification panel floating over the notes or task content.
  for(const n of ['Notes','Tasks','Orders','Notifications','Settings']){
@@ -766,8 +767,9 @@ async function openPushDeepLink(){
  }
  return true;
 }
+let groupReadFlight=null;
 async function loadGroups(){
- const s=session(),all=await groups.listGroups();check(s);groupItems=all;
+ const s=session();let flight=groupReadFlight;if(!flight||flight.uid!==s.uid||flight.epoch!==s.epoch){flight={...s,promise:Promise.resolve().then(()=>groups.listGroups())};groupReadFlight=flight;const clear=()=>{if(groupReadFlight===flight)groupReadFlight=null};flight.promise.then(clear,clear)}const all=await flight.promise;check(s);groupItems=all;
  selected=all.find(g=>g.id===selected?.id)||all.find(g=>g.id===readDefaultNotebook(localStorage,uid))||all[0]||null;
  renderDefaultNotebook();
  const select=$('group');select.replaceChildren();
@@ -2037,7 +2039,7 @@ async function start(){
     $('liveRulesReadOnly').hidden=false;$('liveDenialReadOnly').hidden=false;$('pushWriteProbe').hidden=false;
    }
    $('saveNick').disabled=!PROFILE_RULES_ENABLED;
-   tab('Notes');void showNick().catch(()=>{});say('已登入，正在核對你的共用記事簿邀請……');
+   let rememberedTab='Notes';try{const saved=localStorage.getItem('hongbin_crm_last_tab:'+uid);if(['Notes','Tasks','Orders'].includes(saved))rememberedTab=saved}catch{}tab(rememberedTab);void showNick().catch(()=>{});say('已登入，正在核對你的共用記事簿邀請……');
    try{
     const waiting=await loadReceivedInvitations();
     if(generation!==epoch)return;
