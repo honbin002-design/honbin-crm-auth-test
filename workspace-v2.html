@@ -1286,10 +1286,11 @@ function renderNotes(){
  if(!visible.length){root.append(mk('p',term?'目前批次沒有符合的記事；可檢查下一批。':'目前批次沒有記事。'));return}
  for(const item of visible){
   const line=mk('article');line.className='note-card';line.dataset.noteId=item.id;const title=mk('button',(isSharedPin(item)?'📌 ':'')+(item.title||'未命名記事'));title.type='button';title.className='note-title-button';title.onclick=()=>openNoteView(item);line.append(title);
-  if(PROFILE_RULES_ENABLED&&item.ownerUid){
-   const author=sharedNickCache.get(item.ownerUid);
-   line.append(mk('small','建立者：'+(author||'未設定暱稱')));
-  }
+  const author=PROFILE_RULES_ENABLED&&item.ownerUid?(sharedNickCache.get(item.ownerUid)||'未設定暱稱'):'';
+  const snapshotDate=item.updatedAt||item.createdAt;
+  const timestamp=snapshotDate?.toDate?.()||(Number.isFinite(snapshotDate?.seconds)?new Date(snapshotDate.seconds*1000):null);
+  const date=timestamp?timestamp.toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
+  if(author||date)line.append(mk('small',[author,date].filter(Boolean).join('｜')));
   const preview=richNotePlainText(item.content,isNoteAttachment);const count=String(item.content||'').split('\n').filter(photoLine).length;
   const body=mk('p',(preview.slice(0,60)+(preview.length>60?'…':''))+(count?' 📷 '+count+' 張照片':'')+(String(item.content||'').split('\n').filter(attachmentLine).length?' 📎 '+String(item.content||'').split('\n').filter(attachmentLine).length+' 個附件':''));body.className='note-content';line.append(body);
   if($('mode').value==='PRIVATE'||selected?.role==='ADMIN'){
