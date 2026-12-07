@@ -349,7 +349,7 @@ let authenticated=false,ownerMembers=null,ownerGroups=[],ownerGroupId='',ownerLo
 let pendingTaskWrite=null,taskPublishSubmitting=false;
 let cloudNotifier=null;
 let lastNonNotificationTab='Notes';
-const sharedNickCache=new Map();
+const sharedNickCache=new Map(),sharedNickInFlight=new Map();
 let inviteGroups=[],inviteGroupId='',inviteLoaded=false,receivedLoaded=false,inviteSubmitting=false;
 let notePageIndex=0,noteCursors=[null],noteHasMore=false;
 let taskStatus='OPEN',taskPageIndex=0,taskCursors={OPEN:[null],DONE:[null]},taskHasMore=false,taskPageData=null,taskFocused=false,focusedNote=false;
@@ -363,8 +363,10 @@ async function nicknameFor(memberUid){
  const s=session(),member=String(memberUid);
  if(sharedNickCache.has(member))return sharedNickCache.get(member);
  // One read per known UID per page session, not one read per article/task.
- const nick=await tasks.profile(member);check(s);
- sharedNickCache.set(member,nick);return nick;
+ const running=sharedNickInFlight.get(member);if(running){const value=await running;check(s);return value;}
+ const request=Promise.resolve().then(()=>{check(s);return tasks.profile(member);}).then(nick=>{check(s);sharedNickCache.set(member,nick);return nick;});
+ sharedNickInFlight.set(member,request);
+ try{return await request;}finally{if(sharedNickInFlight.get(member)===request)sharedNickInFlight.delete(member);}
 }
 async function showNick(){
  if(!PROFILE_RULES_ENABLED){$('nickname').value='';$('who').textContent='待設定暱稱';return}
@@ -372,6 +374,10 @@ async function showNick(){
  $('nickname').value=name;$('who').textContent=name||'未設定暱稱';
 }
 // Read-only offline indicator; server authorization remains unchanged.
+const verifiedSessionScope=['verified-session-v2'];
+const offlineMembershipMaxAge=24*60*60*1000;
+const verifyOfflineSession=(entry,user)=>Boolean(user?.emailVerified&&entry?.value?.email===user.email&&
+ Array.isArray(entry.value.groups)&&entry.at<=Date.now()&&Date.now()-entry.at<=offlineMembershipMaxAge);
 const crmReadCacheOptions={storage:localStorage,currentUid:()=>auth?.currentUser?.uid,maxAge:7*86400000};
  const crmReadCache=migratingReadCache({primary:createIndexedReadCache({...crmReadCacheOptions,indexedDB:globalThis.indexedDB}),legacy:createReadCache(crmReadCacheOptions),currentUid:crmReadCacheOptions.currentUid});
 function updateConnectivityNotice(){
@@ -405,7 +411,10 @@ function verifiedOrderGroups(){
     (membershipProof.expires===0||membershipProof.expires>now))return membershipProof.promise;
  const proof={uid,epoch,expires:0,promise:null};
  proof.promise=groups.listGroupsFromServer().then(list=>{
-  check(checkpoint);proof.expires=Date.now()+60000;return list;
+  check(checkpoint);proof.expires=Date.now()+60000;
+  const user=auth.currentUser;
+  if(user.emailVerified&&navigator.onLine)void crmReadCache.put(verifiedSessionScope,{email:user.email,groups:list.map(g=>({id:g.id,name:g.name||g.id}))});
+  return list;
  }).catch(error=>{if(membershipProof===proof)membershipProof=null;throw error});
  membershipProof=proof;return proof.promise;
 }
@@ -570,12 +579,12 @@ async function offlineAttachmentReader(account,record,file){
  return {blob,thumbnail:!full};
 }
 async function loadOfflineWorkspace(account,verified,generation){
- if(!verified||generation!==epoch||auth?.currentUser?.uid!==account||navigator.onLine)return;
+ if(!verifyOfflineSession(verified,auth?.currentUser)||generation!==epoch||auth?.currentUser?.uid!==account||navigator.onLine)return;
  const snapshots=await crmReadCache.list();
  if(generation!==epoch||auth?.currentUser?.uid!==account||navigator.onLine)return;
  $('offlineSessionSummary')?.remove();
  const panel=document.createElement('section');panel.id='offlineSessionSummary';
- renderOfflineWorkspace({root:panel,snapshots,verifiedGroups:verified.value.groups,verifiedAt:verified.at,stillAllowed:()=>!navigator.onLine&&generation===epoch&&auth?.currentUser?.uid===account,readCachedAttachment:(record,file)=>offlineAttachmentReader(account,record,file)});
+ renderOfflineWorkspace({root:panel,snapshots,verifiedGroups:verified.value.groups,verifiedAt:verified.at,stillAllowed:()=>!navigator.onLine&&generation===epoch&&auth?.currentUser?.uid===account&&verifyOfflineSession(verified,auth.currentUser),readCachedAttachment:(record,file)=>offlineAttachmentReader(account,record,file)});
  $('settingsPanel').prepend(panel);
 }
 $('openWorkOverview').onclick=()=>run(async()=>{
@@ -591,8 +600,8 @@ $('openWorkOverview').onclick=()=>run(async()=>{
 });
 $('openOfflineWorkspace').onclick=async()=>{
  const user=auth?.currentUser;if(!user||navigator.onLine)return;
- const generation=epoch,hit=await crmReadCache.get(['verified-session']);
- if(generation!==epoch||auth?.currentUser?.uid!==user.uid||!user.emailVerified||hit?.value?.email!==user.email){say('沒有本人已核對的離線資料。');return;}
+ const generation=epoch,hit=await crmReadCache.get(verifiedSessionScope);
+ if(generation!==epoch||auth?.currentUser?.uid!==user.uid||!verifyOfflineSession(hit,user)){say('沒有本人已核對的離線資料。');return;}
  tab('Settings');await loadOfflineWorkspace(user.uid,hit,generation);
 };
 async function localThumb(key){try{return await (await caches.open(thumbnailStore)).match(key)}catch{return null}}
@@ -2092,7 +2101,7 @@ async function start(){
   $('offlineSessionSummary')?.remove();$('workOverview')?.remove();$('openWorkOverview').hidden=true;
   clearOrders();membershipProof=null;
   if(uid&&uid!==user?.uid&&globalThis.caches)void caches.delete(thumbnailStore).catch(()=>{});
-  const generation=++epoch;previewFiles.clear();uid='';verifiedPrivateUid='';localPrivate.resetAccount();localPrivateMode=false;authenticated=false;extensions=null;ownerMembers=null;ownerGroups=[];ownerGroupId='';ownerLoadDone=false;sharedNickCache.clear();pendingTaskWrite=null;
+  const generation=++epoch;previewFiles.clear();uid='';verifiedPrivateUid='';localPrivate.resetAccount();localPrivateMode=false;authenticated=false;extensions=null;ownerMembers=null;ownerGroups=[];ownerGroupId='';ownerLoadDone=false;sharedNickCache.clear();sharedNickInFlight.clear();pendingTaskWrite=null;
   inviteGroups=[];inviteGroupId='';inviteLoaded=false;receivedLoaded=false;inviteSubmitting=false;
   $('inviteManagement').hidden=true;$('receivedInviteManagement').hidden=true;
   $('receivedInvites').replaceChildren();$('sentInvites').replaceChildren();
@@ -2110,9 +2119,9 @@ async function start(){
    $('who').textContent='未登入';$('app').hidden=false;tab('Settings');say('尚未登入，請在設定頁登入。');return
   }
   if(!navigator.onLine){
-   const hit=await crmReadCache.get(['verified-session']);
+   const hit=await crmReadCache.get(verifiedSessionScope);
    if(generation!==epoch||auth.currentUser?.uid!==user.uid)return;
-   if(hit&&user.emailVerified&&hit.value.email===user.email){
+   if(verifyOfflineSession(hit,user)){
     verifiedPrivateUid=user.uid;
     $('app').hidden=false;tab('Settings');
     $('identity').textContent='離線｜'+user.email;
@@ -2122,6 +2131,10 @@ async function start(){
     if(resumeLocalAfterAuth)openLocalPrivate();
     say('目前離線，恢復網路後將重新核對權限。');return;
    }
+   $('app').hidden=false;tab('Settings');$('identity').textContent='離線，尚未核對帳號';
+   $('openOfflineWorkspace').hidden=true;
+   window.addEventListener('online',()=>{if(generation===epoch&&auth.currentUser?.uid===user.uid)location.reload()},{once:true});
+   say('離線權限尚未核對或已逾期，請先恢復網路。');return;
   }
   try{
    const token=await user.getIdTokenResult();
@@ -2139,7 +2152,6 @@ async function start(){
    // Verify server authorization before revealing any saved local identity or content.
    await loadGroups();if(generation!==epoch||auth.currentUser?.uid!==user.uid)return;
    verifiedPrivateUid=user.uid;
-   void crmReadCache.put(['verified-session'],{email:user.email,groups:groupItems.map(g=>({id:g.id,name:g.name||g.title||g.id}))});
    const defaultId=readDefaultNotebook(localStorage,uid);
    const defaultGroup=groupItems.find(group=>group.id===defaultId)||groupItems.find(group=>group.id===selected?.id)||groupItems[0];
    if(defaultGroup){

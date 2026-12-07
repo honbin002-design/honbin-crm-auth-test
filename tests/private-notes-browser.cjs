@@ -21,7 +21,7 @@ async function run(){
    const u=new URL(route.request().url());
    if(u.hostname==='www.gstatic.com'&&u.pathname.includes('/firebasejs/')){
     const n=u.pathname.split('/').at(-1);
-    const bodies={'firebase-app.js':'export const initializeApp=c=>c;', 'firebase-auth.js':'export const browserLocalPersistence={};export function getAuth(){return {currentUser:null}}export async function setPersistence(){}export function onAuthStateChanged(auth,f){f(null);return ()=>{}}','firebase-firestore.js':'export const getFirestore=()=>({});export function doc(){throw Error("unexpected doc in signed-out fixture")}export function getDocFromServer(){}export function setDoc(){}export function serverTimestamp(){};'};
+    const bodies={'firebase-app.js':'export const initializeApp=c=>c;', 'firebase-auth.js':'export const browserLocalPersistence={};export function getAuth(){const who=sessionStorage.getItem("offlineCRMFixture");return {currentUser:who?{uid:who,email:who+"@example.invalid",emailVerified:true}:null}}export async function setPersistence(){}export function onAuthStateChanged(auth,f){f(auth.currentUser);return ()=>{}}','firebase-firestore.js':'export const getFirestore=()=>({});export function doc(){throw Error("unexpected doc in signed-out fixture")}export function getDocFromServer(){}export function setDoc(){}export function serverTimestamp(){};'};
     if(bodies[n])return route.fulfill({contentType:'application/javascript',body:bodies[n]});
    }
    if(u.origin!==source){external.push(u.hostname);return route.abort();}
@@ -72,7 +72,23 @@ async function run(){
   a.equal(await p.locator('#localNoteRich .rn-input').first().inputValue(),'畫面切換前的未儲存內容');
   a.deepEqual(errors,[]);a.deepEqual(external,[]);
   const host=await c.newPage(),hostErrors=[];host.on('pageerror',e=>hostErrors.push(e.message));
+  await host.addInitScript(()=>{
+   if(!location.pathname.startsWith('/-hongbin-personal-crm-beta/'))return;
+   if(localStorage.getItem('hongbin_crm_formal_quotes_r73')!==null)return;
+   localStorage.setItem('hongbin_crm_master_r70',JSON.stringify({customers:[{name:'合成甲企業'},{name:'合成乙企業'}],products:[],suppliers:[]}));
+   localStorage.setItem('hongbin_personal_crm_v3',JSON.stringify({customers:[{id:1,name:'合成甲企業'},{id:2,name:'合成乙企業'}],projects:[{id:3,name:'近期追蹤甲',customerId:1,followDate:'2026-12-09'}],todos:[{id:5,text:'乙專用不顯示',customerId:2,date:'2026-12-10'}]}));
+   localStorage.setItem('hongbin_crm_formal_quotes_r73',JSON.stringify([{id:77,fields:{qdNo:'TEST-ORIGINAL-22',qdCustomer:'合成甲企業',qdDate:'2026-12-05',qdNotes:'測試保留條款'},items:[{name:'合成品測試',model:'ID-MOQ',moq:'20kg',unit:'KG',price:123,qty:1}]}]));
+  });
   await host.goto(source+'/-hongbin-personal-crm-beta/index.html');
+  await host.locator('[data-tab=customers]').click();await host.locator('[data-customer="合成甲企業"]').click();
+  const timeline=host.locator('#customer360Content section').filter({has:host.getByRole('heading',{name:/往來時間軸/})});
+  a.match(await timeline.innerText(),/近期追蹤甲[\s\S]*TEST-ORIGINAL-22/);a.equal(await timeline.getByText('乙專用不顯示').count(),0);
+  await timeline.getByRole('button',{name:'TEST-ORIGINAL-22'}).click();
+  await host.getByRole('button',{name:'複製成新報價'}).click();
+  a.notEqual(await host.locator('#qdNo').inputValue(),'TEST-ORIGINAL-22');a.notEqual(await host.locator('#qdDate').inputValue(),'2026-12-05');
+  a.equal(await host.locator('#qdCustomer').inputValue(),'合成甲企業');a.equal(await host.locator('.it-moq').first().inputValue(),'20kg');
+  a.equal(await host.evaluate(()=>JSON.parse(localStorage.getItem('hongbin_crm_formal_quotes_r73')).length),1);
+  await host.locator('[data-tab=cloud]').click();
   const frame=host.frameLocator('#cloudWorkspace');
   try{await frame.getByText('尚未登入，請在設定頁登入。').waitFor({state:'attached',timeout:4500})}catch(e){console.error('host',hostErrors,'external',external,'frames',host.frames().map(f=>f.url()),'message',await frame.locator('#message').textContent({timeout:1500}).catch(()=>''));throw e;}
   await host.locator('[data-tab=notes]').click();
@@ -82,7 +98,32 @@ async function run(){
   await host.locator('#hostReturnQuickNote').click();
   await host.locator('#noteListCard').waitFor();
   if(hostErrors.length)throw Error(hostErrors.join('; '));
-  console.log(JSON.stringify({privateIndexedDBReal:true,mobileBrowserWidth:390,explicitImportOnly:true,normalNoteCloudCalls:0,accountIsolation:true,localAttachmentsBackup:true,localUnsubmittedDraftRecovery:true,outerTwoTabNavigation:true,actualWorkspaceModuleBoots:true,firebaseSDKStubbed:true,cloudDataTouched:false}));
+  const offline=await c.newPage(),offlineErrors=[];offline.on('pageerror',e=>offlineErrors.push(e.message));
+  await offline.goto(source+'/honbin-crm-auth-test/fixture.html');await offline.waitForFunction(()=>window.__panel);
+  await offline.evaluate(async()=>{
+   const {createIndexedReadCache}=await import('./crm-indexed-read-cache.mjs');
+   for(const name of ['Authorized','OldProof','Other']) {
+    const cache=createIndexedReadCache({indexedDB,currentUid:()=>name});
+    await cache.put(['verified-session-v2'],{email:name+'@example.invalid',groups:[{id:'fixture-allowed',name:'共同'}]},Date.now()-(name==='OldProof'?48*3600000:0));
+    if(name==='Other')continue;
+    await cache.put(['notes','SHARED','fixture-allowed',2],{items:[{id:'valid-fixture',title:'第二頁已讀資料',content:'已保存的內容'}]});
+    await cache.put(['notes','SHARED','fixture-revoked',0],{items:[{id:'denied-fixture',title:'越權資料',content:'不可顯示'}]});
+   }
+   sessionStorage.setItem('offlineCRMFixture','Authorized');
+  });
+  await offline.addInitScript(()=>{if(sessionStorage.getItem('offlineCRMFixture'))Object.defineProperty(Navigator.prototype,'onLine',{get:()=>false});});
+  await offline.goto(source+'/honbin-crm-auth-test/workspace-v2.html');
+  await offline.locator('#offlineSessionSummary summary').getByText('第二頁已讀資料',{exact:false}).waitFor();
+  a.equal(await offline.getByText('越權資料',{exact:false}).count(),0);
+  await offline.locator('#offlineSessionSummary summary').getByText('第二頁已讀資料',{exact:false}).click();
+  await offline.getByText('已保存的內容',{exact:true}).waitFor();
+  await offline.evaluate(()=>sessionStorage.setItem('offlineCRMFixture','Other'));await offline.reload();
+  await offline.getByText('沒有符合的已讀快取。').waitFor();
+  a.equal(await offline.getByText('第二頁已讀資料',{exact:false}).count(),0);
+  await offline.evaluate(()=>sessionStorage.setItem('offlineCRMFixture','OldProof'));await offline.reload();
+  await offline.getByText('離線權限尚未核對或已逾期，請先恢復網路。').waitFor();
+  a.deepEqual(offlineErrors,[]);
+  console.log(JSON.stringify({customerTimelineIsolation:true,quoteCopyRemainsUnsaved:true,offlineWorkspaceUsesVerifiedFixture:true,offlineAccessExpiredClosed:true,offlinePreviousPages:true,privateIndexedDBReal:true,mobileBrowserWidth:390,explicitImportOnly:true,normalNoteCloudCalls:0,accountIsolation:true,localAttachmentsBackup:true,localUnsubmittedDraftRecovery:true,outerTwoTabNavigation:true,actualWorkspaceModuleBoots:true,firebaseSDKStubbed:true,cloudDataTouched:false}));
  }finally{await b.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1});

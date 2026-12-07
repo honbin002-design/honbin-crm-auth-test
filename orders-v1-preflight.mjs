@@ -19,7 +19,7 @@ for(const status of ['PENDING','ORDERED','PARTIAL','RECEIVED']){
  const item={details:{status}};
  assert.equal(matchesOrderFilter(item,'all'),true);
  for(const tab of ['PENDING','ORDERED','PARTIAL','RECEIVED'])
-  assert.equal(matchesOrderFilter(item,tab),status===tab);
+  assert.equal(matchesOrderFilter(item,tab),status===tab||(tab==='ORDERED'&&status==='PARTIAL'));
 }
 const extra={productName:'HB-8008C',specification:'桶裝',quantity:40,unit:'KG',arrivedQuantity:0};
 const multi={...base,status:'ORDERED',orderDate:'2026-10-27',orderedByUid:'u1',lineItems:[extra]};

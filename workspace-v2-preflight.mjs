@@ -79,7 +79,9 @@ assert.doesNotMatch(page,/<p class="hint">有效群組成員可發布及查看�
 assert.match(page,/id="tabOrders"/);
 assert.match(page,/id="ordersPanel"/);
 assert.match(page,/id="ordersMount"/);
-assert.match(page,/orders-workspace-ui\.mjs\?v=20261113-default/);
+const ordersEntry=page.match(/\.\/orders-workspace-ui\.mjs\?v=[A-Za-z0-9-]+/)?.[0];
+assert.ok(ordersEntry,'order module must have a versioned URL');
+assert.ok(readFileSync('push-sw.js','utf8').includes(ordersEntry),'offline cache must use the same order module revision');
 assert.doesNotMatch(page,/id="ordersFrame"/);
 const ordersUi=readFileSync('orders-workspace-ui.mjs','utf8');
 assert(ordersUi.includes('card.after($(\'detail\'))'));
@@ -186,7 +188,7 @@ assert.match(page,/三項伺服器越權讀取拒絕 PASS/);
 
 
 assert.match(page,/if\(!authenticated&&name!=='Settings'\)/);
-assert.doesNotMatch(page,/localStorage\.setItem/);
+assert.deepEqual([...page.matchAll(/localStorage\.setItem\(([^;]*?)\)/g)].map(x=>x[1]),["'hongbin_crm_last_tab:'+uid,name"],'only account-scoped navigation, never credentials or shared content in direct localStorage writes');
 assert.match(page,/id="settingsPanel"/);
 assert.match(page,/id="loginBox"/);
 assert.match(page,/id="inviteManagement" hidden/);
@@ -278,7 +280,7 @@ assert.equal(taskCanComplete({status:'DONE',assignedUid:null},'uidA'),false);
 assert.equal(taskCanComplete({status:'OPEN',assignedUid:null},''),false);
 assert.match(page,/id="notePhotoPanel"/);
 assert.match(page,/firebase-drive-photo-links\.mjs\?v=20261103-v1/);
-assert.match(page,/renderNoteBody\(body,item\.content\|\|'',item\.id\)/);
+assert.match(page,/renderNoteBody\(body,item\.content\|\|'',item\.id,mayQuick\?/);
 const sampleId='A12345678901234567890123456789012';
 const sampleUrl='https://drive.google.com/file/d/'+sampleId+'/view?usp=sharing';
 assert.equal(drivePhoto(sampleUrl).url,'https://drive.google.com/file/d/'+sampleId+'/view');

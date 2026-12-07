@@ -1,5 +1,5 @@
 // Local read snapshots (never Firestore writes); scope and retention are per account.
-const SESS=JSON.stringify(['verified-session']);
+const SESS=JSON.stringify(['verified-session-v2']);
 const scopeOK=s=>Array.isArray(s)&&s.length>0&&s.length<=6&&s.every(x=>typeof x==='string'||Number.isSafeInteger(x));
 export function createIndexedReadCache({indexedDB,currentUid,now=Date.now,maxAge=7*86400000,maxEntries=160,maxChars=512*1024}){
  let opening;
