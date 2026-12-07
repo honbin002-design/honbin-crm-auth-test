@@ -826,16 +826,16 @@ function taskCategory(item){
  return 'open';
 }
 async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
- if(!navigator.onLine){updateConnectivityNotice();return}
+ if(!navigator.onLine){updateConnectivityNotice();const hit=taskSelected&&crmReadCache.get(['tasks',taskSelected.id,taskStatus,reset?0:taskPageIndex]);if(!hit)return;const root=$('tasksList');root.replaceChildren();for(const item of hit.value.items){const card=mk('article');card.className='task-card';card.append(mk('h4',item.title||'未命名任務'),mk('p',item.description||''),mk('p',item.status==='DONE'?'已完成':'進行中'));if(item.completionReply)card.append(mk('p',item.completionReply));root.append(card)}$('taskPublish').disabled=true;$('toggleTaskForm').hidden=true;$('taskPageStatus').textContent='離線快取｜'+new Date(hit.at).toLocaleString('zh-TW');return}
  taskFocused=!!focusItem;
  if(cloudView?.kind==='task')closeCloudRecord();
- const s=session(),root=$('tasksList');root.replaceChildren();
+ const s=session(),root=$('tasksList');
  if(reset){taskPageIndex=0;taskCursors[taskStatus]=[null];taskPageData=null}
  $('taskOpenTab').classList.toggle('active',taskStatus==='OPEN');$('taskDoneTab').classList.toggle('active',taskStatus==='DONE');
  $('taskOpenTab').setAttribute('aria-pressed',String(taskStatus==='OPEN'));$('taskDoneTab').setAttribute('aria-pressed',String(taskStatus==='DONE'));
  $('taskPublish').disabled=true;
  if(!TASK_RULES_ENABLED||!taskSelected){
-  root.append(mk('p',!taskSelected?'請先加入一個多人共用群組。':'目前無法讀取或發布任務，請聯絡管理員確認權限。'));return;
+  root.replaceChildren();root.append(mk('p',!taskSelected?'請先加入一個多人共用群組。':'目前無法讀取或發布任務，請聯絡管理員確認權限。'));return;
  }
  const taskGroupId=taskSelected.id;
  // TEST V3: emulator denial PASS and live extension readback PASS; actual writes subject to Firestore ACL.
@@ -876,6 +876,8 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
  const page=focusItem?{items:[focusItem],cursor:null,hasMore:false}:
   reuse&&taskPageData?.groupId===taskGroupId&&taskPageData.status===taskStatus&&taskPageData.index===taskPageIndex
    ?taskPageData.page:await tasks.listPage(taskGroupId,{status:taskStatus,cursor:taskCursors[taskStatus][taskPageIndex],size:10});check(s);
+ if(!focusItem)crmReadCache.put(['tasks',taskGroupId,taskStatus,taskPageIndex],{items:page.items});
+ root.replaceChildren();
  taskPageData=focusItem?null:{groupId:taskGroupId,status:taskStatus,index:taskPageIndex,page};
  taskHasMore=page.hasMore;taskCursors[taskStatus][taskPageIndex+1]=page.cursor;
  $('taskPrev').disabled=!!focusItem||taskPageIndex===0;$('taskNext').disabled=!!focusItem||!taskHasMore;
