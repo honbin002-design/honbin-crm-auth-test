@@ -38,7 +38,13 @@ async function run(){
   await p.locator('#localNoteRich .rn-input').first().fill('本機測試內容');
   await p.locator('#localNoteFile').setInputFiles({name:'附件.txt',mimeType:'text/plain',buffer:Buffer.from('fixture-attachment')});
   await p.getByRole('button',{name:'存到本機'}).click();
-  await p.getByText('已存於本機，不寫入雲端。').waitFor();
+  try{await p.getByText('已存於本機，不寫入雲端。').waitFor();}catch(e){console.error('save status',await p.locator('#localNoteStatus').textContent(),'errors',errors,'origin',await p.evaluate(()=>({protocol:location.protocol,secure:isSecureContext,ua:navigator.userAgent,randomUid:typeof crypto.randomUUID})),
+   await p.evaluate(async()=>{const {durablePrivateNotes}=await import('./crm-private-notes-db.mjs');
+    const db=durablePrivateNotes({factory:indexedDB,currentUid:()=> 'Probe_WebKit'}),value={id:'probe',title:'Probe',content:'Text',version:0,savedAt:Date.now()};
+    const results={};for(const [tag,blob] of [['text',null],['blob',new Blob(['body'],{type:'text/plain'})],['file',new File(['body'],'test.txt',{type:'text/plain'})]]){
+     try{await db.saveDraft({...value,id:'probe_'+tag,attachments:blob?[{id:'attach',name:'test.txt',mime:'text/plain',blob}]:[]});results[tag]='ok';}
+     catch(f){results[tag]=[f?.name,f?.message,String(f)];}}
+    return results;}));throw e;}
   await p.reload();await p.locator('#localNoteList').getByText('ＡＢＣ 報價').waitFor();
   await p.locator('#localNoteSearch').fill('abc');
   await p.locator('#localNoteList').getByText('ＡＢＣ 報價').waitFor();
@@ -122,6 +128,12 @@ async function run(){
   await host.locator('#hostReturnQuickNote').click();
   await host.locator('#noteListCard').waitFor();
   if(hostErrors.length)throw Error(hostErrors.join('; '));
+  const older=await c.newPage();
+  await older.route('**/honbin-crm-auth-test/workspace-v2.html**',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>舊版測試</title><p>前版工作區替身</p>'}));
+  await older.goto(source+'/-hongbin-personal-crm-beta/index.html');
+  await older.locator('[data-tab=notes]').click();await older.locator('#openPrivateNoteTab').click();
+  await older.locator('#hostPrivateCompatibility').getByText(/記事版面尚未就緒/).waitFor({timeout:7000});
+
   const offline=await c.newPage(),offlineErrors=[];offline.on('pageerror',e=>offlineErrors.push(e.message));
   await offline.goto(source+'/honbin-crm-auth-test/fixture.html');await offline.waitForFunction(()=>window.__panel);
   await offline.evaluate(async()=>{
@@ -147,7 +159,7 @@ async function run(){
   await offline.evaluate(()=>sessionStorage.setItem('offlineCRMFixture','OldProof'));await offline.reload();
   await offline.getByText('離線權限尚未核對或已逾期，請先恢復網路。').waitFor();
   a.deepEqual(offlineErrors,[]);
-  console.log(JSON.stringify({engine:safari?'WebKit':'Chromium',stockMobileTableInsertion:true,stockOrderDeleteAtRowEnd:true,stockControlsShareRow:true,customerTimelineIsolation:true,quoteCopyRemainsUnsaved:true,offlineWorkspaceUsesVerifiedFixture:true,offlineAccessExpiredClosed:true,offlinePreviousPages:true,privateIndexedDBReal:true,mobileBrowserWidth:390,explicitImportOnly:true,normalNoteCloudCalls:0,accountIsolation:true,localAttachmentsBackup:true,localUnsubmittedDraftRecovery:true,outerTwoTabNavigation:true,actualWorkspaceModuleBoots:true,firebaseSDKStubbed:true,cloudDataTouched:false}));
+  console.log(JSON.stringify({engine:safari?'WebKit':'Chromium',stockMobileTableInsertion:true,hostOldVersionWarning:true,stockOrderDeleteAtRowEnd:true,stockControlsShareRow:true,customerTimelineIsolation:true,quoteCopyRemainsUnsaved:true,offlineWorkspaceUsesVerifiedFixture:true,offlineAccessExpiredClosed:true,offlinePreviousPages:true,privateIndexedDBReal:true,mobileBrowserWidth:390,explicitImportOnly:true,normalNoteCloudCalls:0,accountIsolation:true,localAttachmentsBackup:true,localUnsubmittedDraftRecovery:true,outerTwoTabNavigation:true,actualWorkspaceModuleBoots:true,firebaseSDKStubbed:true,cloudDataTouched:false}));
  }finally{await b.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1});

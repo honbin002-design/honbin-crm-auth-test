@@ -1,5 +1,5 @@
 import {localPreferences} from './crm-local-preferences.mjs';
-import {durablePrivateNotes} from './crm-private-notes-db.mjs';
+import {durablePrivateNotes} from './crm-private-notes-db.mjs?v=20261208-webkit-bytes1';
 import {createRichEditor,richNotePlainText} from './note-rich-editor.mjs?v=20261208-opt-stock2';
 import {normalizePrivateNotes,exportPrivateNotes,readPrivateNotesBackup} from './crm-private-notes-transfer.mjs';
 import {attachmentLine} from './crm-drive-client.mjs?v=20261103-central-v1';
