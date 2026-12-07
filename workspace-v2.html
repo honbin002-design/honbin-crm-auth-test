@@ -121,6 +121,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 
 /* Orders shares this navigation and scroll surface. */
 #ordersPanel{margin:0;min-width:0}#ordersFrame{display:block;width:100%;min-width:0;min-height:160px;height:160px;border:0;overflow:hidden;background:transparent}#ordersLoading{margin:8px 0;padding:9px 12px;background:#eaf2fb;border-radius:9px}
+.pref-compact .task-card,.pref-compact .note-card{padding:7px;margin:5px 0}.pref-compact .panel{margin-block:6px;padding-block:8px}.pref-compact .task-meta{margin-block:4px}
 #tasksPanel>.panel{padding-top:10px}.task-scope{margin:3px 0 7px;padding:3px 0 7px}.task-scope .hint{font-size:.78rem}.list-tabs{margin:6px 0}.list-controls label{font-size:.86rem}.pager{margin:8px 0}.pager span{font-size:.86rem}
 @media(max-width:520px){#tasksPanel>.panel{padding:9px}.task-scope{gap:4px 7px}.task-scope label{font-size:.9rem}.task-scope select{min-height:43px}.task-section{margin-top:8px}.list-tabs button{min-height:43px}.task-summary{gap:3px 7px}}
 /* Global compact layout, preserving native 16px input text. */
@@ -232,6 +233,12 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
   </div>
  </section>
  <section id="settingsPanel">
+  <details class="panel" id="localHealthPanel" hidden>
+   <summary>本機狀態與顯示設定</summary>
+   <label for="crmViewDensity">顯示密度</label><select id="crmViewDensity"><option value="standard">標準</option><option value="compact">緊湊</option></select>
+   <p class="hint">用量只統計本頁開啟後的直接呼叫，不含其他成員、推播監聽或交易內部讀寫，不是 Firebase 專案帳單。</p>
+   <button id="crmHealthRefresh" class="alt" type="button">查看目前狀態（不連網查詢）</button><p id="crmHealthStatus" role="status"></p>
+  </details>
   <div class="panel" id="defaultNotebookPanel" hidden>
    <h2>各頁面的預設記事簿</h2>
    <label for="defaultNotebook">記事預設開啟哪一本記事簿</label>
@@ -316,6 +323,7 @@ import {mountPrivateNotes} from "./crm-private-notes-ui.mjs";
 import {readPrivateNotesArchive} from "./crm-private-notes-transfer.mjs";
 import {renderOfflineWorkspace} from "./crm-offline-browser.mjs";
 import {localPreferences} from "./crm-local-preferences.mjs";
+import {localCloudHealth} from "./crm-local-health.mjs";
 import {createIndexedReadCache,migratingReadCache} from './crm-indexed-read-cache.mjs';
 import {createRichEditor,parseNote,renderRichBlock,richNotePlainText,setSavedStockCompletion} from './note-rich-editor.mjs?v=20261207-opt-stock1';
 import {firebaseConfig,firestoreReadyForRealData} from './notes-preview-config.mjs';
@@ -345,6 +353,8 @@ const mk=(tag,text)=>{const e=document.createElement(tag);e.textContent=String(t
 let auth,db,sdk,notes,groups,tasks,extensions,drafts,uid='',epoch=0,groupItems=[],selected=null,taskSelected=null,items=[],current=null,pendingId=null,busy=false;
 let ordersUi=null,ordersPromise=null,ordersGeneration=0,membershipProof=null,ordersModulePromise=null;
 let localPrivateMode=false,verifiedPrivateUid='',resumeLocalAfterAuth=false;
+const localPrefs=localPreferences({storage:localStorage,currentUid:()=>verifiedPrivateUid&&auth?.currentUser?.uid===verifiedPrivateUid?verifiedPrivateUid:''});
+const crmHealth=localCloudHealth(()=>auth?.currentUser?.uid);
 let authenticated=false,ownerMembers=null,ownerGroups=[],ownerGroupId='',ownerLoadDone=false;
 let pendingTaskWrite=null,taskPublishSubmitting=false;
 let cloudNotifier=null;
@@ -940,6 +950,19 @@ $('saveDefaultNotebook').onclick=async()=>{
   status.textContent='儲存失敗：'+String(error?.message||error);
  }finally{button.disabled=false}
 };
+function applyLocalDensity(){
+ const layout=localPrefs.read()?.layout==='compact'?'compact':'standard';$('crmViewDensity').value=layout;
+ document.documentElement.classList.toggle('pref-compact',layout==='compact');
+ $('localHealthPanel').hidden=!verifiedPrivateUid;
+}
+$('crmViewDensity').onchange=()=>{localPrefs.setLayout($('crmViewDensity').value);applyLocalDensity();};
+$('crmHealthRefresh').onclick=async()=>{
+ const user=auth?.currentUser,el=$('crmHealthStatus');if(!user||user.uid!==verifiedPrivateUid)return;
+ const start=epoch,items=await crmReadCache.list();
+ if(start!==epoch||user.uid!==auth?.currentUser?.uid)return;
+ const x=crmHealth.read();
+ el.textContent=(navigator.onLine?'已連線':'離線')+'｜本機快取 '+items.length+' 組｜直接讀取呼叫 '+x.readCalls+' 次（已確認非快取回傳 '+x.notCachedReadDocuments+' 筆）｜直接寫入／交易 '+x.writeCalls+' 次｜錯誤 '+x.failures+' 次';
+};
 function taipeiDateKey(){
  const parts=Intl.DateTimeFormat('en-US',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
  const get=type=>parts.find(p=>p.type===type)?.value||'';
@@ -971,46 +994,25 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
  if(!TASK_RULES_ENABLED||!taskSelected){
   root.replaceChildren();root.append(mk('p',!taskSelected?'請先加入一個多人共用群組。':'目前無法讀取或發布任務，請聯絡管理員確認權限。'));return;
  }
- const taskGroupId=taskSelected.id;
+ const taskGroupId=taskSelected.id,loadedStatus=taskStatus,loadedPageIndex=taskPageIndex;
+ const pageStillCurrent=()=>taskSelected?.id===taskGroupId&&taskStatus===loadedStatus&&taskPageIndex===loadedPageIndex;
  // TEST V3: emulator denial PASS and live extension readback PASS; actual writes subject to Firestore ACL.
  const canPublish=TASK_V3_RULES_ENABLED || ['ADMIN','EDITOR'].includes(taskSelected.role);
  $('taskPublish').disabled=!canPublish;
  $('toggleTaskForm').hidden=!canPublish;
  if(!canPublish)setTaskForm(false);
- let verifiedRoster=null; // Server-verified invitation email mapping for owner-visible task history.
- const choices=$('taskAssignee');choices.replaceChildren();
- const any=mk('option','所有成員皆可執行');any.value='';choices.append(any);
- const self=mk('option','指派給我自己');self.value=uid;choices.append(self);
- if(taskSelected.role==='ADMIN'){
-  const members=await groups.listMembers(taskGroupId);check(s);
-  if(ownerMembers){
-   // Highest-account owner: verify the member-to-email invitation link from
-   // Firestore before presenting a person as an assignable target.
-   const result=await ownerMembers.roster(taskGroupId);check(s);
-   verifiedRoster=new Map(result.members.filter(m=>m.editable&&m.status==='ACTIVE'&&m.email)
-    .map(m=>[m.uid,m.email]));
-  }
-  let blocked=0;
-  for(const m of members.filter(x=>x.status==='ACTIVE'&&x.uid!==uid)){
-   const verifiedEmail=verifiedRoster?.get(m.uid)||'';
-   const name=await nicknameFor(m.uid).catch(()=>'');check(s);
-   const opt=mk('option',verifiedEmail
-    ?(name?name+'（'+verifiedEmail+'）':verifiedEmail)
-    :name?name+'（UID '+m.uid.slice(0,8)+'…，待核對）'
-     :'帳號待核對（UID '+m.uid.slice(0,8)+'…）');
-   opt.value=m.uid;
-   // Fail closed: never let the owner assign to an unidentified member.
-   if(ownerMembers&&!verifiedEmail){opt.disabled=true;blocked++}
-   choices.append(opt);
-  }
-  if(blocked)$('taskScopeHint').textContent+='｜'+blocked+' 位成員身分未核對，暫停指派。';
- }
+ ensureTaskAssigneeChoices();
+ if(!$('taskForm').hidden&&canPublish)void refreshTaskAssignees().catch(()=>{});
  if(taskSelected.role!=='ADMIN')
   $('taskScopeHint').textContent+='｜非管理員可發布給自己或所有成員；指定其他成員請由管理員操作。';
+ let verifiedRoster=null;
+ if(ownerMembers&&taskSelected.role==='ADMIN')try{verifiedRoster=await verifiedTaskRoster(taskGroupId);check(s);}catch{check(s);}
+ if(!pageStillCurrent())return;
  const page=focusItem?{items:[focusItem],cursor:null,hasMore:false}:
   reuse&&taskPageData?.groupId===taskGroupId&&taskPageData.status===taskStatus&&taskPageData.index===taskPageIndex
    ?taskPageData.page:await tasks.listPage(taskGroupId,{status:taskStatus,cursor:taskCursors[taskStatus][taskPageIndex],size:10});check(s);
- if(!focusItem)void crmReadCache.put(['tasks',taskGroupId,taskStatus,taskPageIndex],{items:page.items});
+ if(!pageStillCurrent())return;
+ if(!focusItem)void crmReadCache.put(['tasks',taskGroupId,loadedStatus,loadedPageIndex],{items:page.items});
  root.replaceChildren();
  taskPageData=focusItem?null:{groupId:taskGroupId,status:taskStatus,index:taskPageIndex,page};
  taskHasMore=page.hasMore;taskCursors[taskStatus][taskPageIndex+1]=page.cursor;
@@ -1051,6 +1053,7 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
  for(const item of page.items){
   const publisher=await displayName(item.createdBy),executor=(await displayName(item.assignedUid))+
    (item.completedBy?' '+await displayName(item.completedBy):'');
+  if(!pageStillCurrent())return;
   const fields={publisher,executor,content:item.title+' '+(item.description||'')+' '+(item.completionReply||'')};
   if(search&&!String(searchField==='all'?Object.values(fields).join(' '):fields[searchField]).toLocaleLowerCase('zh-Hant').includes(search))continue;
   entries.push(item);
@@ -1755,6 +1758,59 @@ $('verifyCRMBackup').onchange=async e=>{const checkpoint=session();try{const res
 $('tabNotes').onclick=()=>tab('Notes');$('tabTasks').onclick=()=>tab('Tasks');$('tabOrders').onclick=()=>tab('Orders');
 $('tabNotifications').onclick=()=>tab('Notifications');$('tabSettings').onclick=()=>tab('Settings');
 $('backTop').onclick=()=>window.scrollTo({top:0,behavior:'smooth'});
+let taskRosterJob=null,verifiedTaskRosterCache=null;
+function verifiedTaskRoster(groupId){
+ const ss=session(),current=verifiedTaskRosterCache,now=Date.now();
+ if(!ownerMembers)return Promise.resolve(new Map());
+ if(current?.groupId===groupId&&current.uid===ss.uid&&current.epoch===ss.epoch&&(!current.at||now-current.at<60000))return current.promise;
+ const fetcher=ownerMembers,record={...ss,groupId,at:0,promise:null};
+ verifiedTaskRosterCache=record;
+ record.promise=Promise.resolve().then(()=>fetcher.roster(groupId)).then(result=>{
+  check(ss);
+  const verified=new Map(result.members.filter(m=>m.editable&&m.status==='ACTIVE'&&m.email).map(m=>[m.uid,m.email]));
+  record.at=Date.now();return verified;
+ }).catch(error=>{if(verifiedTaskRosterCache===record)verifiedTaskRosterCache=null;throw error;});
+ return record.promise;
+}
+
+function ensureTaskAssigneeChoices(){
+ const choices=$('taskAssignee'),id=JSON.stringify([uid,taskSelected?.id,taskSelected?.role]);
+ if(choices.dataset.scope===id)return id;
+ choices.dataset.scope=id;choices.replaceChildren();
+ const any=mk('option','所有成員皆可執行');any.value='';choices.append(any);
+ const self=mk('option','指派給我自己');self.value=uid;choices.append(self);
+ taskRosterJob=null;return id;
+}
+async function refreshTaskAssignees(){
+ const target=taskSelected;if(!authenticated||!target||target.role!=='ADMIN'||$('taskForm').hidden)return;
+ const ss=session(),scopeId=ensureTaskAssigneeChoices(),choices=$('taskAssignee'),now=Date.now();
+ if(taskRosterJob?.scopeId===scopeId&&(taskRosterJob.at===0||now-taskRosterJob.at<60000))return taskRosterJob.promise;
+ const job={scopeId,at:0,promise:null};taskRosterJob=job;
+ const valid=()=>{check(ss);return taskRosterJob===job&&choices.dataset.scope===scopeId&&taskSelected?.id===target.id&&taskSelected?.role==='ADMIN';};
+ job.promise=(async()=>{
+  const [members,allowed]=await Promise.all([groups.listMembers(target.id),verifiedTaskRoster(target.id)]);
+  if(!valid())return;
+  const people=members.filter(m=>m.status==='ACTIVE'&&m.uid!==ss.uid);
+  const names=await Promise.all(people.map(m=>nicknameFor(m.uid).catch(()=>'')));
+  if(!valid())return;
+  const selected=choices.value;let blocked=0;for(const o of [...choices.options].slice(2))o.remove();
+  people.forEach((m,i)=>{
+   const mail=allowed.get(m.uid),name=names[i];const caption=mail?(name?name+'（'+mail+'）':mail):(name||'帳號待核對')+'（UID '+m.uid.slice(0,8)+'…）';
+   const option=mk('option',caption);option.value=m.uid;
+   if(ownerMembers&&!mail){option.disabled=true;blocked++;}
+   choices.append(option);
+  });
+  if([...choices.options].some(o=>o.value===selected&&!o.disabled))choices.value=selected;
+  if(blocked)$('taskScopeHint').textContent='目前任務群組：'+target.name+'｜'+blocked+' 位成員身分未核對，暫停指派。';
+  job.at=Date.now();
+ })().catch(error=>{
+  if(taskRosterJob===job){taskRosterJob=null;if(ss.epoch===epoch&&ss.uid===uid&&taskSelected?.id===target.id){
+   for(const o of [...choices.options].slice(2))o.remove();$('taskScopeHint').textContent='可指派成員暫時無法核對，目前仍可發布給自己或所有成員。';
+  }}
+  throw error;
+ });
+ return job.promise;
+}
 function setTaskForm(open){
  $('taskForm').hidden=!open;
  $('toggleTaskForm').setAttribute('aria-expanded',String(open));
@@ -1773,7 +1829,7 @@ $('toggleTaskForm').onclick=()=>{
  if(!open&&($('taskTitle').value||$('taskDetail').value||$('taskExecuteDate').value||$('taskDue').value)&&
     !confirm('收起任務表單？尚未發布的輸入內容會保留在此頁。'))return;
  setTaskForm(open);
- if(open){$('taskPublishFeedback').hidden=true;$('taskTitle').focus()}
+ if(open){$('taskPublishFeedback').hidden=true;$('taskTitle').focus();void refreshTaskAssignees().catch(()=>{});}
 
 };
 $('cancelTaskForm').onclick=()=>{if(!taskPublishSubmitting)setTaskForm(false)};
@@ -2088,7 +2144,7 @@ async function start(){
  const appSdk=await import('https://www.gstatic.com/firebasejs/11.9.1/firebase-app.js');
  const authSdk=await import('https://www.gstatic.com/firebasejs/11.9.1/firebase-auth.js');
  const fsSdk=await import('https://www.gstatic.com/firebasejs/11.9.1/firebase-firestore.js');
- sdk={...authSdk,...fsSdk};const app=appSdk.initializeApp(firebaseConfig);
+ sdk={...authSdk,...crmHealth.wrap(fsSdk)};const app=appSdk.initializeApp(firebaseConfig);
  auth=authSdk.getAuth(app);await authSdk.setPersistence(auth,authSdk.browserLocalPersistence);db=fsSdk.getFirestore(app);
  attachInstalledCRMPushBridge({db,sdk,
   currentUid:()=>auth.currentUser?.uid,
@@ -2098,10 +2154,10 @@ async function start(){
  $('login').disabled=false;
  authSdk.onAuthStateChanged(auth,async user=>{
   if(cloudNotifier){cloudNotifier.stop();cloudNotifier=null}
-  $('offlineSessionSummary')?.remove();$('workOverview')?.remove();$('openWorkOverview').hidden=true;
+  $('offlineSessionSummary')?.remove();$('workOverview')?.remove();$('openWorkOverview').hidden=true;$('crmHealthStatus').textContent='';
   clearOrders();membershipProof=null;
   if(uid&&uid!==user?.uid&&globalThis.caches)void caches.delete(thumbnailStore).catch(()=>{});
-  const generation=++epoch;previewFiles.clear();uid='';verifiedPrivateUid='';localPrivate.resetAccount();localPrivateMode=false;authenticated=false;extensions=null;ownerMembers=null;ownerGroups=[];ownerGroupId='';ownerLoadDone=false;sharedNickCache.clear();sharedNickInFlight.clear();pendingTaskWrite=null;
+  const generation=++epoch;previewFiles.clear();uid='';verifiedPrivateUid='';localPrivate.resetAccount();localPrivateMode=false;authenticated=false;extensions=null;ownerMembers=null;ownerGroups=[];ownerGroupId='';ownerLoadDone=false;sharedNickCache.clear();sharedNickInFlight.clear();taskRosterJob=null;verifiedTaskRosterCache=null;$('taskAssignee').dataset.scope='';setTaskForm(false);$('taskForm').reset();pendingTaskWrite=null;applyLocalDensity();
   inviteGroups=[];inviteGroupId='';inviteLoaded=false;receivedLoaded=false;inviteSubmitting=false;
   $('inviteManagement').hidden=true;$('receivedInviteManagement').hidden=true;
   $('receivedInvites').replaceChildren();$('sentInvites').replaceChildren();
@@ -2122,7 +2178,7 @@ async function start(){
    const hit=await crmReadCache.get(verifiedSessionScope);
    if(generation!==epoch||auth.currentUser?.uid!==user.uid)return;
    if(verifyOfflineSession(hit,user)){
-    verifiedPrivateUid=user.uid;
+    verifiedPrivateUid=user.uid;applyLocalDensity();
     $('app').hidden=false;tab('Settings');
     $('identity').textContent='離線｜'+user.email;
     await loadOfflineWorkspace(user.uid,hit,generation);
@@ -2151,7 +2207,7 @@ async function start(){
    $('privateNotes').classList.remove('active');$('sharedNotes').classList.add('active');
    // Verify server authorization before revealing any saved local identity or content.
    await loadGroups();if(generation!==epoch||auth.currentUser?.uid!==user.uid)return;
-   verifiedPrivateUid=user.uid;
+   verifiedPrivateUid=user.uid;applyLocalDensity();
    const defaultId=readDefaultNotebook(localStorage,uid);
    const defaultGroup=groupItems.find(group=>group.id===defaultId)||groupItems.find(group=>group.id===selected?.id)||groupItems[0];
    if(defaultGroup){

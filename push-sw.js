@@ -34,11 +34,14 @@ const parse=data=>{
 };
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const c=await caches.open(SHELL_CACHE);
- const paths=["workspace-v2.html","./crm-offline-browser.mjs","./crm-local-preferences.mjs","./crm-private-notes-ui.mjs","./crm-private-notes-db.mjs","./crm-private-notes-transfer.mjs","./crm-offline-read-cache.mjs","./crm-indexed-read-cache.mjs","./note-rich-editor.mjs?v=20261207-opt-stock1","./notes-preview-config.mjs","./firebase-note-service.mjs?v=20261029-immutable-events-v1","./firebase-drive-photo-links.mjs?v=20261103-v1","./notebook-default.mjs?v=20261113-sections","./crm-drive-client.mjs?v=20261103-central-v1","./crm-drive-config.mjs?v=20261103-central-v1","./firebase-group-service.mjs?v=20261116-deleted-invites-20261022-server-verified-invite-v3","./firebase-offline-drafts.mjs","./firebase-notebook-scope.mjs","./firebase-task-service.mjs?v=20261021-paging","./firebase-task-extension-service.mjs","./firebase-owner-member-service.mjs","./firebase-cloud-notification-ui.mjs?v=20261113-unread-red-dot","./firebase-installed-crm-push-bridge.mjs","./firestore-live-denial-probes.mjs","./firestore-push-write-probe.mjs","./orders-workspace-ui.mjs?v=20261207-order-filter15","./orders-v1-service.mjs?v=20261102-multi-v1","https://www.gstatic.com/firebasejs/11.9.1/firebase-app.js","https://www.gstatic.com/firebasejs/11.9.1/firebase-auth.js","https://www.gstatic.com/firebasejs/11.9.1/firebase-firestore.js","./firebase-web-config.mjs","./firebase-inapp-notifications.mjs?v=20261029-immutable-events-v1","./notification-read-markers.mjs"];
+ const paths=["workspace-v2.html","./crm-offline-browser.mjs","./crm-local-preferences.mjs","./crm-local-health.mjs","./crm-private-notes-ui.mjs","./crm-private-notes-db.mjs","./crm-private-notes-transfer.mjs","./crm-offline-read-cache.mjs","./crm-indexed-read-cache.mjs","./note-rich-editor.mjs?v=20261207-opt-stock1","./notes-preview-config.mjs","./firebase-note-service.mjs?v=20261029-immutable-events-v1","./firebase-drive-photo-links.mjs?v=20261103-v1","./notebook-default.mjs?v=20261113-sections","./crm-drive-client.mjs?v=20261103-central-v1","./crm-drive-config.mjs?v=20261103-central-v1","./firebase-group-service.mjs?v=20261116-deleted-invites-20261022-server-verified-invite-v3","./firebase-offline-drafts.mjs","./firebase-notebook-scope.mjs","./firebase-task-service.mjs?v=20261021-paging","./firebase-task-extension-service.mjs","./firebase-owner-member-service.mjs","./firebase-cloud-notification-ui.mjs?v=20261113-unread-red-dot","./firebase-installed-crm-push-bridge.mjs","./firestore-live-denial-probes.mjs","./firestore-push-write-probe.mjs","./orders-workspace-ui.mjs?v=20261207-order-filter15","./orders-v1-service.mjs?v=20261102-multi-v1","https://www.gstatic.com/firebasejs/11.9.1/firebase-app.js","https://www.gstatic.com/firebasejs/11.9.1/firebase-auth.js","https://www.gstatic.com/firebasejs/11.9.1/firebase-firestore.js","./firebase-web-config.mjs","./firebase-inapp-notifications.mjs?v=20261029-immutable-events-v1","./notification-read-markers.mjs"];
  await Promise.allSettled(paths.map(p=>c.add(new Request(new URL(p,self.registration.scope),{cache:'reload'}))));
  await self.skipWaiting();
 })()));
-self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()));
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+ await Promise.all((await caches.keys()).filter(k=>k.startsWith('honbin-workspace-static-')&&k!==SHELL_CACHE).map(k=>caches.delete(k)));
+ await self.clients.claim();
+})()));
 self.addEventListener('push',event=>{
  // Apple requires every delivered push to show a user-visible notification.
  const payload=parse(event.data);
@@ -69,7 +72,7 @@ self.addEventListener('notificationclick',event=>{
  })());
 });
 
-const SHELL_CACHE='honbin-workspace-static-20261208-opt4';
+const SHELL_CACHE='honbin-workspace-static-20261208-opt5';
 self.addEventListener('fetch',event=>{
  const req=event.request;if(req.method!=='GET')return;
  const u=new URL(req.url);

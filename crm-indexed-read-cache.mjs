@@ -1,7 +1,7 @@
 // Local read snapshots (never Firestore writes); scope and retention are per account.
 const SESS=JSON.stringify(['verified-session-v2']);
 const scopeOK=s=>Array.isArray(s)&&s.length>0&&s.length<=6&&s.every(x=>typeof x==='string'||Number.isSafeInteger(x));
-export function createIndexedReadCache({indexedDB,currentUid,now=Date.now,maxAge=7*86400000,maxEntries=160,maxChars=512*1024}){
+export function createIndexedReadCache({indexedDB,currentUid,now=Date.now,maxAge=7*86400000,maxEntries=160,maxChars=512*1024,maxTotalChars=6*1024*1024}){
  let opening;
  function open(){
   if(!opening)opening=new Promise((resolve,reject)=>{
@@ -33,7 +33,7 @@ export function createIndexedReadCache({indexedDB,currentUid,now=Date.now,maxAge
  async function put(scope,value,at=now()){
   const uid=currentUid();if(!uid||!scopeOK(scope)||!Number.isFinite(at)||at>now())return false;
   try{
-   if(JSON.stringify(value).length>maxChars)return false;
+   const size=JSON.stringify(value).length;if(size>maxChars||size>maxTotalChars)return false;
    const db=await open();if(currentUid()!==uid)return false;
    const key=JSON.stringify(scope);
    await new Promise((resolve,reject)=>{
@@ -43,9 +43,13 @@ export function createIndexedReadCache({indexedDB,currentUid,now=Date.now,maxAge
      const rows=r.result.filter(x=>x.scope!==key);
      const active=rows.filter(x=>fresh(x,uid)&&x.scope!==SESS).sort((a,b)=>b.at-a.at);
      const allowance=Math.max(1,maxEntries-(key===SESS?0:1));
-     const dropped=new Set(active.slice(allowance).map(row=>row.scope));
+     const dropped=new Set();let remaining=maxTotalChars-size;
+     for(const [i,row] of active.entries()){
+      const chars=Number.isSafeInteger(row.size)?row.size:JSON.stringify(row.value).length;
+      if(i>=allowance||chars>remaining)dropped.add(row.scope);else remaining-=chars;
+     }
      for(const x of rows)if(!fresh(x,uid)||dropped.has(x.scope))store.delete([uid,x.scope]);
-     store.put({uid,scope:key,at,value});
+     store.put({uid,scope:key,at,size,value});
     };
     t.oncomplete=()=>resolve();t.onabort=()=>reject(t.error||Error('CACHE_ABORT'));t.onerror=()=>reject(t.error);
    });

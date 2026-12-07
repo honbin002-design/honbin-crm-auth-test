@@ -37,12 +37,25 @@ const fromB64=f=>{
  return new Blob([bytes],{type:(typeof f.mime==='string'?f.mime:'')});
 };
 const sha=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
-export async function exportPrivateNotes(items,uid){
- const records=normalizePrivateNotes(items,uid),notes=[];
- const total=records.reduce((n,r)=>n+r.attachments.reduce((a,f)=>a+f.blob.size,0),0);
- if(total>96*1024*1024)throw Error('私人記事附件超過單檔備份上限；沒有清除任何資料。');
- for(const n of records){const attachments=[];for(const f of n.attachments)attachments.push({id:f.id,name:f.name,mime:f.mime,size:f.blob.size,sha256:await sha(f.blob),base64:await toB64(f.blob)});notes.push({...n,attachments});}
- return {format:'honbin-crm-private-notes-local',schema:1,ownerUid:uid,createdAt:new Date().toISOString(),noteCount:notes.length,notes};
+function draftRecords(raw,uid){
+ if(!Array.isArray(raw)||raw.length>100)throw Error('草稿清單不正確或超過 100 筆');
+ return normalizePrivateNotes(raw,uid).map((n,i)=>{
+  const o=raw[i],version=o.version;if(!Number.isSafeInteger(version)||version<0||!Number.isFinite(o.savedAt))throw Error('草稿版本或時間不正確');
+  return {id:n.id,title:n.title,content:n.content,attachments:n.attachments,version,savedAt:o.savedAt};
+ });
+}
+const withDrafts=(notes,drafts=[])=>Object.defineProperty(notes,'drafts',{value:drafts,enumerable:false});
+async function encodeRecords(records){
+ const all=[];
+ for(const n of records){const attachments=[];for(const f of n.attachments)attachments.push({id:f.id,name:f.name,mime:f.mime,size:f.blob.size,sha256:await sha(f.blob),base64:await toB64(f.blob)});all.push({...n,attachments});}
+ return all;
+}
+export async function exportPrivateNotes(items,uid,drafts=[]){
+ const records=normalizePrivateNotes(items,uid),queued=draftRecords(drafts,uid);
+ const total=[...records,...queued].reduce((n,r)=>n+r.attachments.reduce((a,f)=>a+f.blob.size,0),0);
+ if(total>96*1024*1024)throw Error('私人記事及草稿附件超過單檔備份上限；沒有清除任何資料。');
+ const notes=await encodeRecords(records),draftNotes=await encodeRecords(queued);
+ return {format:'honbin-crm-private-notes-local',schema:1,ownerUid:uid,createdAt:new Date().toISOString(),noteCount:notes.length,notes,draftCount:draftNotes.length,drafts:draftNotes};
 }
 export async function readPrivateNotesBackup(fileOrFiles,uid){
  const selected=fileOrFiles&&typeof fileOrFiles.text==='function'?[fileOrFiles]:Array.from(fileOrFiles||[]);
@@ -98,10 +111,12 @@ export async function readPrivateNotesArchive(raw,uid,parts=new Map()){
   const local=raw.localPrivateNotes?await readPrivateNotesArchive(raw.localPrivateNotes,uid):[];
   const old=normalizePrivateNotes(raw.privateNotes,uid);
   const ids=new Set(local.map(x=>x.id));
-  return readLegacyAttachments(raw,parts,[...local,...old.filter(x=>!ids.has(x.id))],ids,uid);
+  return withDrafts(await readLegacyAttachments(raw,parts,[...local,...old.filter(x=>!ids.has(x.id))],ids,uid),local.drafts||[]);
  }
  if(raw?.format!=='honbin-crm-private-notes-local'||raw.schema!==1||raw.ownerUid!==uid||!Array.isArray(raw.notes)||raw.notes.length!==raw.noteCount||raw.notes.length>10000)throw Error('備份格式不支援、帳號不符或內容不完整');
- const notes=[];
- for(const n of raw.notes){if(!Array.isArray(n?.attachments)||n.attachments.length>12)throw Error('附件清單不正確');const attachments=[];for(const f of n.attachments){const blob=fromB64(f);if(!/^[a-f0-9]{64}$/.test(f.sha256)||await sha(blob)!==f.sha256)throw Error('備份附件已損壞');attachments.push({id:f.id,name:f.name,mime:f.mime,blob});}notes.push({...n,attachments});}
- return normalizePrivateNotes(notes,uid);
+ const decode=async records=>{const notes=[];
+ for(const n of records){if(!Array.isArray(n?.attachments)||n.attachments.length>12)throw Error('附件清單不正確');const attachments=[];for(const f of n.attachments){const blob=fromB64(f);if(!/^[a-f0-9]{64}$/.test(f.sha256)||await sha(blob)!==f.sha256)throw Error('備份附件已損壞');attachments.push({id:f.id,name:f.name,mime:f.mime,blob});}notes.push({...n,attachments});}
+ return notes;};
+ const draft=raw.drafts===undefined?[]:raw.drafts;if(!Array.isArray(draft)||draft.length>100||(raw.drafts!==undefined&&raw.draftCount!==draft.length))throw Error('草稿備份筆數不符');
+ return withDrafts(normalizePrivateNotes(await decode(raw.notes),uid),draftRecords(await decode(draft),uid));
 }

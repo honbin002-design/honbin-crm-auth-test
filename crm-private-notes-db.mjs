@@ -22,6 +22,19 @@ export function durablePrivateNotes({factory,currentUid}){
  function draftKey(uid,id){if(!/^[A-Za-z0-9_-]{1,150}$/.test(id))throw Error('INVALID_NOTE_ID');return uid+':'+id;}
  function saveDraft(d){return draftTx((store,uid)=>store.put({key:draftKey(uid,d.id),uid,...{draft:d}}),true)}
  function dropDraft(id){return draftTx((store,uid)=>store.delete(draftKey(uid,id)),true)}
+ async function importDrafts(drafts){
+  const uid=currentUid();if(!uid)throw Error('ACCOUNT_REQUIRED');
+  const db=await open();if(currentUid()!==uid)throw Error('ACCOUNT_CHANGED');
+  return new Promise((resolve,reject)=>{
+   const tx=db.transaction('drafts','readwrite'),store=tx.objectStore('drafts');let count=0;
+   for(const draft of drafts){
+    const key=draftKey(uid,draft.id),get=store.getKey(key);
+    get.onsuccess=()=>{if(currentUid()!==uid){tx.abort();return;}if(get.result===undefined){store.add({key,uid,draft});count++;}};
+   }
+   tx.oncomplete=()=>currentUid()===uid?resolve(count):reject(Error('ACCOUNT_CHANGED'));
+   tx.onabort=()=>reject(tx.error||Error('ABORT'));tx.onerror=()=>reject(tx.error);
+  });
+ }
  async function listDrafts(){const rows=await draftTx((store,uid)=>store.index('uid').getAll(uid));return rows.map(r=>r.draft).sort((a,b)=>b.savedAt-a.savedAt);}
- return Object.freeze({list,importNotes,save,remove,restore,search,saveDraft,dropDraft,listDrafts});
+ return Object.freeze({list,importNotes,save,remove,restore,search,saveDraft,dropDraft,listDrafts,importDrafts});
 }

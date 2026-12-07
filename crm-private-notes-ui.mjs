@@ -91,7 +91,7 @@ export function mountPrivateNotes({root,currentUid,connected,readLegacy,notify=(
   const v=normalizePrivateNotes([{id:note.id,title:title.value.trim()||'未命名記事',content:raw,version:note.version,attachments:attachmentList}],t.uid)[0];
   if(!v.title.trim()||!raw.trim()&&!attachmentList.length)throw Error('請輸入記事內容或附加檔案。');
   await db.save({id:v.id,title:v.title,content:v.content,expectedVersion:note.version,attachments:v.attachments});
-  check(t);clearTimeout(draftTimer);await draftOps;check(t);await db.dropDraft(v.id);check(t);wipe();await refresh();say('已存於本機，不寫入雲端。');
+  check(t);clearTimeout(draftTimer);await draftOps;check(t);const cleaned=await db.dropDraft(v.id).then(()=>true,()=>false);check(t);wipe();await refresh();say(cleaned?'已存於本機，不寫入雲端。':'記事已存於本機；舊草稿尚未清除。');
  })};
  $('localNoteLegacy').onclick=()=>void run(async t=>{
   if(!connected())throw Error('從舊雲端讀取需要連線；離線可改匯入原備份。');
@@ -102,11 +102,11 @@ export function mountPrivateNotes({root,currentUid,connected,readLegacy,notify=(
  });
  $('localNoteImport').onchange=e=>{const f=Array.from(e.target.files||[]);e.target.value='';if(!f.length)return;void run(async t=>{
   const incoming=await readPrivateNotesBackup(f,t.uid);check(t);
-  if(!confirm('匯入 '+incoming.length+' 筆本帳號備份？只新增未存在的記事。'))return;
-  check(t);const old=(await db.list()).length;const all=await db.importNotes(incoming);check(t);await refresh();say('已匯入 '+(all.length-old)+' 筆私人記事。');
+  if(!confirm('匯入 '+incoming.length+' 筆本帳號記事及 '+incoming.drafts.length+' 筆草稿？現有資料不覆蓋。'))return;
+  check(t);const old=(await db.list()).length;const all=await db.importNotes(incoming);check(t);const restored=await db.importDrafts(incoming.drafts);check(t);await refresh();say('已匯入 '+(all.length-old)+' 筆私人記事及 '+restored+' 筆草稿。');
  })};
  $('localNoteBackup').onclick=()=>void run(async t=>{
-  const backup=await exportPrivateNotes(await db.list(),t.uid);check(t);
+  persistDraft();await draftOps;check(t);const notes=await db.list(),drafts=await db.listDrafts();check(t);const backup=await exportPrivateNotes(notes,t.uid,drafts);check(t);
   const url=URL.createObjectURL(new Blob([JSON.stringify(backup)],{type:'application/json'})),link=document.createElement('a');
   link.href=url;link.download='鴻繽CRM私人記事_'+new Date().toISOString().slice(0,10)+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),60_000);say('本機私人記事備份已產生，請存到「檔案」。');
  });
@@ -121,5 +121,5 @@ export function mountPrivateNotes({root,currentUid,connected,readLegacy,notify=(
   notify();
  },hide(){persistDraft();enabled=false;viewEpoch++;queryEpoch++;root.hidden=true;list.replaceChildren();wipe();},
  resetAccount(){clearTimeout(draftTimer);enabled=false;viewEpoch++;queryEpoch++;showTrash=false;query.value='';list.replaceChildren();wipe();root.hidden=true;},
- async exportForArchive(uid){if(uid!==currentUid())throw Error('ACCOUNT_CHANGED');const notes=await db.list();if(uid!==currentUid())throw Error('ACCOUNT_CHANGED');return exportPrivateNotes(notes,uid);}};
+ async exportForArchive(uid){if(uid!==currentUid())throw Error('ACCOUNT_CHANGED');persistDraft();await draftOps;const notes=await db.list(),drafts=await db.listDrafts();if(uid!==currentUid())throw Error('ACCOUNT_CHANGED');return exportPrivateNotes(notes,uid,drafts);}};
 }

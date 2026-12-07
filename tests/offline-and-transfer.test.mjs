@@ -42,3 +42,19 @@ test('work index respects visible tombstones and overview uses the real assigned
  assert.ok(!index.some(x=>x.id==='gone'));
  assert.deepEqual(cachedWorkOverview(index,'member','2026-12-08'),{overdueTasks:1,dueToday:1,lateOrders:1});
 });
+import {localCloudHealth} from '../crm-local-health.mjs';
+test('client health reports direct operations without retaining values or crossing accounts',async()=>{
+ let uid='a';const health=localCloudHealth(()=>uid),sdk=health.wrap({getDocs:async()=>({size:3,metadata:{fromCache:false}}),getDoc:async()=>({metadata:{fromCache:true}}),setDoc:async()=>{throw Error('fixture');}});
+ await sdk.getDocs('synthetic path');await sdk.getDoc('synthetic path');await assert.rejects(()=>sdk.setDoc('x',{}));
+ assert.equal(health.read().readCalls,2);assert.equal(health.read().notCachedReadDocuments,3);assert.equal(health.read().writeCalls,1);assert.equal(health.read().failures,1);
+ uid='b';assert.deepEqual(health.read(),{readCalls:0,writeCalls:0,notCachedReadDocuments:0,unknownReads:0,failures:0,lastAt:0});
+ assert.ok(!JSON.stringify(health.read()).includes('synthetic'));
+});
+test('private archive exports and restores drafts, keeping unsaved version and verifying attachment bytes',async()=>{
+ const uid='owner',draft={id:'draft',title:'尚未建檔',content:'草稿',version:0,savedAt:200,attachments:[{id:'file',name:'draft.txt',mime:'text/plain',blob:new Blob(['synthetic bytes'],{type:'text/plain'})}]};
+ const backup=await exportPrivateNotes([],uid,[draft]);
+ assert.equal(backup.noteCount,0);assert.equal(backup.draftCount,1);
+ const output=await readPrivateNotesArchive(backup,uid);assert.equal(output.length,0);assert.equal(output.drafts[0].version,0);assert.equal(await output.drafts[0].attachments[0].blob.text(),'synthetic bytes');
+ await assert.rejects(()=>readPrivateNotesArchive({...backup,draftCount:2},uid),/草稿備份筆數/);
+ await assert.rejects(()=>readPrivateNotesArchive(backup,'other'),/帳號/);
+});
