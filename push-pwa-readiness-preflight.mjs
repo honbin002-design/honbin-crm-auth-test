@@ -23,8 +23,11 @@ assert.match(page,/if\(note\)openNoteView\(note\)/);
 assert.match(page,/if\(!standalone\)/);
 assert.doesNotMatch(page,/Notification\.requestPermission\(/);
 assert.doesNotMatch(page,/\.pushManager\.subscribe\(/);
-assert.doesNotMatch(sw,/fetch\(|getToken\(|firebasejs/);
-assert.doesNotMatch(sw,/indexedDB|caches\.open/);
+const pushHandler=sw.slice(sw.indexOf("self.addEventListener('push'"),sw.indexOf('const SHELL_CACHE='));
+assert.ok(pushHandler.length>0);
+assert.doesNotMatch(pushHandler,/fetch\(|getToken\(|firebasejs|indexedDB|caches\.open/);
+assert.doesNotMatch(sw,/getToken\(|indexedDB|securetoken\.googleapis\.com|firestore\.googleapis\.com/);
+assert.match(sw,/req\.method!=='GET'/);
 const events=new Map(),shown=[],opened=[];
 const self={
  location:{origin:'https://honbin002-design.github.io'},
@@ -35,7 +38,19 @@ const self={
   openWindow:async path=>opened.push(path)
  }
 };
-vm.runInNewContext(sw,{self,URL,URLSearchParams},{timeout:500});
+let requests=[],saved=[];
+const caches={open:async()=>({put:async(req)=>saved.push(req.url),match:async()=>null})};
+const fetch=async req=>{requests.push(req.url);return new Response('fixture',{status:200});};
+vm.runInNewContext(sw,{self,URL,URLSearchParams,Response,caches,fetch},{timeout:500});
+function request(method,url){let r;events.get('fetch')({request:{method,url},respondWith:p=>{r=p;}});return r;}
+assert.equal(request('POST','https://firestore.googleapis.com/v1/documents'),undefined);
+assert.equal(request('GET','https://firestore.googleapis.com/v1/documents/secret'),undefined);
+assert.equal(request('GET','https://securetoken.googleapis.com/v1/token'),undefined);
+assert.equal(request('GET','https://honbin002-design.github.io/other/private.mjs'),undefined);
+assert.equal(request('GET','https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js'),undefined);
+await request('GET','https://honbin002-design.github.io/honbin-crm-auth-test/crm-offline-browser.mjs');
+await request('GET','https://www.gstatic.com/firebasejs/11.9.1/firebase-auth.js');
+assert.equal(requests.length,2);assert.deepEqual(saved,requests);
 assert.ok(events.has('push'));assert.ok(events.has('notificationclick'));
 async function simulate(data){
  let operation;
