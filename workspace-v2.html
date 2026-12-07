@@ -1843,7 +1843,7 @@ async function start(){
    await restoreDraft();if(generation!==epoch)return;
    await loadGroups();if(generation!==epoch)return;
    const defaultId=readDefaultNotebook(localStorage,uid);
-   const defaultGroup=groupItems.find(group=>group.id===defaultId);
+   const defaultGroup=groupItems.find(group=>group.id===defaultId)||groupItems.find(group=>group.id===selected?.id)||groupItems[0];
    if(defaultGroup){
     selected=defaultGroup;$('group').value=defaultGroup.id;
     $('mode').value='SHARED';$('groupWrap').hidden=false;
