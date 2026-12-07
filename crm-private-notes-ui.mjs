@@ -1,0 +1,125 @@
+import {durablePrivateNotes} from './crm-private-notes-db.mjs';
+import {createRichEditor,richNotePlainText} from './note-rich-editor.mjs?v=20261207-opt-stock1';
+import {normalizePrivateNotes,exportPrivateNotes,readPrivateNotesBackup} from './crm-private-notes-transfer.mjs';
+import {attachmentLine} from './crm-drive-client.mjs?v=20261103-central-v1';
+import {photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
+const MAX_FILE=20*1024*1024,MAX_NOTE=35*1024*1024;
+const isOldAttachment=s=>Boolean(attachmentLine(s)||photoLine(s));
+export function mountPrivateNotes({root,currentUid,connected,readLegacy,notify=()=>{}}){
+ const $=id=>root.querySelector('#'+id),status=$('localNoteStatus'),list=$('localNoteList'),form=$('localNoteForm'),query=$('localNoteSearch'),title=$('localNoteTitle'),source=$('localNoteContent');
+ const db=durablePrivateNotes({factory:globalThis.indexedDB,currentUid});
+ let note=null,attachmentList=[],showTrash=false,working=false,viewEpoch=0,queryEpoch=0,enabled=false,changed=false,clues=[],draftTimer=0,draftOps=Promise.resolve(),quiet=false;
+ const say=s=>{status.textContent=s;};
+ const alive=()=>{const uid=currentUid();if(!enabled||!uid)throw Error('請先登入自己的帳號');return {uid,epoch:viewEpoch};};
+ const check=t=>{if(!enabled||t.epoch!==viewEpoch||t.uid!==currentUid())throw Error('帳號或畫面已切換');};
+ const make=(tag,label)=>{const el=document.createElement(tag);el.textContent=label;return el;};
+ const btn=(label,fn)=>{const b=make('button',label);b.type='button';b.className='alt';b.onclick=fn;return b;};
+ function currentDraft(){return note&&!form.hidden?{id:note.id,version:note.version,title:title.value,content:source.value,attachments:[...attachmentList],savedAt:Date.now()}:null;}
+ function persistDraft(){
+  clearTimeout(draftTimer);draftTimer=0;if(!changed||quiet||!enabled)return;
+  const uid=currentUid(),value=currentDraft(),generation=viewEpoch;if(!uid||!value)return;
+  draftOps=draftOps.catch(()=>{}).then(()=>{if(currentUid()!==uid)return;return db.saveDraft(value);}).catch(e=>{if(enabled&&generation===viewEpoch&&currentUid()===uid)say('草稿未能保存在本機，請儘快儲存或複製目前內容。');});
+ }
+ const flag=()=>{if(quiet||!enabled)return;changed=true;clearTimeout(draftTimer);draftTimer=setTimeout(persistDraft,220);};
+ const editor=createRichEditor({root:$('localNoteRich'),source,onChange:flag,isAttachment:isOldAttachment,attachmentLabel:l=>attachmentLine(l)?.name||'舊版 Drive 照片',canPaste:()=>enabled&&!working,onPasteFiles:files=>{try{addFiles(files)}catch(e){say(e.message)}}});
+ function editorValue(value){quiet=true;try{source.value=value;editor.load(value);changed=false;}finally{quiet=false;}}
+ function wipe(){
+  note=null;attachmentList=[];clues=[];title.value='';editorValue('');form.hidden=true;$('localNoteAttachments').replaceChildren();$('localLegacyAttachmentInfo').textContent='';
+ }
+ function showAttachments(){
+  const box=$('localNoteAttachments');box.replaceChildren();
+  for(const f of attachmentList){
+   const a=make('p',f.name+'（'+Math.ceil(f.blob.size/1024)+' KB）');
+   a.append(' ',btn('開啟附件',()=>{
+    if(!enabled||!currentUid())return;
+    // Always download stored bytes rather than execute imported content.
+    const u=URL.createObjectURL(f.blob),link=document.createElement('a');link.href=u;link.download=f.name;link.rel='noopener';link.click();setTimeout(()=>URL.revokeObjectURL(u),30_000);
+   }),btn('移除',()=>{attachmentList=attachmentList.filter(x=>x.id!==f.id);flag();showAttachments()}));box.append(a);
+  }
+  $('localLegacyAttachmentInfo').textContent=clues.length?'此記事有 '+clues.length+' 個舊 Drive 附件線索。原連結仍保留，未下載的舊檔不保證離線可開。':'';
+ }
+ function addFiles(files){
+  if(!enabled||working||form.hidden)return;
+  const next=[...attachmentList];for(const file of files){if(file.size>MAX_FILE)throw Error('每個本機附件最多 20 MB。');next.push({id:crypto.randomUUID(),name:String(file.name||'貼上附件').slice(0,255),mime:String(file.type||'application/octet-stream'),blob:file});}
+  if(next.length>12||next.reduce((a,f)=>a+f.blob.size,0)>MAX_NOTE)throw Error('單篇最多 12 個附件、合計 35 MB。');
+  attachmentList=next;flag();showAttachments();
+ }
+ async function refresh(){
+  const t=alive(),n=++queryEpoch;
+  const draft=await db.search(query.value,{deleted:showTrash});check(t);if(n!==queryEpoch)return;
+  list.replaceChildren();const vals=draft.sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+  if(!vals.length)list.append(make('p',showTrash?'回收筒沒有記事。':'沒有符合的本機記事。'));
+  for(const item of vals){
+   const row=make('article','');row.className='note-card';
+   const label=make('h3',item.title||'未命名記事');const body=make('p',richNotePlainText(item.content,isOldAttachment).slice(0,160));
+   row.append(label,body);
+   if(showTrash)row.append(btn('復原',()=>void run(async t=>{await db.restore(item.id,item.version);check(t);await refresh();say('已復原。') })));
+   else row.append(btn('查看／編輯',()=>begin(item)),btn('刪除',()=>void run(async t=>{
+     if(!confirm('將這則記事移到本機回收筒？'))return;
+     await db.remove(item.id,item.version);check(t);if(note?.id===item.id)wipe();await refresh();say('已移到本機回收筒。');
+   })));
+   list.append(row);
+  }
+ }
+ function begin(item){
+  if(!enabled||working)return;
+  if(changed)persistDraft();
+  note=item??{id:crypto.randomUUID(),title:'',content:'',version:0,attachments:[]};
+  title.value=note.title;attachmentList=[...(note.attachments||[])];clues=String(note.content||'').split('\n').filter(isOldAttachment);
+  editorValue(note.content||'');showAttachments();form.hidden=false;title.focus();
+ }
+ async function run(fn){
+  if(working)return;
+  let t;try{t=alive();working=true;await fn(t)}
+  catch(e){if(enabled&&t?.epoch===viewEpoch)say(e?.name==='QuotaExceededError'?'本機空間不足，原記事仍保留。請先備份。':e?.message==='VERSION_CONFLICT'?'其他頁面已修改此記事，原資料與你的輸入都保留。請先複製輸入再重新開啟。':String(e?.message||e))}
+  finally{working=false}
+ }
+ title.oninput=flag;
+ $('localNoteNew').onclick=()=>begin(null);
+ $('localNoteTrash').onclick=()=>void run(async()=>{showTrash=!showTrash;$('localNoteTrash').textContent=showTrash?'返回記事':'回收筒';await refresh()});
+ query.oninput=()=>{if(enabled)void refresh().catch(()=>{});};
+ $('localNoteCancel').onclick=()=>{persistDraft();wipe();};
+ $('localNoteRestoreDraft').onclick=()=>void run(async t=>{
+  persistDraft();await draftOps;check(t);const files=await db.listDrafts();check(t);
+  if(!files.length){say('目前沒有本機草稿。');return;}
+  const d=files[0];working=false;begin({...d,version:d.version||0});flag();say('已恢復最新草稿；如原記事已變更，儲存會提示。');
+ });
+ $('localNoteFile').onchange=event=>{try{addFiles(event.target.files)}catch(e){say(e.message)}finally{event.target.value=''}};
+ form.onsubmit=e=>{e.preventDefault();void run(async t=>{
+  if(!note)return;
+  const raw=String(source.value||'');
+  const v=normalizePrivateNotes([{id:note.id,title:title.value.trim()||'未命名記事',content:raw,version:note.version,attachments:attachmentList}],t.uid)[0];
+  if(!v.title.trim()||!raw.trim()&&!attachmentList.length)throw Error('請輸入記事內容或附加檔案。');
+  await db.save({id:v.id,title:v.title,content:v.content,expectedVersion:note.version,attachments:v.attachments});
+  check(t);clearTimeout(draftTimer);await draftOps;check(t);await db.dropDraft(v.id);check(t);wipe();await refresh();say('已存於本機，不寫入雲端。');
+ })};
+ $('localNoteLegacy').onclick=()=>void run(async t=>{
+  if(!connected())throw Error('從舊雲端讀取需要連線；離線可改匯入原備份。');
+  if(!confirm('只讀取本人舊私人記事，匯入後不刪除雲端原件、不蓋掉已有本機記事。繼續嗎？'))return;
+  const incoming=normalizePrivateNotes(await readLegacy(),t.uid,{ownerRequired:true});check(t);
+  const before=(await db.list()).length;check(t);
+  const total=(await db.importNotes(incoming)).length;check(t);await refresh();say('已匯入 '+(total-before)+' 筆；舊版 Drive 附件線索保留，原雲端資料未動。');
+ });
+ $('localNoteImport').onchange=e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;void run(async t=>{
+  const incoming=await readPrivateNotesBackup(f,t.uid);check(t);
+  if(!confirm('匯入 '+incoming.length+' 筆本帳號備份？只新增未存在的記事。'))return;
+  check(t);const old=(await db.list()).length;const all=await db.importNotes(incoming);check(t);await refresh();say('已匯入 '+(all.length-old)+' 筆私人記事。');
+ })};
+ $('localNoteBackup').onclick=()=>void run(async t=>{
+  const backup=await exportPrivateNotes(await db.list(),t.uid);check(t);
+  const url=URL.createObjectURL(new Blob([JSON.stringify(backup)],{type:'application/json'})),link=document.createElement('a');
+  link.href=url;link.download='鴻繽CRM私人記事_'+new Date().toISOString().slice(0,10)+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),60_000);say('本機私人記事備份已產生，請存到「檔案」。');
+ });
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)persistDraft();});
+ window.addEventListener('pagehide',persistDraft);
+ return {show(){
+  root.hidden=false;enabled=true;
+  const logged=!!currentUid();$('localNoteControls').hidden=!logged;
+  if(!logged){wipe();list.replaceChildren();say('請先在雲端設定登入本人的 Google 帳號。已登入並驗證後才會顯示本人記事。');return;}
+  say(connected()?'私人記事只保存於本機。':'離線：可使用本機私人記事，不會連線。');
+  void refresh().catch(e=>{if(enabled&&currentUid())say(e.message);});
+  notify();
+ },hide(){persistDraft();enabled=false;viewEpoch++;queryEpoch++;root.hidden=true;list.replaceChildren();wipe();},
+ resetAccount(){clearTimeout(draftTimer);enabled=false;viewEpoch++;queryEpoch++;showTrash=false;query.value='';list.replaceChildren();wipe();root.hidden=true;},
+ async exportForArchive(uid){if(uid!==currentUid())throw Error('ACCOUNT_CHANGED');const notes=await db.list();if(uid!==currentUid())throw Error('ACCOUNT_CHANGED');return exportPrivateNotes(notes,uid);}};
+}

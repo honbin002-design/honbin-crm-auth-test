@@ -160,7 +160,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
    </div>
   </div>
  </section>
- <input type="hidden" id="mode" value="PRIVATE">
+ <input type="hidden" id="mode" value="SHARED">
  <p id="crmConnectivityNotice" class="hint" role="status" hidden></p><section id="notesPanel" hidden>
   <div class="panel" id="pendingInviteNotice" hidden>
    <h2>收到共用記事簿邀請</h2>
@@ -168,7 +168,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
    <button type="button" id="openPendingInvites" class="alt">查看並接受邀請</button>
   </div>
   <div class="panel compact-note-scope"><h2>記事範圍</h2><div class="nav" style="grid-template-columns:1fr 1fr">
-   <button type="button" id="privateNotes" class="active">私人記事</button><button type="button" class="alt" id="fullCRMBackup">一鍵移轉備份</button><label class="alt">驗證備份檔<input id="verifyCRMBackup" type="file" accept=".json,application/json" multiple></label><button type="button" id="sharedNotes">共用記事</button></div>
+   <button type="button" id="privateNotes" class="alt">私人記事（本機）</button><button type="button" class="alt" id="fullCRMBackup">一鍵移轉備份</button><label class="alt">驗證備份檔<input id="verifyCRMBackup" type="file" accept=".json,application/json" multiple></label><button type="button" id="sharedNotes">共用記事</button></div>
    <div id="groupWrap" hidden>
   <div class="compact-group-row"><select id="group" aria-label="共用記事簿"></select><button class="alt" id="toggleNotebookCreate" type="button">＋記事簿</button><button class="alt" id="retireNotebook" type="button" aria-label="刪除這本記事簿" title="刪除這本記事簿" hidden>🗑</button></div><p class="hint" id="role"></p>
   <form id="notebookCreateForm" hidden><label for="newNotebookName">記事簿名稱</label><input id="newNotebookName" maxlength="120" required placeholder="記事簿名稱"><div class="row"><button id="createNotebook" type="submit">建立記事簿</button><button id="cancelNotebookCreate" class="alt" type="button">取消</button></div></form>
@@ -186,6 +186,24 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
    <div id="noteAttachmentPanel" class="drive-photo-input"><label for="noteAttachmentFiles">從手機上傳照片／檔案</label><input id="noteAttachmentFiles" type="file" multiple><button id="uploadNoteAttachments" type="button">上傳選取檔案／重試</button><button class="alt" id="discardClipboardImages" type="button" hidden>捨棄未上傳的貼上圖片</button><p id="noteAttachmentStatus" class="hint" role="status" aria-live="polite"></p><p class="hint">選取後自動上傳，照片與檔案集中保存在公司 Drive 的「CRM」資料夾；每個檔案最多 20 MB。私人內容僅本人可在 CRM 查看，共用內容依記事簿權限查看。</p><div id="noteAttachmentResults"></div></div><details><summary>已有 Google Drive 照片連結</summary><div id="notePhotoPanel" class="drive-photo-input" hidden><label for="notePhotoUrl">Google Drive 照片連結</label><input id="notePhotoUrl" type="url" inputmode="url" placeholder="貼上照片的 Google Drive 分享連結" autocomplete="off"><button type="button" id="addNotePhoto" class="alt">＋ 加入照片連結</button><p class="hint">先用 Google Drive 上傳照片，僅分享給需要查看的記事簿成員；不要設定「知道連結的任何人」。記事只保存連結，照片仍由 Drive 管理。</p></div></details>
    <div class="row" style="margin-top:12px"><button id="saveNote">儲存</button><button id="closeNote" class="alt">返回</button><button id="discardNoteDraft" class="alt" type="button">捨棄草稿</button></div>
    <p id="noteTiming" class="hint">記事文字先保存在本機；附件選取後上傳 Drive，按「儲存」完成雲端記事。</p>
+  </div>
+ </section>
+ <section class="panel" id="localPrivateNotesPanel" hidden aria-label="本機私人記事">
+  <div class="row"><h2>記事（私人・本機）</h2><button id="localNoteBack" class="alt" type="button">返回雲端工作區</button></div>
+  <p class="hint" id="localNoteStatus" role="status" aria-live="polite"></p>
+  <div id="localNoteControls" hidden>
+   <div class="row"><input id="localNoteSearch" type="search" aria-label="搜尋本機記事" placeholder="搜尋私人記事"><button id="localNoteNew" type="button">＋ 新記事</button><button id="localNoteTrash" class="alt" type="button">回收筒</button><button id="localNoteRestoreDraft" class="alt" type="button">繼續草稿</button></div>
+   <details><summary>移轉與備份</summary><p class="hint">備份存到「檔案」。匯入不覆蓋原有記事，也不刪舊雲端資料。</p>
+    <button class="alt" id="localNoteLegacy" type="button">一次讀取舊雲端記事</button>
+    <button class="alt" id="localNoteBackup" type="button">下載私人記事備份</button>
+    <label>匯入同帳號備份<input id="localNoteImport" type="file" accept=".json,application/json"></label>
+   </details>
+   <div id="localNoteList"></div>
+   <form id="localNoteForm" hidden>
+    <label>標題<input id="localNoteTitle" maxlength="120"></label><div id="localNoteRich"></div><textarea id="localNoteContent" maxlength="30000" hidden></textarea>
+    <label>本機附件<input id="localNoteFile" type="file" multiple></label><div id="localNoteAttachments"></div><p class="hint" id="localLegacyAttachmentInfo"></p>
+    <div class="row"><button id="localNoteSave" type="submit">存到本機</button><button id="localNoteCancel" class="alt" type="button">返回</button></div>
+   </form>
   </div>
  </section>
  <section id="tasksPanel" hidden>
@@ -294,8 +312,9 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 <button class="back-top alt" id="backTop" type="button" aria-label="回到頁首">↑ 頁首</button>
 <script type="module">
 import {createReadCache} from "./crm-offline-read-cache.mjs";
+import {mountPrivateNotes} from "./crm-private-notes-ui.mjs";
 import {createIndexedReadCache,migratingReadCache} from './crm-indexed-read-cache.mjs';
-import {createRichEditor,parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261207-compact14';
+import {createRichEditor,parseNote,renderRichBlock,richNotePlainText,setSavedStockCompletion} from './note-rich-editor.mjs?v=20261207-opt-stock1';
 import {firebaseConfig,firestoreReadyForRealData} from './notes-preview-config.mjs';
 import {noteService} from './firebase-note-service.mjs?v=20261029-immutable-events-v1';
 import {addDrivePhoto,photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
@@ -322,6 +341,7 @@ const $=id=>document.getElementById(id),say=s=>{const el=$('message');el.textCon
 const mk=(tag,text)=>{const e=document.createElement(tag);e.textContent=String(text??'');return e};
 let auth,db,sdk,notes,groups,tasks,extensions,drafts,uid='',epoch=0,groupItems=[],selected=null,taskSelected=null,items=[],current=null,pendingId=null,busy=false;
 let ordersUi=null,ordersPromise=null,ordersGeneration=0,membershipProof=null,ordersModulePromise=null;
+let localPrivateMode=false,verifiedPrivateUid='',resumeLocalAfterAuth=false;
 let authenticated=false,ownerMembers=null,ownerGroups=[],ownerGroupId='',ownerLoadDone=false;
 let pendingTaskWrite=null,taskPublishSubmitting=false;
 let cloudNotifier=null;
@@ -348,7 +368,7 @@ async function showNick(){
  const name=await nicknameFor(uid);
  $('nickname').value=name;$('who').textContent=name||'未設定暱稱';
 }
-async // Read-only offline indicator; server authorization remains unchanged.
+// Read-only offline indicator; server authorization remains unchanged.
 const crmReadCacheOptions={storage:localStorage,currentUid:()=>auth?.currentUser?.uid,maxAge:7*86400000};
  const crmReadCache=migratingReadCache({primary:createIndexedReadCache({...crmReadCacheOptions,indexedDB:globalThis.indexedDB}),legacy:createReadCache(crmReadCacheOptions),currentUid:crmReadCacheOptions.currentUid});
 function updateConnectivityNotice(){
@@ -418,6 +438,7 @@ async function ensureOrders(){
  return ordersPromise;
 }
 function tab(name,{skipTaskLoad=false,fromNotification=false}={}){
+ if(localPrivateMode){localPrivateMode=false;localPrivate.hide();}
  closeCloudRecord(false);clearEditor();
  if(!authenticated&&name!=='Settings'){
   say('請先到設定頁使用核准的 Google 帳號登入。');name='Settings';
@@ -443,6 +464,31 @@ function tab(name,{skipTaskLoad=false,fromNotification=false}={}){
   if(!receivedLoaded)void loadReceivedInvitations().catch(e=>say('讀取收到的邀請失敗：'+String(e?.code||e?.message||e)));
  }
 }
+const privateAccount=()=>verifiedPrivateUid&&auth?.currentUser?.uid===verifiedPrivateUid?verifiedPrivateUid:'';
+async function readLegacyPrivateNotes(){
+ const checkpoint=session();const result=[];let cursor=null;const seen=new Set();
+ for(let i=0;i<400;i++){
+  check(checkpoint);
+  const page=await notes.listPage({mode:'PRIVATE',cursor,size:25});check(checkpoint);result.push(...page.items);
+  if(!page.hasMore)return result;
+  if(!page.cursor||seen.has(page.cursor.id))throw Error('舊私人記事分頁中斷，沒有更動本機資料。');
+  seen.add(page.cursor.id);cursor=page.cursor;
+ }
+ throw Error('舊資料超出安全移轉上限，請改從備份分批匯入。');
+}
+const localPrivate=mountPrivateNotes({root:$('localPrivateNotesPanel'),currentUid:privateAccount,connected:()=>navigator.onLine,readLegacy:readLegacyPrivateNotes});
+function openLocalPrivate(){
+  tab(authenticated?'Notes':'Settings');localPrivateMode=true;resumeLocalAfterAuth=!privateAccount();
+  for(const id of ['notesPanel','tasksPanel','ordersPanel','notificationOverview','settingsPanel'])$(id).hidden=true;
+  $('notificationCenter').hidden=true;
+  localPrivate.show();
+}
+$('localNoteBack').onclick=()=>{resumeLocalAfterAuth=false;tab(authenticated?'Notes':'Settings')};
+window.addEventListener('message',event=>{
+ if(window.parent===window||event.source!==window.parent||event.origin!==location.origin||!document.documentElement.classList.contains('embedded'))return;
+ if(event.data?.type==='HONBIN_OPEN_LOCAL_PRIVATE_NOTES')openLocalPrivate();
+ if(event.data?.type==='HONBIN_OPEN_SHARED_WORKSPACE'&&localPrivateMode){resumeLocalAfterAuth=false;tab(authenticated?'Notes':'Settings');}
+});
 const isNoteAttachment=line=>!!(attachmentLine(line)||photoLine(line));
 const richEditor=createRichEditor({root:$('richNoteEditor'),source:$('noteContent'),onChange:saveDraft,isAttachment:isNoteAttachment,attachmentLabel:line=>attachmentLine(line)?.name||'Google Drive 照片',canPaste:()=>mayWrite()&&!attachmentUploadBusy&&!busy,onPasteFiles:queueClipboardImages});
 function setNoteContent(value){$('noteContent').value=value;richEditor.load(value)}
@@ -559,9 +605,9 @@ function renderCentralAttachment(body,file,noteId,uploadedFile){
  };
  if(preview)Promise.resolve().then(()=>{if(figure.isConnected)void load()});
 }
-function renderNoteBody(body,content,noteId){
- for(const block of parseNote(content,isNoteAttachment)){
-  if(block.type!=='attachment'){renderRichBlock(body,block);continue}
+function renderNoteBody(body,content,noteId,toggle=null){
+ for(const [i,block] of parseNote(content,isNoteAttachment).entries()){
+  if(block.type!=='attachment'){renderRichBlock(body,block,{onStockToggle:toggle?((row,expected,next)=>toggle(i,row,expected,next)):null});continue}
   const line=block.line;
   const attachment=attachmentLine(line);
   if(attachment){renderCentralAttachment(body,attachment,noteId);continue}
@@ -607,8 +653,26 @@ function noteHistory(item){
  button.onclick=()=>{list.hidden=!list.hidden;more.hidden=list.hidden||!loaded||!hasMore;if(!list.hidden&&!loaded)void load()};
  more.onclick=()=>void load();return box;
 }
+let quickStockBusy=false;
 function openNoteView(item){
- const body=mk('div');renderNoteBody(body,item.content||'',item.id);
+ const body=mk('div');
+ const activeScope=scope(),mayQuick=authenticated&&navigator.onLine&&activeScope.mode==='SHARED'&&activeScope.groupId===item.groupId&&mayWrite();
+ renderNoteBody(body,item.content||'',item.id,mayQuick?async(block,row,expected,next)=>{
+  if(quickStockBusy||busy||!navigator.onLine||!authenticated||!mayWrite()||!body.isConnected||scope().groupId!==activeScope.groupId)return false;
+  quickStockBusy=true;let ss;
+  try{
+   ss=session();
+   const content=setSavedStockCompletion(item.content||'',block,row,expected,next,isNoteAttachment);
+   if(content.length>30000)throw Error('記事已達內容上限，請在編輯頁處理。');
+   const result=await notes.update({...activeScope,noteId:item.id,expectedVersion:item.version,title:item.title||'未命名記事',content});
+   check(ss);
+   const updated={...item,content,version:result.version};
+   items=items.map(v=>v.id===item.id?updated:v);
+   if(body.isConnected&&scope().groupId===activeScope.groupId){openNoteView(updated);say('已更新完成狀態。');}
+   return true;
+  }catch(err){if(body.isConnected&&(!ss||ss.uid===uid))say(err?.code==='NOTE_VERSION_CONFLICT'?'這篇記事已有較新版本，請重新整理再勾選。':'未能確認完成狀態：'+String(err?.message||err));return false}
+  finally{quickStockBusy=false}
+ }:null);
  for(const [label,value] of [['建立時間',item.createdAt],['更新時間',item.updatedAt]]){
   if(value?.toDate)body.append(mk('small',label+'：'+value.toDate().toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})));
  }
@@ -669,7 +733,7 @@ function openEditor(item=null){
 async function loadNotes({reset=true}={}){
  if(cloudView?.kind==='note')closeCloudRecord();
  focusedNote=false;
- const s=session(),sc=scope();if(sc.mode==='SHARED'&&!selected){$('notesList').textContent='尚未加入共用記事簿。';return}
+ const s=session(),sc=scope();if(sc.mode==='PRIVATE'){items=[];$('notesList').replaceChildren();return}if(sc.mode==='SHARED'&&!selected){$('notesList').textContent='尚未加入共用記事簿。';return}
  if(reset){notePageIndex=0;noteCursors=[null]}
  const cacheScope=['notes',sc.mode,sc.groupId||'',notePageIndex];
  let page;
@@ -791,7 +855,7 @@ function renderDefaultNotebook(){
   const picker=$(id),sameAccount=picker.dataset.account===uid;
   const choice=sameAccount?picker.value:readDefaultNotebook(localStorage,uid,section);
   picker.replaceChildren();picker.dataset.account=uid;
-  const empty=mk('option',section==='notes'?'不指定（開啟私人記事）':'不指定（使用清單第一本）');empty.value='';picker.append(empty);
+  const empty=mk('option','不指定（使用清單第一本）');empty.value='';picker.append(empty);
   for(const group of groupItems){const option=mk('option',group.name);option.value=group.id;picker.append(option)}
   picker.value=groupItems.some(group=>group.id===choice)?choice:'';
  }
@@ -1551,6 +1615,7 @@ async function exportCRMArchive(){
  async function collect(fetch){let cursor=null,all=[],pages=0;do{check(checkpoint);if(++pages>400)throw Error('備份頁數超過安全上限');const p=await fetch(cursor);check(checkpoint);all.push(...p.items);if(!p.hasMore)return all;if(!p.cursor||p.cursor===cursor)throw Error('備份分頁異常');cursor=p.cursor;}while(true)}
  button.textContent='備份私人記事…';
  archive.privateNotes=await collect(cursor=>notes.listPage({mode:'PRIVATE',cursor,size:25}));
+ archive.localPrivateNotes=await localPrivate.exportForArchive(checkpoint.uid);check(checkpoint);
  const allowed=await verifiedOrderGroups();check(checkpoint);
  const {orderService}=await import('./orders-v1-service.mjs?v=20261102-multi-v1');
  const orders=orderService({db,sdk,currentUid:()=>auth.currentUser?.uid});
@@ -1610,6 +1675,7 @@ async function verifyCRMBackup(files){
  for(const file of all){const x=JSON.parse(await file.text());if(x.format==='honbin-crm-migration-backup')main.push(x);else if(x.format==='honbin-crm-attachment-part'){if(parts.has(x.number))throw Error('重複分檔');parts.set(x.number,x)}else throw Error('不支援的備份格式')}
  if(main.length!==1)throw Error('請選取一份主備份及所有附件分檔');
  const m=main[0];if(m.uid!==session().uid)throw Error('備份帳號不符');
+ if(m.localPrivateNotes&& (m.localPrivateNotes.ownerUid!==m.uid||!Array.isArray(m.localPrivateNotes.notes)||m.localPrivateNotes.noteCount!==m.localPrivateNotes.notes.length))throw Error('本機私人記事備份識別或筆數不符');
  if(m.privateNotes.length!==m.counts.privateNotes||Object.keys(m.local).length!==m.counts.local||m.groups.length!==m.counts.groups.length)throw Error('主檔筆數不符');
  for(const g of m.groups){const c=m.counts.groups.find(x=>x.id===g.id);if(!c||g.notes.length!==c.notes||g.orders.length!==c.orders||g.tasks.length!==c.tasks)throw Error('群組筆數不符')}
  const keys=new Set();let count=0;
@@ -1659,7 +1725,7 @@ async function changeNoteMode(mode){
  $('groupWrap').hidden=mode!=='SHARED';
  await run(async()=>{await reload();say(mode==='PRIVATE'?'已切換私人記事。':'已切換共用記事。')});
 }
-$('privateNotes').onclick=()=>changeNoteMode('PRIVATE');
+$('privateNotes').onclick=openLocalPrivate;
 $('sharedNotes').onclick=()=>changeNoteMode('SHARED');
 $('group').onchange=()=>run(async()=>{
  selected=groupItems.find(x=>x.id===$('group').value)||null;
@@ -1969,9 +2035,10 @@ async function start(){
  $('login').disabled=false;
  authSdk.onAuthStateChanged(auth,async user=>{
   if(cloudNotifier){cloudNotifier.stop();cloudNotifier=null}
+  $('offlineSessionSummary')?.remove();
   clearOrders();membershipProof=null;
   if(uid&&uid!==user?.uid&&globalThis.caches)void caches.delete(thumbnailStore).catch(()=>{});
-  const generation=++epoch;previewFiles.clear();uid='';authenticated=false;extensions=null;ownerMembers=null;ownerGroups=[];ownerGroupId='';ownerLoadDone=false;sharedNickCache.clear();pendingTaskWrite=null;
+  const generation=++epoch;previewFiles.clear();uid='';verifiedPrivateUid='';localPrivate.resetAccount();localPrivateMode=false;authenticated=false;extensions=null;ownerMembers=null;ownerGroups=[];ownerGroupId='';ownerLoadDone=false;sharedNickCache.clear();pendingTaskWrite=null;
   inviteGroups=[];inviteGroupId='';inviteLoaded=false;receivedLoaded=false;inviteSubmitting=false;
   $('inviteManagement').hidden=true;$('receivedInviteManagement').hidden=true;
   $('receivedInvites').replaceChildren();$('sentInvites').replaceChildren();
@@ -1990,14 +2057,18 @@ async function start(){
   }
   if(!navigator.onLine){
    const hit=await crmReadCache.get(['verified-session']);
+   if(generation!==epoch||auth.currentUser?.uid!==user.uid)return;
    if(hit&&user.emailVerified&&hit.value.email===user.email){
+    verifiedPrivateUid=user.uid;
     $('app').hidden=false;tab('Settings');
     $('identity').textContent='離線｜'+user.email;
     const panel=document.createElement('section');panel.id='offlineSessionSummary';
     panel.append(mk('h3','離線資料快取'),mk('p','最後核對權限：'+new Date(hit.at).toLocaleString('zh-TW')));
     for(const g of hit.value.groups){const note=await crmReadCache.get(['notes','SHARED',g.id,0]);const task=await crmReadCache.get(['tasks',g.id,'OPEN',0]);const order=await crmReadCache.get(['orders',g.id,'all']);panel.append(mk('h4',g.name));for(const [label,record] of [['記事',note],['任務',task],['訂貨',order]]){if(!record)continue;const details=mk('details');details.append(mk('summary',label+'：'+record.value.items.length+' 筆｜'+new Date(record.at).toLocaleString('zh-TW')));for(const item of record.value.items){const card=mk('article');card.append(mk('h4',String(item.title||item.customerName||item.productName||item.id||'未命名')));for(const key of ['description','content','status','completionReply','customerName','productName','quantity','unit','orderDate']){const value=item[key];if(typeof value==='string'||typeof value==='number'){card.append(mk('p',String(value)))}}details.append(card)}panel.append(details);}}
+    if(generation!==epoch||auth.currentUser?.uid!==user.uid)return;
     $('settingsPanel').prepend(panel);
-    window.addEventListener('online',()=>location.reload(),{once:true});
+    window.addEventListener('online',()=>{if(generation===epoch&&auth.currentUser?.uid===user.uid&&!localPrivateMode)location.reload()},{once:true});
+    if(resumeLocalAfterAuth)openLocalPrivate();
     say('目前離線，恢復網路後將重新核對權限。');return;
    }
   }
@@ -2012,10 +2083,11 @@ async function start(){
     recordOriginalDueDate:TASK_V5_ORIGINAL_DUE_AUDIT_ENABLED});
    // Share the server membership proof while notes initialize.
    void verifiedOrderGroups().catch(()=>{});
-   $('mode').value='PRIVATE';$('groupWrap').hidden=true;
-   $('privateNotes').classList.add('active');$('sharedNotes').classList.remove('active');
+   $('mode').value='SHARED';$('groupWrap').hidden=false;
+   $('privateNotes').classList.remove('active');$('sharedNotes').classList.add('active');
    // Verify server authorization before revealing any saved local identity or content.
-   await loadGroups();if(generation!==epoch)return;
+   await loadGroups();if(generation!==epoch||auth.currentUser?.uid!==user.uid)return;
+   verifiedPrivateUid=user.uid;
    void crmReadCache.put(['verified-session'],{email:user.email,groups:groupItems.map(g=>({id:g.id,name:g.name||g.title||g.id}))});
    const defaultId=readDefaultNotebook(localStorage,uid);
    const defaultGroup=groupItems.find(group=>group.id===defaultId)||groupItems.find(group=>group.id===selected?.id)||groupItems[0];
@@ -2039,7 +2111,7 @@ async function start(){
     $('liveRulesReadOnly').hidden=false;$('liveDenialReadOnly').hidden=false;$('pushWriteProbe').hidden=false;
    }
    $('saveNick').disabled=!PROFILE_RULES_ENABLED;
-   let rememberedTab='Notes';try{const saved=localStorage.getItem('hongbin_crm_last_tab:'+uid);if(['Notes','Tasks','Orders'].includes(saved))rememberedTab=saved}catch{}tab(rememberedTab);void showNick().catch(()=>{});say('已登入，正在核對你的共用記事簿邀請……');
+   let rememberedTab='Notes';try{const saved=localStorage.getItem('hongbin_crm_last_tab:'+uid);if(['Notes','Tasks','Orders'].includes(saved))rememberedTab=saved}catch{}tab(rememberedTab);if(resumeLocalAfterAuth)openLocalPrivate();void showNick().catch(()=>{});say('已登入，正在核對你的共用記事簿邀請……');
    try{
     const waiting=await loadReceivedInvitations();
     if(generation!==epoch)return;
@@ -2092,7 +2164,7 @@ async function start(){
    });
    cloudNotifier.start();
   }catch(e){
-   if(generation!==epoch)return;uid='';authenticated=false;$('app').hidden=false;tab('Settings');
+   if(generation!==epoch)return;uid='';verifiedPrivateUid='';localPrivate.resetAccount();authenticated=false;$('app').hidden=false;tab('Settings');
    if(e?.code==='permission-denied'){
     say('Google 身分已驗證，但 Firebase 拒絕讀取。可能尚未核准系統登入，請由最高權限帳號在「設定 → 邀請成員 → 邀請紀錄」核准該帳號。若已核准仍出現此訊息，請核對 Firestore 存取規則。');
    }else{
