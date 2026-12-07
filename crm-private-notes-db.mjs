@@ -7,5 +7,7 @@ export function durablePrivateNotes({factory,currentUid}){
  function importNotes(items){return transact(old=>{const map=new Map(old.map(x=>[x.id,x]));for(const x of items){if(typeof x.id!=='string'||!x.id)throw Error('INVALID_NOTE_ID');if(!map.has(x.id))map.set(x.id,x)}return [...map.values()]})}
  function save({id,title,content,expectedVersion=0}){if(typeof id!=='string'||!id||typeof title!=='string'||typeof content!=='string')throw Error('INVALID_NOTE');return transact(items=>{const old=items.find(x=>x.id===id);if(old?.deleted||(old?.version||0)!==expectedVersion)throw Error('VERSION_CONFLICT');const now=Date.now();const next={...old,id,title,content,version:expectedVersion+1,createdAt:old?.createdAt||now,updatedAt:now};return [...items.filter(x=>x.id!==id),next]})}
  function remove(id,expectedVersion){return transact(items=>{const old=items.find(x=>x.id===id);if(!old||old.deleted||old.version!==expectedVersion)throw Error('VERSION_CONFLICT');return items.map(x=>x.id===id?{...x,deleted:true,deletedAt:Date.now(),version:x.version+1}:x)})}
- return Object.freeze({list,importNotes,save,remove});
+ function restore(id,expectedVersion){return transact(items=>{const old=items.find(x=>x.id===id);if(!old||!old.deleted||old.version!==expectedVersion)throw Error('VERSION_CONFLICT');return items.map(x=>x.id===id?{...x,deleted:false,deletedAt:null,updatedAt:Date.now(),version:x.version+1}:x)})}
+ async function search(query='',{deleted=false}={}){const q=String(query).normalize('NFKC').toLocaleLowerCase('zh-TW').trim();return (await list()).filter(x=>Boolean(x.deleted)===deleted&&(!q||[x.title,x.content].some(v=>String(v||'').normalize('NFKC').toLocaleLowerCase('zh-TW').includes(q))))}
+ return Object.freeze({list,importNotes,save,remove,restore,search});
 }
