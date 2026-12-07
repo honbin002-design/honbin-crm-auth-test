@@ -73,14 +73,15 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   const check=epoch,group=groupId;loading=true;$('more').disabled=true;showStatus('正在讀取訂貨……');
   try{
    // Scan in update order so each status retains correct pagination without a new Firestore index.
-   const batch=[];
+   const batch=[];let scannedPages=0;
    do{
+    scannedPages++;
     const page=await svc.listPage(group,{cursor,size:30,tab:'all'});
     if(!live(check)||group!==groupId)return;
     cursor=page.cursor;hasMore=page.hasMore;
     batch.push(...page.items.filter(item=>matchesOrderFilter(item,filter)));
-   }while(hasMore&&batch.length<30);
-   items.push(...batch.filter(x=>!items.some(v=>v.id===x.id)));render();showStatus('');
+   }while(hasMore&&batch.length<30&&scannedPages<3);
+   items.push(...batch.filter(x=>!items.some(v=>v.id===x.id)));render();showStatus(hasMore&&batch.length<30?'本批搜尋已達讀取上限，可按下一批繼續。':'');
    await Promise.all([...new Set(batch.flatMap(x=>[x.createdBy,x.details.requesterUid,x.updatedBy,x.details.orderedByUid]).filter(Boolean))].map(nameFor));
    if(live(check))render();
   }catch(error){if(live(check))showStatus('讀取失敗：'+String(error?.code||error?.message||error),true)}
