@@ -123,6 +123,8 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 #ordersPanel{margin:0;min-width:0}#ordersFrame{display:block;width:100%;min-width:0;min-height:160px;height:160px;border:0;overflow:hidden;background:transparent}#ordersLoading{margin:8px 0;padding:9px 12px;background:#eaf2fb;border-radius:9px}
 #tasksPanel>.panel{padding-top:10px}.task-scope{margin:3px 0 7px;padding:3px 0 7px}.task-scope .hint{font-size:.78rem}.list-tabs{margin:6px 0}.list-controls label{font-size:.86rem}.pager{margin:8px 0}.pager span{font-size:.86rem}
 @media(max-width:520px){#tasksPanel>.panel{padding:9px}.task-scope{gap:4px 7px}.task-scope label{font-size:.9rem}.task-scope select{min-height:43px}.task-section{margin-top:8px}.list-tabs button{min-height:43px}.task-summary{gap:3px 7px}}
+/* Global compact layout, preserving native 16px input text. */
+.panel{padding:10px 12px;margin:7px 0;border-radius:12px}h2{margin:0 0 6px}p{margin:4px 0}label{margin:6px 0 3px}button,.nav-link{min-height:38px;padding:6px 10px}input:not([type=checkbox]):not([type=radio]),select{min-height:38px;padding:6px 8px;font-size:16px}.row,.nav{gap:5px}.line{padding:7px 0}.task-card,.note-card,.review-card{padding:9px;margin:6px 0}.task-section{margin-top:8px;padding-top:6px}.task-section h3{padding:7px 9px;margin-bottom:5px}.task-section .line{padding:7px 0}.task-meta,.list-tabs,.pager{margin:6px 0}.compact-note-scope{padding:9px 10px!important}.compact-note-scope .nav{margin:0 0 5px}.compact-group-row{display:flex;align-items:center;gap:5px}.compact-group-row select{flex:1;min-width:0;width:auto}.compact-group-row button{flex:none;white-space:nowrap;min-width:38px}.compact-note-scope #role{margin:3px 0;font-size:12px}.compact-note-scope #notebookActionStatus:empty{display:none}.compact-note-scope #retireNotebook{width:38px;padding:3px;color:#922;background:#fff0f0}.compact-note-scope [hidden]{display:none!important}
 </style><script>if(new URLSearchParams(location.search).get('embedded')==='1'&&window.self!==window.top)document.documentElement.classList.add('embedded')</script><style>#richNoteEditor textarea,#richNoteEditor input,#richNoteEditor select{font-size:16px!important}#richNoteEditor .rn-table-wrap textarea{min-height:0!important;padding:1px!important;line-height:1.2!important}#richNoteEditor .rn-orders,#richNoteEditor .rn-stock-summary,.rn-orders,.rn-stock-summary{width:100%;max-width:100%;min-width:0;box-sizing:border-box}.rn-orders table.rn-table,.rn-stock-summary table.rn-table{width:100%!important;min-width:0!important;max-width:100%!important;table-layout:fixed!important}.rn-orders table.rn-table td,.rn-stock-summary table.rn-table td{width:auto!important;min-width:0!important;max-width:none!important;padding:2px!important;white-space:normal!important;overflow-wrap:anywhere!important;box-sizing:border-box;font-size:12px!important}.rn-orders input{width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box;font-size:16px!important}.rn-orders td button{min-width:0!important;width:100%;padding:2px!important}</style><link rel="preconnect" href="https://www.gstatic.com" crossorigin><link rel="preconnect" href="https://firestore.googleapis.com" crossorigin><link rel="preconnect" href="https://securetoken.googleapis.com" crossorigin></head><body>
 <header><div><h1>鴻繽記事與任務</h1></div><span class="pill" id="who">未登入</span></header>
 <a class="crm-return" href="/-hongbin-personal-crm-beta/">← 返回鴻繽 CRM</a>
@@ -162,13 +164,12 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
    <p id="pendingInviteSummary" class="hint" role="status">尚未確認邀請。</p>
    <button type="button" id="openPendingInvites" class="alt">查看並接受邀請</button>
   </div>
-  <div class="panel"><h2>記事範圍</h2><div class="nav" style="grid-template-columns:1fr 1fr">
+  <div class="panel compact-note-scope"><h2>記事範圍</h2><div class="nav" style="grid-template-columns:1fr 1fr">
    <button type="button" id="privateNotes" class="active">私人記事</button><button type="button" id="sharedNotes">共用記事</button></div>
    <div id="groupWrap" hidden>
-  <div class="row"><label for="group">共用記事簿</label><button class="alt" id="toggleNotebookCreate" type="button">＋ 新增記事簿</button></div>
-  <select id="group"></select><p class="hint" id="role"></p>
+  <div class="compact-group-row"><select id="group" aria-label="共用記事簿"></select><button class="alt" id="toggleNotebookCreate" type="button">＋記事簿</button><button class="alt" id="retireNotebook" type="button" aria-label="刪除這本記事簿" title="刪除這本記事簿" hidden>🗑</button></div><p class="hint" id="role"></p>
   <form id="notebookCreateForm" hidden><label for="newNotebookName">記事簿名稱</label><input id="newNotebookName" maxlength="120" required placeholder="記事簿名稱"><div class="row"><button id="createNotebook" type="submit">建立記事簿</button><button id="cancelNotebookCreate" class="alt" type="button">取消</button></div></form>
-  <div class="row"><button class="alt" id="retireNotebook" type="button" hidden>刪除這本記事簿</button></div>
+  
   <p id="notebookActionStatus" class="hint" role="status" aria-live="polite"></p>
  </div>
   </div>
@@ -289,7 +290,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 <button class="float-refresh" id="refreshCloud" type="button" aria-label="重新整理共用記事、任務與通知" disabled>↻ 重新整理</button>
 <button class="back-top alt" id="backTop" type="button" aria-label="回到頁首">↑ 頁首</button>
 <script type="module">
-import {createRichEditor,parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261207-stock-insert9';
+import {createRichEditor,parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261207-compact10';
 import {firebaseConfig,firestoreReadyForRealData} from './notes-preview-config.mjs';
 import {noteService} from './firebase-note-service.mjs?v=20261029-immutable-events-v1';
 import {addDrivePhoto,photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
