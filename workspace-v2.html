@@ -1990,7 +1990,7 @@ async function start(){
     $('identity').textContent='離線｜'+user.email;
     const panel=document.createElement('section');panel.id='offlineSessionSummary';
     panel.append(mk('h3','離線資料快取'),mk('p','最後核對權限：'+new Date(hit.at).toLocaleString('zh-TW')));
-    for(const g of hit.value.groups){const note=await crmReadCache.get(['notes','SHARED',g.id,0]);const task=await crmReadCache.get(['tasks',g.id,'OPEN',0]);const order=await crmReadCache.get(['orders',g.id,'all']);panel.append(mk('h4',g.name));for(const [label,record] of [['記事',note],['任務',task],['訂貨',order]]){if(!record)continue;panel.append(mk('p',label+'：'+record.value.items.length+' 筆已快取'));}}
+    for(const g of hit.value.groups){const note=await crmReadCache.get(['notes','SHARED',g.id,0]);const task=await crmReadCache.get(['tasks',g.id,'OPEN',0]);const order=await crmReadCache.get(['orders',g.id,'all']);panel.append(mk('h4',g.name));for(const [label,record] of [['記事',note],['任務',task],['訂貨',order]]){if(!record)continue;const details=mk('details');details.append(mk('summary',label+'：'+record.value.items.length+' 筆｜'+new Date(record.at).toLocaleString('zh-TW')));for(const item of record.value.items){const card=mk('article');card.append(mk('h4',String(item.title||item.customerName||item.productName||item.id||'未命名')));for(const key of ['description','content','status','completionReply','customerName','productName','quantity','unit','orderDate']){const value=item[key];if(typeof value==='string'||typeof value==='number'){card.append(mk('p',String(value)))}}details.append(card)}panel.append(details);}}
     $('settingsPanel').prepend(panel);
     window.addEventListener('online',()=>location.reload(),{once:true});
     say('目前離線，恢復網路後將重新核對權限。');return;
