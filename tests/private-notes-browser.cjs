@@ -106,6 +106,7 @@ async function run(){
    if(localStorage.getItem('hongbin_crm_formal_quotes_r73')!==null)return;
    localStorage.setItem('hongbin_crm_master_r70',JSON.stringify({customers:[{name:'合成甲企業'},{name:'合成乙企業'}],products:[],suppliers:[]}));
    localStorage.setItem('hongbin_personal_crm_v3',JSON.stringify({customers:[{id:1,name:'合成甲企業'},{id:2,name:'合成乙企業'}],projects:[{id:3,name:'近期追蹤甲',customerId:1,followDate:'2026-12-09'}],todos:[{id:5,text:'乙專用不顯示',customerId:2,date:'2026-12-10'}]}));
+   localStorage.setItem('hongbin_crm_quick_notes_r73',JSON.stringify([{id:90,title:'可復原的測試隨手記',content:'不是真的業務資料',createdAt:'2026-12-01T00:00:00Z'}]));
    localStorage.setItem('hongbin_crm_formal_quotes_r73',JSON.stringify([{id:77,fields:{qdNo:'TEST-ORIGINAL-22',qdCustomer:'合成甲企業',qdDate:'2026-12-05',qdNotes:'測試保留條款'},items:[{name:'合成品測試',model:'ID-MOQ',moq:'20kg',unit:'KG',price:123,qty:1}]}]));
   });
   await host.goto(source+'/-hongbin-personal-crm-beta/index.html');
@@ -117,10 +118,27 @@ async function run(){
   a.notEqual(await host.locator('#qdNo').inputValue(),'TEST-ORIGINAL-22');a.notEqual(await host.locator('#qdDate').inputValue(),'2026-12-05');
   a.equal(await host.locator('#qdCustomer').inputValue(),'合成甲企業');a.equal(await host.locator('.it-moq').first().inputValue(),'20kg');
   a.equal(await host.evaluate(()=>JSON.parse(localStorage.getItem('hongbin_crm_formal_quotes_r73')).length),1);
+  await host.locator('#localQuickSearch summary').click();
+  await host.locator('#localQuickQuery').fill('ＴＥＳＴ-ＯＲＩＧＩＮＡＬ-２２');
+  await host.getByRole('button',{name:'置頂 TEST-ORIGINAL-22'}).click();
+  await host.getByRole('button',{name:'我的置頂'}).click();
+  await host.getByRole('button',{name:'報價｜TEST-ORIGINAL-22'}).click();
+  await host.locator('#recordDetailTitle').getByText('報價單 TEST-ORIGINAL-22').waitFor();
+  await host.locator('#localQuickSearch summary').click();
+  await host.getByRole('button',{name:'最近查看'}).click();
+  await host.getByRole('button',{name:'報價｜TEST-ORIGINAL-22'}).waitFor();
+  await host.locator('#localQuickSearch summary').click();
   await host.locator('[data-tab=cloud]').click();
   const frame=host.frameLocator('#cloudWorkspace');
   try{await frame.getByText('尚未登入，請在設定頁登入。').waitFor({state:'attached',timeout:4500})}catch(e){console.error('host',hostErrors,'external',external,'frames',host.frames().map(f=>f.url()),'message',await frame.locator('#message').textContent({timeout:1500}).catch(()=>''));throw e;}
   await host.locator('[data-tab=notes]').click();
+  await host.getByRole('button',{name:'可復原的測試隨手記'}).click();
+  await host.getByRole('button',{name:'刪除這則隨手記'}).click();
+  a.equal(await host.locator('#noteList').getByText('可復原的測試隨手記').count(),0);
+  await host.locator('#noteTrash').click();
+  await host.getByRole('button',{name:'復原這則隨手記'}).click();
+  await host.locator('#noteTrash').click();
+  await host.locator('#noteList').getByText('可復原的測試隨手記').waitFor();
   await host.locator('#openPrivateNoteTab').click();
   await host.locator('#hostPrivateNoteTabs').waitFor();
   await frame.locator('#localPrivateNotesPanel').getByText(/請先在雲端設定登入/).waitFor();
@@ -159,7 +177,7 @@ async function run(){
   await offline.evaluate(()=>sessionStorage.setItem('offlineCRMFixture','OldProof'));await offline.reload();
   await offline.getByText('離線權限尚未核對或已逾期，請先恢復網路。').waitFor();
   a.deepEqual(offlineErrors,[]);
-  console.log(JSON.stringify({engine:safari?'WebKit':'Chromium',stockMobileTableInsertion:true,hostOldVersionWarning:true,stockOrderDeleteAtRowEnd:true,stockControlsShareRow:true,customerTimelineIsolation:true,quoteCopyRemainsUnsaved:true,offlineWorkspaceUsesVerifiedFixture:true,offlineAccessExpiredClosed:true,offlinePreviousPages:true,privateIndexedDBReal:true,mobileBrowserWidth:390,explicitImportOnly:true,normalNoteCloudCalls:0,accountIsolation:true,localAttachmentsBackup:true,localUnsubmittedDraftRecovery:true,outerTwoTabNavigation:true,actualWorkspaceModuleBoots:true,firebaseSDKStubbed:true,cloudDataTouched:false}));
+  console.log(JSON.stringify({engine:safari?'WebKit':'Chromium',stockMobileTableInsertion:true,shellLocalSearchPinsAndRecent:true,shellLocalTrashRecovered:true,hostOldVersionWarning:true,stockOrderDeleteAtRowEnd:true,stockControlsShareRow:true,customerTimelineIsolation:true,quoteCopyRemainsUnsaved:true,offlineWorkspaceUsesVerifiedFixture:true,offlineAccessExpiredClosed:true,offlinePreviousPages:true,privateIndexedDBReal:true,mobileBrowserWidth:390,explicitImportOnly:true,normalNoteCloudCalls:0,accountIsolation:true,localAttachmentsBackup:true,localUnsubmittedDraftRecovery:true,outerTwoTabNavigation:true,actualWorkspaceModuleBoots:true,firebaseSDKStubbed:true,cloudDataTouched:false}));
  }finally{await b.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1});

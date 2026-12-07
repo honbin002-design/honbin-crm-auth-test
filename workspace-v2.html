@@ -338,7 +338,7 @@ import {notebookRoleLabel} from './firebase-notebook-scope.mjs';
 import {taskService,taskCanComplete} from './firebase-task-service.mjs?v=20261021-paging';
 import {taskExtensionService} from './firebase-task-extension-service.mjs';
 import {ownerMemberService,isRootOwnerIdentity,ROOT_OWNER_EMAIL} from './firebase-owner-member-service.mjs';
-import {cloudNotificationController} from './firebase-cloud-notification-ui.mjs?v=20261113-unread-red-dot';
+import {cloudNotificationController} from './firebase-cloud-notification-ui.mjs?v=20261208-opt-increment1';
 import {attachInstalledCRMPushBridge} from './firebase-installed-crm-push-bridge.mjs';
 import {verifyLiveReadDenials} from './firestore-live-denial-probes.mjs';
 import {verifyOwnerSubscriptionWrite} from './firestore-push-write-probe.mjs';
@@ -616,7 +616,11 @@ $('openWorkOverview').onclick=()=>run(async()=>{
  tab('Settings');$('workOverview')?.remove();
  const panel=document.createElement('section');panel.id='workOverview';panel.className='panel';
  renderOfflineWorkspace({root:panel,snapshots,verifiedGroups:available,verifiedAt:Date.now(),stillAllowed:()=>navigator.onLine&&ss.epoch===epoch&&auth?.currentUser?.uid===ss.uid,preferences:localPreferences({storage:localStorage,currentUid:()=>ss.epoch===epoch&&auth?.currentUser?.uid===ss.uid?ss.uid:''}),account:ss.uid,today:taipeiDateKey()});
- $('settingsPanel').prepend(panel);
+ const jump=mk('p','');jump.className='row';
+ for(const [label,destination] of [['共用記事','Notes'],['進行中任務','Tasks'],['訂貨管理','Orders'],['訊息通知','Notifications']]){
+  const btn=mk('button',label+(destination==='Notifications'&&!$('notificationCount').hidden?'（'+$('notificationCount').textContent+' 則未讀）':''));btn.type='button';btn.className='alt';btn.onclick=()=>tab(destination);jump.append(btn);
+ }
+ panel.prepend(jump);$('settingsPanel').prepend(panel);
 });
 $('openOfflineWorkspace').onclick=async()=>{
  const user=auth?.currentUser;if(!user||navigator.onLine)return;

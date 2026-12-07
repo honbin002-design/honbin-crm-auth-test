@@ -1,4 +1,4 @@
-import {notificationSource,notificationTitle} from './firebase-inapp-notifications.mjs?v=20261029-immutable-events-v1';
+import {notificationSource,notificationTitle} from './firebase-inapp-notifications.mjs?v=20261208-opt-increment1';
 import {notificationReadMarkers} from './notification-read-markers.mjs';
 // All data flows through signed-in Firestore's server-authorized group queries.
 // This is a foreground inbox, NOT a claim of lock-screen background delivery.
@@ -126,13 +126,13 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
    row.append(content,button);root.append(row);
   }
  }
- async function refresh({groups=null,quiet=false}={}){
+ async function refresh({groups=null,quiet=false,full=false}={}){
   if(!identity()||busy)return;
   busy=true;
   try{
    const allowed=groups||await getGroups();
    if(!identity())return;
-   const result=await source.read(allowed);
+   const result=await source.read(allowed,{full});
    if(!identity())return;
    entries=result.items;last=Date.now();render();
    setStatus(result.partial
@@ -151,7 +151,7 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
    // Editor contents and drafts are not erased. There is no location.reload.
    const groups=await getGroups();if(!identity())return;
    await refreshViews();if(!identity())return;
-   await refresh({groups,quiet:true});
+   await refresh({groups,quiet:true,full:true});
    onStatus('已重新整理共用記事、任務與通知，沒有變更雲端資料。');
   }catch(error){if(identity())onStatus('重新整理失敗：'+safeText(error?.code||error?.message||error))}
   finally{

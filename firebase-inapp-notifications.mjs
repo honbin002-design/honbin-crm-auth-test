@@ -87,14 +87,18 @@ export function notificationSource({db,sdk,currentUid,maxGroups=10,size=8}){
    !Number.isSafeInteger(maxGroups)||maxGroups<1||maxGroups>10||
    !Number.isSafeInteger(size)||size<1||size>10)
   throw Error('NOTIFICATION_SOURCE_REQUIRED');
- const {collection,query,orderBy,limit,getDocsFromServer}=sdk;
+ const {collection,query,orderBy,limit,getDocsFromServer,where}=sdk;
  if([collection,query,orderBy,limit,getDocsFromServer].some(f=>typeof f!=='function'))
   throw Error('SERVER_ONLY_NOTIFICATIONS_REQUIRED');
- async function read(groups,{now=Date.now()}={}){
+ const cached=new Map();let cacheUid='',generation=0;
+ async function read(groups,{now=Date.now(),full=false}={}){
   const uid=currentUid();
   if(!ID.test(uid)||!Array.isArray(groups))throw Error('NOT_AUTHENTICATED');
   const eligible=groups.filter(validGroup).slice(0,maxGroups);
-  const streams=[],errors=[];
+  const streams=[],errors=[],gidx=++generation;
+  if(cacheUid!==uid){cached.clear();cacheUid=uid;}
+  const currentGroups=new Set(eligible.map(g=>g.id));
+  for(const [key,s] of cached)if(!currentGroups.has(s.groupId))cached.delete(key);
   for(const g of eligible){
    if(currentUid()!==uid)throw Error('ACCOUNT_CHANGED');
    const jobs=[
@@ -106,13 +110,19 @@ export function notificationSource({db,sdk,currentUid,maxGroups=10,size=8}){
     {kind:'CHANGE_EVENTS',folder:'notificationEvents',field:'changedAt'}
    ].map(async x=>{
     try{
-     const ref=collection(db,'groups',g.id,x.folder);
-     const docs=await getDocsFromServer(query(ref,orderBy(x.field,'desc'),limit(x.kind==='CHANGE_EVENTS'?30:size)));
+     const ref=collection(db,'groups',g.id,x.folder),key=JSON.stringify([g.id,x.kind]),existing=cached.get(key),cap=x.kind==='CHANGE_EVENTS'?30:size;
+     const delta=!!(!full&&typeof where==='function'&&existing&&now>=existing.lastAt&&now-existing.fullAt<3600000);
+     const constraints=delta?[where(x.field,'>=',new Date(existing.lastAt-120000))]:[];
+     const docs=await getDocsFromServer(query(ref,...constraints,orderBy(x.field,'desc'),limit(cap)));
      if(currentUid()!==uid)throw Error('ACCOUNT_CHANGED');
-     return {stream:{groupId:g.id,kind:x.kind,
-      items:docs.docs.map(d=>({id:d.id,data:d.data()}))}};
+     const changed=docs.docs.map(d=>({id:d.id,data:d.data()})),known=new Map(delta?existing.items.map(r=>[r.id,r]):[]);
+     for(const row of changed)known.set(row.id,row);
+     const items=delta?[...known.values()].sort((a,b)=>timestamp(b.data[x.field])-timestamp(a.data[x.field])).slice(0,cap):changed;
+     if(gidx===generation)cached.set(key,{groupId:g.id,items,lastAt:now,fullAt:delta?existing.fullAt:now});
+     return {stream:{groupId:g.id,kind:x.kind,items}};
     }catch(error){
      if(currentUid()!==uid)throw Error('ACCOUNT_CHANGED');
+     if(gidx===generation)cached.delete(JSON.stringify([g.id,x.kind]));
      // Fail closed on permission or connectivity failure: no stale cached
      // notification names, no cross-account or group fallback.
      return {error:{groupId:g.id,kind:x.kind,code:String(error?.code||'SERVER_READ_FAILED')}};
