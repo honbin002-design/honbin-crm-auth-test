@@ -34,8 +34,8 @@ export function cachedWorkOverview(rows,account,today){
  }
  return {overdueTasks,dueToday,lateOrders};
 }
-export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt,stillAllowed=()=>true,readCachedAttachment,preferences=null,account='',today=''}){
- const rows=cachedWorkspaceIndex(snapshots,verifiedGroups),readHistory=new Map();
+export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt,stillAllowed=()=>true,readCachedAttachment,preferences=null,account='',today='',initialQuery=''}){
+ const rows=cachedWorkspaceIndex(snapshots,verifiedGroups).map(row=>({...row,searchText:term(row.title+' '+row.info+' '+row.groupName)})),readHistory=new Map();
  for(const snapshot of snapshots||[]){
   const [scope,kind,group,id]=snapshot.scope||[],key=JSON.stringify([kind,group,id]);
   if(scope!=='history'||!Array.isArray(snapshot.value?.lines)||!Number.isFinite(snapshot.at))continue;
@@ -43,7 +43,7 @@ export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt
   readHistory.set(key,{at:snapshot.at,lines:snapshot.value.lines.filter(x=>typeof x==='string').slice(0,100)});
  }
  const select=node('select'),search=node('input'),out=node('div'),view=node('select');
- search.type='search';search.placeholder='搜尋已讀記事、任務、訂貨';search.setAttribute('aria-label',search.placeholder);
+ search.type='search';search.value=String(initialQuery||'').slice(0,100);search.placeholder='搜尋已讀記事、任務、訂貨';search.setAttribute('aria-label',search.placeholder);
  select.setAttribute('aria-label','離線資料類型');
  const kinds={all:'全部',notes:'共用記事',tasks:'任務',orders:'訂貨'};
  for(const [k,t] of Object.entries(kinds)){const o=node('option',t);o.value=k;select.append(o);}
@@ -101,7 +101,7 @@ export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt
   const q=term(search.value).trim();
   const prefs=preferences?.read()||{},pins=Array.isArray(prefs.pins)?prefs.pins:[],recent=new Map((Array.isArray(prefs.recent)?prefs.recent:[]).map((x,i)=>[JSON.stringify([x.kind,x.id]),i]));
   const key=x=>JSON.stringify([x.kind,idFor(x)]);
-  const hits=rows.filter(x=>(select.value==='all'||select.value===x.kind)&&(!q||term(x.title+' '+x.info+' '+x.groupName).includes(q))&&(view.value==='recent'?recent.has(key(x)):view.value==='pins'?pins.includes(key(x)):true));
+  const hits=rows.filter(x=>(select.value==='all'||select.value===x.kind)&&(!q||x.searchText.includes(q))&&(view.value==='recent'?recent.has(key(x)):view.value==='pins'?pins.includes(key(x)):true));
   if(view.value==='recent')hits.sort((a,b)=>recent.get(key(a))-recent.get(key(b)));else hits.sort((a,b)=>Number(pins.includes(key(b)))-Number(pins.includes(key(a)))||b.at-a.at);
   out.replaceChildren();
   if(!hits.length){out.append(node('p','沒有符合的已讀快取。'));return;}

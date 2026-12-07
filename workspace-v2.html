@@ -346,8 +346,9 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 import {createReadCache} from "./crm-offline-read-cache.mjs";
 import {mountPrivateNotes} from "./crm-private-notes-ui.mjs?v=20261208-refine1";
 import {readPrivateNotesArchive} from "./crm-private-notes-transfer.mjs";
-import {renderOfflineWorkspace} from "./crm-offline-browser.mjs?v=20261208-refine1";
+import {renderOfflineWorkspace} from "./crm-offline-browser.mjs?v=20261208-refine3";
 import {scopedTaskDrafts} from './crm-task-drafts.mjs?v=20261208-refine2';
+import {offlineAttachments} from './crm-offline-attachments.mjs?v=20261208-refine3';
 import {localPreferences} from "./crm-local-preferences.mjs";
 import {localCloudHealth} from "./crm-local-health.mjs";
 import {createIndexedReadCache,migratingReadCache} from './crm-indexed-read-cache.mjs';
@@ -384,6 +385,16 @@ const mk=(tag,text)=>{const e=document.createElement(tag);e.textContent=String(t
 let auth,db,sdk,notes,groups,tasks,extensions,drafts,uid='',epoch=0,groupItems=[],selected=null,taskSelected=null,items=[],current=null,pendingId=null,busy=false;
 let ordersUi=null,ordersPromise=null,ordersGeneration=0,membershipProof=null,ordersModulePromise=null;
 let localPrivateMode=false,backupHostRequested=false,verifiedPrivateUid='',resumeLocalAfterAuth=false;
+let offlinePrivateResume=null,pendingQuickWorkspace=null;
+function reopenSharedAfterOfflinePrivate(){
+ const claim=offlinePrivateResume;
+ if(!navigator.onLine||authenticated||!claim||claim.generation!==epoch||claim.uid!==auth?.currentUser?.uid)return false;
+ offlinePrivateResume=null;
+ // The user is leaving the private editor, not being interrupted while typing.
+ // The outer CRM stays open; restart only its existing Firebase workspace.
+ location.reload();
+ return true;
+}
 const taskDrafts=scopedTaskDrafts({storage:localStorage,account:()=>authenticated&&auth?.currentUser?.uid===verifiedPrivateUid?verifiedPrivateUid:''});
 const localPrefs=localPreferences({storage:localStorage,currentUid:()=>verifiedPrivateUid&&auth?.currentUser?.uid===verifiedPrivateUid?verifiedPrivateUid:''});
 const crmHealth=localCloudHealth(()=>auth?.currentUser?.uid);
@@ -477,8 +488,8 @@ function resumeCRM(){
  const checkpoint=session(),user=auth.currentUser;
  let timeout;
  Promise.race([user.getIdToken(false),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('RESUME_TIMEOUT')),12000)})])
- .then(()=>{check(checkpoint);crmHiddenAt=0;crmResumeRetryAt=0;say('已恢復連線，保留目前畫面及草稿。')})
- .catch(()=>{if(auth?.currentUser?.uid===user.uid){crmResumeRetryAt=Date.now()+15000;say('登入狀態暫時無法確認，請稍後重試；目前資料未清除。')}})
+ .then(()=>{check(checkpoint);crmHiddenAt=0;crmResumeRetryAt=0;if(!document.documentElement.classList.contains('crm-rechecking'))say('已恢復連線，保留目前畫面及草稿。')})
+ .catch(()=>{if(auth?.currentUser?.uid===user.uid){crmResumeRetryAt=Date.now()+15000;if(!document.documentElement.classList.contains('crm-rechecking'))say('登入狀態暫時無法確認，請稍後重試；目前資料未清除。')}})
  .finally(()=>{clearTimeout(timeout);crmResumePending=false});
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(!crmHiddenAt)crmHiddenAt=Date.now()}else resumeCRM()});
@@ -530,7 +541,7 @@ async function ensureOrders(){
  })();
  return ordersPromise;
 }
-function tab(name,{skipTaskLoad=false,fromNotification=false}={}){
+function tab(name,{skipTaskLoad=false,skipGroupRead=false,fromNotification=false}={}){
  if(localPrivateMode){localPrivateMode=false;localPrivate.hide();}
  updateConnectivityNotice();
  closeCloudRecord(false);clearEditor();
@@ -566,7 +577,7 @@ function tab(name,{skipTaskLoad=false,fromNotification=false}={}){
  cloudNotifier?.onTabChange(name);
  if(name==='Tasks'&&authenticated&&!skipTaskLoad)void run(async()=>{await loadGroups();await loadTasks()});
  if(name==='Settings'&&authenticated){
-  void run(loadGroups);
+  if(!skipGroupRead)void run(loadGroups);
   if(ownerMembers&&!ownerLoadDone)void run(loadOwnerManagement);
   if(!inviteLoaded)void loadInvitePanel().catch(e=>say('讀取邀請管理失敗：'+String(e?.code||e?.message||e)));
   if(!receivedLoaded)void loadReceivedInvitations().catch(e=>say('讀取收到的邀請失敗：'+String(e?.code||e?.message||e)));
@@ -591,7 +602,7 @@ function openLocalPrivate(){
   $('notificationCenter').hidden=true;
   localPrivate.show();
 }
-$('localNoteBack').onclick=()=>{resumeLocalAfterAuth=false;tab(authenticated?'Notes':'Settings')};
+$('localNoteBack').onclick=()=>{resumeLocalAfterAuth=false;if(!reopenSharedAfterOfflinePrivate())tab(authenticated?'Notes':'Settings')};
 function advertiseDraftIdentity(){
  if(window.parent===window||!document.documentElement.classList.contains('embedded'))return;
  const verified=verifiedPrivateUid&&auth?.currentUser?.uid===verifiedPrivateUid?verifiedPrivateUid:'';
@@ -600,6 +611,10 @@ function advertiseDraftIdentity(){
 window.addEventListener('message',event=>{
  if(window.parent===window||event.source!==window.parent||event.origin!==location.origin||!document.documentElement.classList.contains('embedded'))return;
  if(event.data?.type==='HONBIN_QUERY_QUOTE_DRAFT_IDENTITY')advertiseDraftIdentity();
+ if(event.data?.type==='HONBIN_OPEN_CACHED_WORKSPACE_SEARCH'){
+  const query=typeof event.data.query==='string'?event.data.query.slice(0,100):'';
+  pendingQuickWorkspace={query,at:Date.now()};void openPendingCachedSearch();
+ }
  if(event.data?.type==='HONBIN_OPEN_LOCAL_PRIVATE_NOTES'){
   backupHostRequested=false;openLocalPrivate();
   window.parent.postMessage({type:'HONBIN_LOCAL_PRIVATE_READY',version:1},location.origin);
@@ -610,7 +625,7 @@ window.addEventListener('message',event=>{
  }
  if(event.data?.type==='HONBIN_OPEN_SHARED_WORKSPACE'){
   const leaveBackup=backupHostRequested;backupHostRequested=false;
-  if(localPrivateMode||leaveBackup){resumeLocalAfterAuth=false;tab(authenticated?'Notes':'Settings');}
+  if(localPrivateMode||leaveBackup){resumeLocalAfterAuth=false;if(!reopenSharedAfterOfflinePrivate())tab(authenticated?'Notes':'Settings');}
  }
 });
 const isNoteAttachment=line=>!!(attachmentLine(line)||photoLine(line));
@@ -666,51 +681,62 @@ function rememberImage(key,blob){
 const pendingImages=new Map();
 const thumbnailStore='crm-photo-previews-v1';
 function thumbKey(sc,f,account=uid){return new URL('./_local_preview_/'+encodeURIComponent(JSON.stringify([account,sc.mode,sc.groupId||'',f.id,f.size])),location.href).href}
-const offlineFullStore='honbin-offline-viewed-attachments-v1';
-async function rememberOfflineAttachment(file,group,blob,ss){
- if(!navigator.onLine||group.mode!=='SHARED'||!globalThis.caches||blob.size!==file.size||blob.size>4*1024*1024)return;
- try{
-  check(ss);
-  const c=await caches.open(offlineFullStore),key=thumbKey(group,file,ss.uid),keys=await c.keys();
-  const prefix=encodeURIComponent(JSON.stringify([ss.uid]).slice(0,-1))+encodeURIComponent(',');
-  const own=keys.filter(k=>k.url.includes('/_local_preview_/'+prefix)&&k.url!==key);
-  while(own.length>=12){check(ss);await c.delete(own.shift());}
-  check(ss);await c.put(key,new Response(blob));
- }catch{}
+const savedAttachments=offlineAttachments({
+ caches:globalThis.caches,indexedDB:globalThis.indexedDB,
+ estimate:navigator.storage?.estimate?()=>navigator.storage.estimate():undefined,
+ lock:navigator.locks?.request?(name,work)=>navigator.locks.request(name,work):undefined
+});
+function rememberOfflineAttachment(file,group,blob,ss){
+ if(!navigator.onLine||group.mode!=='SHARED')return Promise.resolve(false);
+ return savedAttachments.put({account:ss.uid,key:thumbKey(group,file,ss.uid),blob,mime:file.mime,assert:()=>{check(ss);return navigator.onLine}});
 }
 async function offlineAttachmentReader(account,record,file){
- if(auth?.currentUser?.uid!==account||navigator.onLine||!globalThis.caches)return null;
+ const allowed=()=>auth?.currentUser?.uid===account&&!navigator.onLine;
+ if(!allowed())return null;
  const key=thumbKey({mode:'SHARED',groupId:record.group},file,account);
- const full=await (await caches.open(offlineFullStore)).match(key),thumb=full?null:await localThumb(key);
- if(auth?.currentUser?.uid!==account||navigator.onLine)return null;
- const res=full||thumb;if(!res)return null;
- const blob=await res.blob();if(auth?.currentUser?.uid!==account||navigator.onLine||full&&blob.size!==file.size)return null;
- return {blob,thumbnail:!full};
+ const full=await savedAttachments.read({account,key,mime:file.mime,assert:allowed});
+ if(full)return {blob:full,thumbnail:false};
+ const thumb=await localThumb(key);
+ if(!allowed()||!thumb)return null;
+ const blob=await thumb.blob();return allowed()?{blob,thumbnail:true}:null;
 }
-async function loadOfflineWorkspace(account,verified,generation){
+async function loadOfflineWorkspace(account,verified,generation,initialQuery=''){
  if(!verifyOfflineSession(verified,auth?.currentUser)||generation!==epoch||auth?.currentUser?.uid!==account||navigator.onLine)return;
  const snapshots=await crmReadCache.list();
  if(generation!==epoch||auth?.currentUser?.uid!==account||navigator.onLine)return;
  $('offlineSessionSummary')?.remove();
  const panel=document.createElement('section');panel.id='offlineSessionSummary';
- renderOfflineWorkspace({root:panel,snapshots,verifiedGroups:verified.value.groups,verifiedAt:verified.at,stillAllowed:()=>!navigator.onLine&&generation===epoch&&auth?.currentUser?.uid===account&&verifyOfflineSession(verified,auth.currentUser),readCachedAttachment:(record,file)=>offlineAttachmentReader(account,record,file)});
+ renderOfflineWorkspace({root:panel,snapshots,initialQuery,verifiedGroups:verified.value.groups,verifiedAt:verified.at,stillAllowed:()=>!navigator.onLine&&generation===epoch&&auth?.currentUser?.uid===account&&verifyOfflineSession(verified,auth.currentUser),readCachedAttachment:(record,file)=>offlineAttachmentReader(account,record,file)});
  $('settingsPanel').prepend(panel);
 }
-$('openWorkOverview').onclick=()=>run(async()=>{
+function openWorkOverview(initialQuery=''){return run(async()=>{
  const ss=session();
  if(!navigator.onLine||!authenticated||localPrivateMode)return;
  const available=await verifiedOrderGroups();check(ss);
  const snapshots=await crmReadCache.list();check(ss);
  if(!navigator.onLine)return;
- tab('Settings');$('workOverview')?.remove();
+ await loadGroups(available);check(ss);tab('Settings',{skipGroupRead:true});$('workOverview')?.remove();
  const panel=document.createElement('section');panel.id='workOverview';panel.className='panel';
- renderOfflineWorkspace({root:panel,snapshots,verifiedGroups:available,verifiedAt:Date.now(),stillAllowed:()=>navigator.onLine&&ss.epoch===epoch&&auth?.currentUser?.uid===ss.uid,preferences:localPreferences({storage:localStorage,currentUid:()=>ss.epoch===epoch&&auth?.currentUser?.uid===ss.uid?ss.uid:''}),account:ss.uid,today:taipeiDateKey()});
+ renderOfflineWorkspace({root:panel,snapshots,initialQuery,verifiedGroups:available,verifiedAt:Date.now(),stillAllowed:()=>navigator.onLine&&ss.epoch===epoch&&auth?.currentUser?.uid===ss.uid,preferences:localPreferences({storage:localStorage,currentUid:()=>ss.epoch===epoch&&auth?.currentUser?.uid===ss.uid?ss.uid:''}),account:ss.uid,today:taipeiDateKey()});
  const jump=mk('p','');jump.className='row';
  for(const [label,destination] of [['共用記事','Notes'],['進行中任務','Tasks'],['訂貨管理','Orders'],['訊息通知','Notifications']]){
   const btn=mk('button',label+(destination==='Notifications'&&!$('notificationCount').hidden?'（'+$('notificationCount').textContent+' 則未讀）':''));btn.type='button';btn.className='alt';btn.onclick=()=>tab(destination);jump.append(btn);
  }
  panel.prepend(jump);$('settingsPanel').prepend(panel);
-});
+});}
+$('openWorkOverview').onclick=()=>openWorkOverview();
+async function openPendingCachedSearch(){
+ const pending=pendingQuickWorkspace;
+ if(!pending||Date.now()-pending.at>15000)return;
+ if(!navigator.onLine){
+  const user=auth?.currentUser;if(!user)return;
+  const hit=await crmReadCache.get(verifiedSessionScope),generation=epoch;
+  if(pending!==pendingQuickWorkspace||!verifyOfflineSession(hit,auth.currentUser)||user.uid!==auth.currentUser?.uid)return;
+  pendingQuickWorkspace=null;tab('Settings');await loadOfflineWorkspace(user.uid,hit,generation,pending.query);return;
+ }
+ if(!authenticated||localPrivateMode||busy)return;
+ pendingQuickWorkspace=null;await openWorkOverview(pending.query);
+}
 $('openOfflineWorkspace').onclick=async()=>{
  const user=auth?.currentUser;if(!user||navigator.onLine)return;
  const generation=epoch,hit=await crmReadCache.get(verifiedSessionScope);
@@ -763,7 +789,7 @@ function renderCentralAttachment(body,file,noteId,uploadedFile){
    if(!blob&&!thumbnail){blob=preview?await readPreview(file,targetScope,ss):await getCentralDrive().read(file,targetScope);check(ss)}
    if(preview&&blob)rememberImage(key,blob);
    if(!figure.isConnected)return;
-   if(blob&&!uploadedFile)void rememberOfflineAttachment(file,targetScope,blob,ss);
+   const offlineSave=blob&&!uploadedFile?rememberOfflineAttachment(file,targetScope,blob,ss):null;
    const url=URL.createObjectURL(blob||await thumbnail.blob());check(ss);
    if(preview){
     const image=document.createElement('img');image.alt=file.name;image.onload=()=>URL.revokeObjectURL(url);image.onerror=()=>{URL.revokeObjectURL(url);status.textContent='此格式無法預覽，請下載查看。'};image.src=url;figure.prepend(image);
@@ -771,13 +797,14 @@ function renderCentralAttachment(body,file,noteId,uploadedFile){
    }else{
     const link=mk('a',file.name);link.href=url;link.download=file.name;figure.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);status.textContent='已準備下載';
    }
+   if(offlineSave&&targetScope.mode==='SHARED')void offlineSave.then(ok=>{if(figure.isConnected&&ss.epoch===epoch&&ss.uid===uid)status.textContent+=ok?'｜已留本機離線副本':'｜未能留離線副本';});
   }catch(error){status.textContent=attachmentError(error)}
   finally{loading=false;button.disabled=false}
  }
  button.onclick=async()=>{
   if(!preview){await load();return}
   // Image previews stay inside CRM; download always rechecks current access.
-  button.disabled=true;try{const blob=await getCentralDrive().read(file,targetScope);check(ss);void rememberOfflineAttachment(file,targetScope,blob,ss);const url=URL.createObjectURL(blob),a=mk('a');a.href=url;a.download=file.name;figure.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}catch(e){status.textContent=attachmentError(e)}finally{button.disabled=false}
+  button.disabled=true;try{const blob=await getCentralDrive().read(file,targetScope);check(ss);void rememberOfflineAttachment(file,targetScope,blob,ss).then(ok=>{if(figure.isConnected&&ss.epoch===epoch&&ss.uid===uid)status.textContent=ok?'已準備下載｜已留本機離線副本':'已準備下載｜未能留離線副本';});const url=URL.createObjectURL(blob),a=mk('a');a.href=url;a.download=file.name;figure.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}catch(e){status.textContent=attachmentError(e)}finally{button.disabled=false}
  };
  if(preview)Promise.resolve().then(()=>{if(figure.isConnected)void load()});
 }
@@ -2337,11 +2364,12 @@ async function start(){
  $('login').disabled=false;
  authSdk.onAuthStateChanged(auth,async user=>{
   document.documentElement.classList.remove('crm-rechecking');$('retrySharedMembership').hidden=true;
+  if(uid&&uid!==user?.uid)pendingQuickWorkspace=null;
   if(cloudNotifier){cloudNotifier.stop();cloudNotifier=null}
   $('offlineSessionSummary')?.remove();$('workOverview')?.remove();$('openWorkOverview').hidden=true;$('crmHealthStatus').textContent='';
   clearOrders();membershipProof=null;
   if(uid&&uid!==user?.uid&&globalThis.caches)void caches.delete(thumbnailStore).catch(()=>{});
-  const generation=++epoch;lastAppTab='Settings';previewFiles.clear();uid='';verifiedPrivateUid='';localPrivate.resetAccount();localPrivateMode=false;authenticated=false;extensions=null;ownerMembers=null;ownerGroups=[];ownerGroupId='';ownerLoadDone=false;sharedNickCache.clear();sharedNickInFlight.clear();taskRosterJob=null;verifiedTaskRosterCache=null;$('taskAssignee').dataset.scope='';setTaskForm(false);$('taskForm').reset();taskDraftGroup='';applyLocalDensity();advertiseDraftIdentity();
+  const generation=++epoch;lastAppTab='Settings';previewFiles.clear();uid='';verifiedPrivateUid='';offlinePrivateResume=null;localPrivate.resetAccount();localPrivateMode=false;authenticated=false;extensions=null;ownerMembers=null;ownerGroups=[];ownerGroupId='';ownerLoadDone=false;sharedNickCache.clear();sharedNickInFlight.clear();taskRosterJob=null;verifiedTaskRosterCache=null;$('taskAssignee').dataset.scope='';setTaskForm(false);$('taskForm').reset();taskDraftGroup='';applyLocalDensity();advertiseDraftIdentity();
   inviteGroups=[];inviteGroupId='';inviteLoaded=false;receivedLoaded=false;inviteSubmitting=false;
   $('inviteManagement').hidden=true;$('receivedInviteManagement').hidden=true;
   $('receivedInvites').replaceChildren();$('sentInvites').replaceChildren();
@@ -2367,8 +2395,13 @@ async function start(){
     $('identity').textContent='離線｜'+user.email;
     await loadOfflineWorkspace(user.uid,hit,generation);
     if(generation!==epoch||auth.currentUser?.uid!==user.uid)return;
-    window.addEventListener('online',()=>{if(generation===epoch&&auth.currentUser?.uid===user.uid&&!localPrivateMode)location.reload()},{once:true});
+    window.addEventListener('online',()=>{
+     if(generation!==epoch||auth.currentUser?.uid!==user.uid)return;
+     if(localPrivateMode){offlinePrivateResume={uid:user.uid,generation};return;}
+     location.reload();
+    },{once:true});
     if(resumeLocalAfterAuth)openLocalPrivate();
+    if(pendingQuickWorkspace)void openPendingCachedSearch();
     say('目前離線，恢復網路後將重新核對權限。');return;
    }
    $('app').hidden=false;tab('Settings');$('identity').textContent='離線，尚未核對帳號';
@@ -2466,7 +2499,7 @@ async function start(){
     },
     onStatus:say
    });
-   cloudNotifier.start();
+   cloudNotifier.start();if(pendingQuickWorkspace)void openPendingCachedSearch();
   }catch(e){
    if(generation!==epoch)return;uid='';verifiedPrivateUid='';localPrivate.resetAccount();authenticated=false;advertiseDraftIdentity();$('app').hidden=false;tab('Settings');
    if(e?.code==='permission-denied'){
