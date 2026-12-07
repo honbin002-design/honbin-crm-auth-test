@@ -354,6 +354,21 @@ function updateConnectivityNotice(){
 }
 window.addEventListener('offline',updateConnectivityNotice);
 window.addEventListener('online',()=>{membershipProof=null;updateConnectivityNotice()});
+let crmHiddenAt=0,crmResumePending=false;
+function resumeCRM(){
+ updateConnectivityNotice();
+ if(document.hidden||!navigator.onLine||!authenticated||!auth?.currentUser||crmResumePending)return;
+ if(!crmHiddenAt||Date.now()-crmHiddenAt<60000)return;
+ crmHiddenAt=0;membershipProof=null;crmResumePending=true;
+ const checkpoint=session();
+ // Refresh only if the SDK considers the existing credential expired.
+ auth.currentUser.getIdToken(false).then(()=>{check(checkpoint);say('已恢復連線，保留目前畫面及草稿。')})
+ .catch(e=>{if(auth?.currentUser?.uid===checkpoint.uid)say('登入狀態暫時無法確認，請稍後重試；目前資料未清除。')})
+ .finally(()=>{crmResumePending=false});
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)crmHiddenAt=Date.now();else resumeCRM()});
+window.addEventListener('pageshow',resumeCRM);
+window.addEventListener('online',resumeCRM);
 function verifiedOrderGroups(){
  const checkpoint=session(),now=Date.now();
  if(membershipProof?.uid===uid&&membershipProof.epoch===epoch&&
