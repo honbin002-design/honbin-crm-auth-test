@@ -1503,9 +1503,9 @@ $('ownerRefresh').onclick=()=>run(loadOwnerManagement);
 async function reload(){const s=session();if($('mode').value==='SHARED')await loadGroups();check(s);clearEditor();await loadNotes();check(s);await restoreDraft();check(s)}
 async function run(action){if(busy)return;busy=true;try{await action()}catch(e){say('操作未完成：'+String(e?.code||e?.message||e))}finally{busy=false}}
 async function exportCRMArchive(){
- const checkpoint=session(),button=$('fullCRMBackup');
+ if(busy||attachmentUploadBusy)return;const checkpoint=session(),button=$('fullCRMBackup');
  if(!confirm('匯出本人私人記事及有權讀取的共用記事、訂貨、任務與本機文字資料？本次會使用必要免費讀取額度。包含可讀取的集中附件及本機草稿，舊式照片及部分歷史仍需另備份。'))return;
- button.disabled=true;
+ button.disabled=true;busy=true;
  try{
  const archive={format:'honbin-crm-migration-backup',schema:1,exportedAt:new Date().toISOString(),uid:checkpoint.uid,local:{},privateNotes:[],groups:[],limitations:['附件原檔、IndexedDB 草稿、完整異動歷史未包含','匯出期間若其他成員修改資料，並非同一時間點快照']};
  for(const k of Object.keys(localStorage))if(k.startsWith('hongbin_')||k.startsWith('honbin_calendar_'))archive.local[k]=localStorage.getItem(k);
@@ -1516,7 +1516,7 @@ async function exportCRMArchive(){
  const {orderService}=await import('./orders-v1-service.mjs?v=20261102-multi-v1');
  const orders=orderService({db,sdk,currentUid:()=>auth.currentUser?.uid});
  for(const g of allowed){button.textContent='備份 '+g.name+'…';const entry={id:g.id,name:g.name,notes:await collect(cursor=>notes.listPage({mode:'SHARED',groupId:g.id,cursor,size:25})),orders:await collect(cursor=>orders.listPage(g.id,{cursor,size:30,tab:'all'})),tasks:[]};for(const status of ['OPEN','DONE'])entry.tasks.push(...await collect(cursor=>tasks.listPage(g.id,{status,cursor,size:25})));archive.groups.push(entry)}
- archive.drafts=[];archive.attachments=[];archive.attachmentReferences=[];archive.orderHistory=[];
+ archive.drafts=[];archive.attachments=[];archive.attachmentReferences=[];archive.attachmentErrors=[];archive.orderHistory=[];
  if(!drafts)throw Error('本機草稿資料庫無法使用');
  const scopes=[{mode:'PRIVATE',notes:archive.privateNotes},...archive.groups.map(g=>({mode:'SHARED',groupId:g.id,notes:g.notes}))];
  let totalBytes=0;
@@ -1527,11 +1527,13 @@ async function exportCRMArchive(){
    const file=attachmentLine(line);
    if(!file){if(photoLine(line))archive.attachmentReferences.push({scope:target,noteId:n.id,line});continue}
    const key=JSON.stringify([target,file.id]);if(archive.attachments.some(x=>x.key===key))continue;
-   if(totalBytes+file.size>32*1024*1024)throw Error('附件超過手機單檔安全上限32MB，需分批備份');
+   if(totalBytes+file.size>32*1024*1024){archive.attachmentErrors.push({scope:target,noteId:n.id,file,code:'SIZE_LIMIT'});continue}
+   try{
    button.textContent='備份附件…';const blob=await getCentralDrive().read(file,target);check(checkpoint);
    const buffer=await blob.arrayBuffer();const bytes=new Uint8Array(buffer);if(bytes.length!==file.size)throw Error('附件大小不符');
    const digest=await crypto.subtle.digest('SHA-256',buffer);let binary='';for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));
    archive.attachments.push({key,scope:target,...file,sha256:Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join(''),data:btoa(binary)});totalBytes+=bytes.length;
+   }catch(e){check(checkpoint);archive.attachmentErrors.push({scope:target,noteId:n.id,file,code:String(e?.code||e?.message||e)})}
   }
  }
  archive.taskHistory=[];archive.noteHistory=[];archive.historyErrors=[];
@@ -1542,7 +1544,7 @@ async function exportCRMArchive(){
  for(const order of g.orders){button.textContent='備份訂貨歷史…';archive.orderHistory.push({groupId:g.id,orderId:order.id,history:await historySafe(['groups',g.id,'orders',order.id,'history'])})}
  for(const task of g.tasks){button.textContent='備份任務延期紀錄…';archive.taskHistory.push({groupId:g.id,taskId:task.id,history:await historySafe(['groups',g.id,'tasks',task.id,'extensionRequests'])})}
  }
- archive.limitations=['舊式 Drive 照片僅保存連結','歷史僅限現有資料庫已保存且本人有權讀取的紀錄','匯出期間若其他成員修改資料，並非同一時間點快照'];archive.complete=archive.historyErrors.length===0&&archive.attachmentReferences.length===0;
+ archive.limitations=['舊式 Drive 照片僅保存連結','歷史僅限現有資料庫已保存且本人有權讀取的紀錄','匯出期間若其他成員修改資料，並非同一時間點快照'];archive.complete=archive.historyErrors.length===0&&archive.attachmentReferences.length===0&&archive.attachmentErrors.length===0;
  check(checkpoint);archive.counts={privateNotes:archive.privateNotes.length,groups:archive.groups.map(g=>({id:g.id,notes:g.notes.length,orders:g.orders.length,tasks:g.tasks.length})),local:Object.keys(archive.local).length};
  archive.counts.attachments=archive.attachments.length;archive.counts.drafts=archive.drafts.length;
  const verification=JSON.parse(JSON.stringify(archive));
@@ -1550,8 +1552,8 @@ async function exportCRMArchive(){
  for(const g of verification.groups){const c=archive.counts.groups.find(x=>x.id===g.id);if(!c||g.notes.length!==c.notes||g.orders.length!==c.orders||g.tasks.length!==c.tasks)throw Error('群組筆數核對失敗')}
  for(const f of verification.attachments){const bytes=Uint8Array.from(atob(f.data),c=>c.charCodeAt(0));const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');if(bytes.length!==f.size||hash!==f.sha256)throw Error('附件回讀核對失敗')}
  check(checkpoint);archive.verification={checkedAt:new Date().toISOString(),counts:true,attachmentHashes:true,restoreTested:false};
- const json=JSON.stringify(archive,null,2);const blob=new Blob([json],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=(archive.complete?'鴻繽CRM移轉備份_':'鴻繽CRM部分備份_')+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);say('備份已產生，請確認檔案已下載。私人記事 '+archive.privateNotes.length+' 筆；舊式照片及部分歷史需另備份。');
- }catch(e){say('備份未完成，未產生完整檔：'+String(e?.code||e?.message||e));alert('備份未完成：'+String(e?.code||e?.message||e))}finally{button.disabled=false;button.textContent='一鍵移轉備份'}
+ const json=JSON.stringify(archive,null,2);const blob=new Blob([json],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=(archive.complete?'鴻繽CRM移轉備份_':'鴻繽CRM部分備份_')+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);say((archive.complete?'備份已產生':'部分備份已產生，尚有缺項，不可作為改版放行依據')+'，請確認檔案已下載。私人記事 '+archive.privateNotes.length+' 筆；附件缺項 '+(archive.attachmentReferences.length+archive.attachmentErrors.length)+'，歷史缺項 '+archive.historyErrors.length+'。');
+ }catch(e){say('備份未完成，未產生完整檔：'+String(e?.code||e?.message||e));alert('備份未完成：'+String(e?.code||e?.message||e))}finally{busy=false;button.disabled=false;button.textContent='一鍵移轉備份'}
 }
 $('fullCRMBackup').onclick=exportCRMArchive;
 $('tabNotes').onclick=()=>tab('Notes');$('tabTasks').onclick=()=>tab('Tasks');$('tabOrders').onclick=()=>tab('Orders');
