@@ -82,13 +82,40 @@ function fillRich(node,value){
  }
 }
 function textLabel(value){return value.list==='bullet'?'• ':value.list==='number'?(value.number||1)+'. ':value.list==='check'?(value.checked?'☑ ':'☐ '):''}
+
+// Inventory tables use the existing persisted table format; totals are derived, never stored.
+const stockHeaders=['產品編號','客戶／供應商','進貨日期','出貨日期','銷貨日期','進貨數量','銷貨數量'];
+const isStockTable=b=>b?.type==='table'&&b.rows[0]?.length===stockHeaders.length&&stockHeaders.every((h,i)=>b.rows[0][i].text===h);
+export function stockTotals(block){
+ const products=new Map(),customers=new Map();let invalid=0;
+ for(const row of block.rows.slice(1)){
+  const [p,c,,ship,sale,inText,outText]=row.map(v=>v.text.trim());
+  if(!row.some(v=>v.text.trim()))continue;
+  const parse=v=>v===''?0:/^\d+(\.\d{1,6})?$/.test(v)&&Number.isFinite(Number(v))&&Number(v)<=1e9?Number(v):NaN;
+  const incoming=parse(inText),outgoing=parse(outText);
+  if(!p||!Number.isFinite(incoming)||!Number.isFinite(outgoing)||(!incoming&&!outgoing)||(incoming&&outgoing)||(outgoing&&!c)){invalid++;continue}
+  const a=products.get(p)||{incoming:0,outgoing:0};a.incoming+=incoming;a.outgoing+=outgoing;products.set(p,a);
+  if(outgoing){const key=JSON.stringify([p,c]);customers.set(key,(customers.get(key)||0)+outgoing)}
+ }
+ return {products,customers,invalid};
+}
+function stockSummary(block){
+ const node=element('div','rn-stock-summary');node.style.cssText='font-size:13px;padding:6px 4px;line-height:1.5;overflow-wrap:anywhere';
+ const {products,customers,invalid}=stockTotals(block),fmt=n=>String(Number(n.toFixed(6)));
+ for(const [p,a] of products){const balance=a.incoming-a.outgoing;const line=element('div','',p+'｜進 '+fmt(a.incoming)+'｜銷 '+fmt(a.outgoing)+'｜庫存 '+fmt(balance));if(balance<0)line.style.color='#b91c1c';node.append(line)}
+ for(const [key,n] of customers){const [p,c]=JSON.parse(key);node.append(element('div','',p+'｜'+c+'｜累計銷貨 '+fmt(n)))}
+ if(invalid){const warning=element('div','','有 '+invalid+' 筆資料不完整或數量不合法，未納入統計。');warning.style.color='#b91c1c';node.append(warning)}
+ if(!products.size&&!invalid)node.append(element('div','','填入進貨或銷貨數量後自動統計；期初庫存以第一筆進貨登錄。'));
+ return node;
+}
+
 function tableNode(block,makeCell){
  const wrap=element('div','rn-table-wrap'),table=element('table','rn-table'),tbody=element('tbody');
  block.rows.forEach((row,r)=>{
   const tr=element('tr');row.forEach((value,c)=>{
    const td=element('td');td.append(makeCell(value,r,c));tr.append(td);
   });tbody.append(tr);
- });table.append(tbody);wrap.append(table);return wrap;
+ });table.append(tbody);wrap.append(table);if(isStockTable(block))wrap.append(stockSummary(block));return wrap;
 }
 export function renderRichBlock(body,block){
  if(block.type==='table'){
@@ -104,6 +131,7 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
  function sync(){
   source.value=serializeNote(blocks);
   status.textContent=source.value.length>30000?'內容超過 30000 字，請縮短後再儲存。':pasteNotice;
+  canvas.querySelectorAll('.rn-stock-summary').forEach(n=>{const b=n.parentElement._stockBlock;if(b)n.replaceWith(stockSummary(b))});
   onChange();
  }
  function button(label,action,title=label){
@@ -127,11 +155,12 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
     Object.assign(paragraph,sliceText(paragraph,0,position));
    }
   }
-  blocks.splice(index,0,block);active={block,value:block.type==='table'?block.rows[0][0]:block,r:0,c:0};
+  blocks.splice(index,0,block);active={block,value:block.type==='table'?block.rows[isStockTable(block)?1:0][0]:block,r:isStockTable(block)?1:0,c:0};
   render(true);sync();
  }
  button('＋文字',()=>addBlock({type:'text',...cell({text:''})}));
  button('▦ 表格',()=>addBlock({type:'table',rows:Array.from({length:2},()=>Array.from({length:3},()=>cell()))}));
+ button('進銷存統計表',()=>{if(!canPaste())return;addBlock({type:'table',rows:[stockHeaders.map(text=>cell({text})),stockHeaders.map(()=>cell())]})});
  const bold=button('粗體',()=>applyMark('bold'));
  const italic=button('斜體',()=>applyMark('italic'));
  const underline=button('底線',()=>applyMark('underline'));
@@ -142,6 +171,7 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
  function modifyTable(kind){
   if(active?.block?.type!=='table')return;
   const {block,r,c}=active,rows=block.rows;
+  if(isStockTable(block)&&(kind.startsWith('col')||(r===0&&kind==='row-')))return;
   if(kind==='row+') {if(rows.length>=300)return;rows.splice(r+1,0,rows[0].map(()=>cell()));active.r++}
   if(kind==='col+') {if(rows[0].length>=20)return;rows.forEach(row=>row.splice(c+1,0,cell()));active.c++}
   if(kind==='row-'){if(rows.length===1||!confirm('刪除這一列及內容？'))return;rows.splice(r,1);active.r=Math.min(r,rows.length-1)}
@@ -164,7 +194,7 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
   const value=target(),table=active?.block?.type==='table';
   [bold,italic,underline,highlight,select].forEach(b=>b.disabled=!value||active.block.type==='attachment');
   [[bold,'bold'],[italic,'italic'],[underline,'underline'],[highlight,'highlight']].forEach(([b,k])=>b.setAttribute('aria-pressed',String(!!value?.[k])));
-  select.value=value?.color||'';tableTools.forEach(b=>b.hidden=!table);
+  select.value=value?.color||'';tableTools.forEach((b,i)=>b.hidden=!table||(isStockTable(active?.block)&&(i===1||i===3)));
   [up,down,remove].forEach(b=>b.disabled=!active);
  }
  // One mounted representation per field. Mixed formatting is rendered when
@@ -213,7 +243,7 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
  function render(focus){
   rendering=true;canvas.replaceChildren();selected=null;
   blocks.forEach(block=>{
-   if(block.type==='table')canvas.append(tableNode(block,(value,r,c)=>inputFor(block,value,r,c)));
+   if(block.type==='table'){const stock=isStockTable(block);const wrap=tableNode(block,(value,r,c)=>stock&&r===0?element('div','rn-value',value.text):inputFor(block,value,r,c));if(stock)wrap._stockBlock=block;canvas.append(wrap);}
    else if(block.type==='attachment'){
     const b=element('button','alt rn-attachment',attachmentLabel(block.line));b.type='button';
     b.onclick=()=>{active={block,value:null};selected=null;updateTools()};canvas.append(b);
@@ -232,6 +262,7 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
  }
  function paste(event){
   if(!canPaste()||!event.clipboardData)return;
+  if(isStockTable(active?.block))return; // native text paste in inventory cells
   const data=event.clipboardData;
   const html=data.getData('text/html'),plain=data.getData('text/plain');
   const files=Array.from(data.items||[]).filter(i=>i.kind==='file').map(i=>i.getAsFile()).filter(Boolean);
