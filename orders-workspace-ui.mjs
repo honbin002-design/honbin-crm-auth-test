@@ -279,7 +279,9 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  const onViewport=()=>{const active=root.activeElement;if(active?.matches('input,select,textarea'))revealField(active)};
  window.visualViewport?.addEventListener('resize',onViewport);
  $('form').onsubmit=async event=>{
-  event.preventDefault();if(saving||disposed)return;saving=true;$('save').disabled=true;
+  event.preventDefault();if(saving||disposed||auth.currentUser?.uid!==owner)return;
+  if(!navigator.onLine){preserveOrderDraft();showStatus('目前離線，沒有送出共用訂貨。草稿留在這台裝置。',true);return;}
+  saving=true;$('save').disabled=true;
   const check=epoch,group=groupId,id=editing,previous=items.find(x=>x.id===id);
   try{
    const draft=draftData(),data=Object.fromEntries(new FormData($('form')));data.quantity=Number(data.quantity);data.arrivedQuantity=Number(data.arrivedQuantity);

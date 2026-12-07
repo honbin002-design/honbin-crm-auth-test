@@ -61,6 +61,12 @@ const sdk={
   await orders.evaluate(()=>window.orderTest.refresh());a.equal(await orders.locator('input[name="productName"]').inputValue(),'未送出的合成草稿');
   await orders.locator('#cancel').click();
   await orders.locator('#resumeDraft').click();a.equal(await orders.locator('input[name="productName"]').inputValue(),'未送出的合成草稿');
+  await orders.evaluate(el=>{
+   Object.defineProperty(navigator,'onLine',{get:()=>false,configurable:true});
+   el.shadowRoot.querySelector('#form').dispatchEvent(new Event('submit',{cancelable:true}));
+   delete navigator.onLine;
+  });
+  await orders.getByText('目前離線，沒有送出共用訂貨。草稿留在這台裝置。',{exact:true}).waitFor();
   await orders.locator('#cancel').click();
   // Actual editor and viewer, no cloud save. Verify bounds, 1 representation,
   // string codec, readonly rendering and reopening.
