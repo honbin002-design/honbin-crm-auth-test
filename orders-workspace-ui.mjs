@@ -1,3 +1,4 @@
+import {createReadCache} from './crm-offline-read-cache.mjs';
 import {orderService,orderStatusLabels,orderChangeSummary,orderLines,orderExtraLines} from './orders-v1-service.mjs?v=20261102-multi-v1';
 
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -43,6 +44,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  root.innerHTML=markup;
  const $=id=>root.getElementById(id),svc=orderService({db,sdk,currentUid:()=>auth.currentUser?.uid});
  const owner=auth.currentUser.uid;
+ const readCache=createReadCache({storage:localStorage,currentUid:()=>auth.currentUser?.uid===owner?owner:null,maxAge:7*86400000});
  let groupId='',items=[],cursor=null,hasMore=false,filter='all',epoch=0,loading=false,saving=false,editing=null,disposed=false;
  const names=new Map();
  const live=check=>!disposed&&auth.currentUser?.uid===owner&&check===epoch;
@@ -69,6 +71,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  async function load(reset=false){
   if(!groupId||disposed)return;
   if(loading&&!reset)return;
+  if(!navigator.onLine){const hit=readCache.get(['orders',groupId,filter]);if(hit){items=hit.value.items;hasMore=false;render();showStatus('離線快取｜'+new Date(hit.at).toLocaleString('zh-TW'));}else showStatus('目前離線，尚無此篩選條件的快取。',true);return;}
   if(reset){++epoch;items=[];cursor=null;hasMore=false;loading=false;clearView();render()}
   const check=epoch,group=groupId;loading=true;$('more').disabled=true;showStatus('正在讀取訂貨……');
   try{
@@ -81,7 +84,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
     cursor=page.cursor;hasMore=page.hasMore;
     batch.push(...page.items.filter(item=>matchesOrderFilter(item,filter)));
    }while(hasMore&&batch.length<30&&scannedPages<3);
-   items.push(...batch.filter(x=>!items.some(v=>v.id===x.id)));render();showStatus(hasMore&&batch.length<30?'本批搜尋已達讀取上限，可按下一批繼續。':'');
+   items.push(...batch.filter(x=>!items.some(v=>v.id===x.id)));readCache.put(['orders',group,filter],{items});render();showStatus(hasMore&&batch.length<30?'本批搜尋已達讀取上限，可按下一批繼續。':'');
    await Promise.all([...new Set(batch.flatMap(x=>[x.createdBy,x.details.requesterUid,x.updatedBy,x.details.orderedByUid]).filter(Boolean))].map(nameFor));
    if(live(check))render();
   }catch(error){if(live(check))showStatus('讀取失敗：'+String(error?.code||error?.message||error),true)}
