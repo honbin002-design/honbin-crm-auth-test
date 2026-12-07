@@ -540,11 +540,43 @@ function renderNoteBody(body,content,noteId){
   figure.append(image,help,link);body.append(figure);
  }
 }
+function noteHistory(item){
+ const box=mk('div'),button=mk('button','查看異動紀錄／最後編輯者'),list=mk('div'),more=mk('button','載入較早紀錄');
+ button.type=more.type='button';button.className=more.className='alt';list.hidden=more.hidden=true;box.append(button,list,more);
+ const ss=session(),groupId=item.groupId;let cursor=null,loaded=false,busy=false,hasMore=true;
+ const active=()=>{check(ss);return box.isConnected&&scope().mode==='SHARED'&&scope().groupId===groupId};
+ async function load(){
+  if(busy||!hasMore)return;busy=true;button.disabled=more.disabled=true;
+  try{
+   if(!active())return;
+   const ref=sdk.collection(db,'groups',groupId,'notificationEvents');
+   const clauses=[sdk.where('itemId','==',item.id),sdk.orderBy('changedAt','desc')];
+   if(cursor)clauses.push(sdk.startAfter(cursor));clauses.push(sdk.limit(20));
+   const page=await sdk.getDocsFromServer(sdk.query(ref,...clauses));if(!active())return;
+   const records=page.docs.map(d=>d.data()).filter(x=>['SHARED_NOTE_CREATED','SHARED_NOTE_UPDATED','SHARED_NOTE_DELETED'].includes(x.kind));
+   if(!loaded)list.replaceChildren();
+   for(const x of records){
+    const name=sharedNickCache.get(x.actorUid)||x.actorUid||'未知帳號';
+    const date=x.changedAt?.toDate?.()?.toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})||'時間不明';
+    const action=({SHARED_NOTE_CREATED:'建立',SHARED_NOTE_UPDATED:'修改',SHARED_NOTE_DELETED:'刪除'})[x.kind];
+    const line=mk('div',date+'｜'+name+'｜'+action+'（版本 '+x.revision+'）');line.style.cssText='font-size:13px;padding:5px 0;border-bottom:1px solid #ddd';list.append(line);
+    if(!loaded&&x.revision===item.version)button.textContent='最後編輯者：'+name+'（收合紀錄）';
+   }
+   cursor=page.docs.at(-1)||cursor;hasMore=page.docs.length===20;loaded=true;
+   if(!list.childNodes.length)list.append(mk('div','尚無可查詢的歷史事件。'));
+   more.hidden=!hasMore||list.hidden;
+  }catch(e){if(box.isConnected){list.replaceChildren(mk('div','異動紀錄暫時無法讀取（權限或索引尚未就緒），不影響記事儲存。'));loaded=false;cursor=null;hasMore=true;more.hidden=true}}
+  finally{busy=false;button.disabled=more.disabled=false}
+ }
+ button.onclick=()=>{list.hidden=!list.hidden;more.hidden=list.hidden||!loaded||!hasMore;if(!list.hidden&&!loaded)void load()};
+ more.onclick=()=>void load();return box;
+}
 function openNoteView(item){
  const body=mk('div');renderNoteBody(body,item.content||'',item.id);
  for(const [label,value] of [['建立時間',item.createdAt],['更新時間',item.updatedAt]]){
   if(value?.toDate)body.append(mk('small',label+'：'+value.toDate().toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})));
  }
+ if(scope().mode==='SHARED'&&item.groupId)body.append(noteHistory(item));
  showCloudRecord({kind:'note',item,body,canEdit:mayWrite(),onEdit:()=>openEditor(item)});
 }
 function editCloudRecord(){
