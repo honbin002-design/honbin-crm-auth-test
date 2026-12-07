@@ -1,5 +1,6 @@
+import {localPreferences} from './crm-local-preferences.mjs';
 import {durablePrivateNotes} from './crm-private-notes-db.mjs';
-import {createRichEditor,richNotePlainText} from './note-rich-editor.mjs?v=20261207-opt-stock1';
+import {createRichEditor,richNotePlainText} from './note-rich-editor.mjs?v=20261208-opt-stock2';
 import {normalizePrivateNotes,exportPrivateNotes,readPrivateNotesBackup} from './crm-private-notes-transfer.mjs';
 import {attachmentLine} from './crm-drive-client.mjs?v=20261103-central-v1';
 import {photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
@@ -7,7 +8,7 @@ const MAX_FILE=20*1024*1024,MAX_NOTE=35*1024*1024;
 const isOldAttachment=s=>Boolean(attachmentLine(s)||photoLine(s));
 export function mountPrivateNotes({root,currentUid,connected,readLegacy,notify=()=>{}}){
  const $=id=>root.querySelector('#'+id),status=$('localNoteStatus'),list=$('localNoteList'),form=$('localNoteForm'),query=$('localNoteSearch'),title=$('localNoteTitle'),source=$('localNoteContent');
- const db=durablePrivateNotes({factory:globalThis.indexedDB,currentUid});
+ const db=durablePrivateNotes({factory:globalThis.indexedDB,currentUid}),prefs=localPreferences({storage:localStorage,currentUid});
  let note=null,attachmentList=[],showTrash=false,working=false,viewEpoch=0,queryEpoch=0,enabled=false,changed=false,clues=[],draftTimer=0,draftOps=Promise.resolve(),quiet=false;
  const say=s=>{status.textContent=s;};
  const alive=()=>{const uid=currentUid();if(!enabled||!uid)throw Error('請先登入自己的帳號');return {uid,epoch:viewEpoch};};
@@ -74,6 +75,21 @@ export function mountPrivateNotes({root,currentUid,connected,readLegacy,notify=(
   catch(e){if(enabled&&t?.epoch===viewEpoch)say(e?.name==='QuotaExceededError'?'本機空間不足，原記事仍保留。請先備份。':e?.message==='VERSION_CONFLICT'?'其他頁面已修改此記事，原資料與你的輸入都保留。請先複製輸入再重新開啟。':String(e?.message||e))}
   finally{working=false}
  }
+ $('localNoteSaveTemplate').onclick=()=>{
+  if(!note||!enabled||!currentUid())return;
+  const content=String(source.value||'').split('\n').filter(line=>!isOldAttachment(line)).join('\n');
+  if(!title.value.trim()&&!content.trim()){say('先輸入要保存的範本文字。');return;}
+  if(prefs.getTemplate('notes')&&!confirm('將這份文字取代裝置上的原記事範本？'))return;
+  say(prefs.template('notes',{title:title.value,content})?'記事範本已保存在本機，不包含附件。':'無法保存本機範本。');
+ };
+ $('localNoteApplyTemplate').onclick=()=>{
+  if(!enabled||!note||!currentUid())return;
+  if(note.version>0){say('請新建記事後再套用範本，避免覆蓋原文。');return;}
+  const saved=prefs.getTemplate('notes');if(!saved){say('還沒有本機的記事範本。');return;}
+  if((title.value||source.value)&&!confirm('用範本更換未儲存的標題與文字？附件保留。'))return;
+  title.value=String(saved.title||'').slice(0,120);editorValue(String(saved.content||'').slice(0,30000));flag();
+  say('已套用範本，尚未儲存。');
+ };
  title.oninput=flag;
  $('localNoteNew').onclick=()=>begin(null);
  $('localNoteTrash').onclick=()=>void run(async()=>{showTrash=!showTrash;$('localNoteTrash').textContent=showTrash?'返回記事':'回收筒';await refresh()});

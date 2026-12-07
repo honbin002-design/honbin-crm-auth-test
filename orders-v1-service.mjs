@@ -9,7 +9,8 @@ const str=(v,max=300)=>String(v??'').trim().slice(0,max);
 const validId=(v)=>typeof v==='string'&&ID.test(v);
 const date=(v)=>{if(v==='')return true;if(!DATE.test(v))return false;
  const d=new Date(v+'T12:00:00Z');return !Number.isNaN(d.valueOf())&&d.toISOString().slice(0,10)===v;};
-const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
+const same=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
 export const orderStatusLabels=Object.freeze({PENDING:'待訂貨',ORDERED:'已訂貨',
  PARTIAL:'部分到貨',RECEIVED:'已完成'});
 export const orderExtraLines=details=>Array.isArray(details?.lineItems)?details.lineItems.filter(line=>
@@ -69,12 +70,13 @@ export function orderService({db,sdk,currentUid}){
  const orders=groupId=>{if(!validId(groupId))throw Error('INVALID_GROUP');return collection(db,'groups',groupId,'orders')};
  const orderRef=(groupId,orderId)=>{if(!validId(orderId))throw Error('INVALID_ORDER_ID');return doc(orders(groupId),orderId)};
  const history=(groupId,orderId)=>collection(orderRef(groupId,orderId),'history');
- async function create(groupId,input){
+ function newId(groupId){actor();return doc(orders(groupId)).id;}
+ async function create(groupId,input,{createId=null}={}){
   const uid=actor(),details=normalizeOrder({...input,requesterUid:uid,
-   orderedByUid:input?.status==='PENDING'?'':(input?.orderedByUid?uid:'')}),ref=doc(orders(groupId));
+   orderedByUid:input?.status==='PENDING'?'':(input?.orderedByUid?uid:'')}),ref=createId?orderRef(groupId,createId):doc(orders(groupId));
   const audit=doc(history(groupId,ref.id));
   const notice=doc(db,'groups',groupId,'notificationEvents',audit.id);
-  await runTransaction(db,async tx=>{
+  try{await runTransaction(db,async tx=>{
    if(actor()!==uid)throw Error('ACCOUNT_CHANGED');
    tx.set(ref,{details,isCompleted:details.status==='RECEIVED',revision:1,createdBy:uid,createdAt:serverTimestamp(),
     updatedBy:uid,updatedAt:serverTimestamp(),lastAuditId:audit.id});
@@ -82,7 +84,15 @@ export function orderService({db,sdk,currentUid}){
     kind:'CREATE',before:{},after:details});
    tx.set(notice,{kind:'ORDER_CREATED',itemId:ref.id,revision:1,
     actorUid:uid,changedAt:serverTimestamp()});
-  });
+  });}catch(error){
+   // No extra read on success. For a caller-retained ID, verify a failed
+   // retry from the server without overwriting a newer or different order.
+   if(!createId||typeof sdk.getDocFromServer!=='function'||currentUid()!==uid)throw error;
+   const snap=await sdk.getDocFromServer(ref).catch(()=>null);
+   if(currentUid()!==uid)throw Error('ACCOUNT_CHANGED');
+   const prior=snap?.exists()?snap.data():null;
+   if(prior?.createdBy!==uid||prior.revision!==1||!same(prior.details,details))throw error;
+  }
   return ref.id;
  }
  async function update(groupId,orderId,patch,expectedRevision){
@@ -137,7 +147,7 @@ export function orderService({db,sdk,currentUid}){
   return snap.docs.map(d=>({id:d.id,...d.data(),
    changes:orderChangeSummary(d.data().before,d.data().after)}));
  }
- return {create,update,listPage,listHistory};
+ return {newId,create,update,listPage,listHistory};
 }
 
 

@@ -201,7 +201,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
    </details>
    <div id="localNoteList"></div>
    <form id="localNoteForm" hidden>
-    <label>標題<input id="localNoteTitle" maxlength="120"></label><div id="localNoteRich"></div><textarea id="localNoteContent" maxlength="30000" hidden></textarea>
+    <div class="row"><button type="button" id="localNoteSaveTemplate" class="alt">存成常用範本</button><button type="button" id="localNoteApplyTemplate" class="alt">套用記事範本</button></div><label>標題<input id="localNoteTitle" maxlength="120"></label><div id="localNoteRich"></div><textarea id="localNoteContent" maxlength="30000" hidden></textarea>
     <label>本機附件<input id="localNoteFile" type="file" multiple></label><div id="localNoteAttachments"></div><p class="hint" id="localLegacyAttachmentInfo"></p>
     <div class="row"><button id="localNoteSave" type="submit">存到本機</button><button id="localNoteCancel" class="alt" type="button">返回</button></div>
    </form>
@@ -221,7 +221,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
    <details hidden><summary>進階：核對延期紀錄讀取</summary><div class="row" style="margin:12px 0"><button id="verifyTaskV3Read" type="button" class="alt">核對伺服器讀取權限</button></div><p id="verifyTaskV3Status" class="hint" role="status" aria-live="polite">尚未核對。</p></details>
    
    <form id="taskForm" hidden>
-    <h2 style="margin-top:18px">發布新任務</h2>
+    <h2 style="margin-top:18px">發布新任務</h2><div class="row"><button type="button" id="taskSaveTemplate" class="alt">存成常用範本</button><button type="button" id="taskApplyTemplate" class="alt">套用任務範本</button></div>
     <label for="taskTitle">任務名稱（必填）</label><input id="taskTitle" maxlength="120" placeholder="例如：確認樣品進度" required>
     <label for="taskDetail">任務說明（選填）</label><textarea id="taskDetail" maxlength="3000" placeholder="要處理的內容"></textarea>
     <label for="taskAssignee">執行人或所有成員</label><select id="taskAssignee"><option value="">所有成員皆可執行</option></select>
@@ -325,7 +325,7 @@ import {renderOfflineWorkspace} from "./crm-offline-browser.mjs";
 import {localPreferences} from "./crm-local-preferences.mjs";
 import {localCloudHealth} from "./crm-local-health.mjs";
 import {createIndexedReadCache,migratingReadCache} from './crm-indexed-read-cache.mjs';
-import {createRichEditor,parseNote,renderRichBlock,richNotePlainText,setSavedStockCompletion} from './note-rich-editor.mjs?v=20261207-opt-stock1';
+import {createRichEditor,parseNote,renderRichBlock,richNotePlainText,setSavedStockCompletion} from './note-rich-editor.mjs?v=20261208-opt-stock2';
 import {firebaseConfig,firestoreReadyForRealData} from './notes-preview-config.mjs';
 import {noteService} from './firebase-note-service.mjs?v=20261029-immutable-events-v1';
 import {addDrivePhoto,photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
@@ -358,7 +358,7 @@ const crmHealth=localCloudHealth(()=>auth?.currentUser?.uid);
 let authenticated=false,ownerMembers=null,ownerGroups=[],ownerGroupId='',ownerLoadDone=false;
 let pendingTaskWrite=null,taskPublishSubmitting=false;
 let cloudNotifier=null;
-let lastNonNotificationTab='Notes';
+let lastNonNotificationTab='Notes',lastAppTab='Settings';
 const sharedNickCache=new Map(),sharedNickInFlight=new Map();
 let inviteGroups=[],inviteGroupId='',inviteLoaded=false,receivedLoaded=false,inviteSubmitting=false;
 let notePageIndex=0,noteCursors=[null],noteHasMore=false;
@@ -434,7 +434,7 @@ function clearOrders(){
  $('ordersLoading').textContent='訂貨資料載入中……';$('ordersLoading').hidden=false;
 }
 function loadOrdersModule(){
- if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261207-order-filter15')
+ if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-opt-order16')
   .catch(error=>{ordersModulePromise=null;throw error});
  return ordersModulePromise;
 }
@@ -469,6 +469,13 @@ function tab(name,{skipTaskLoad=false,fromNotification=false}={}){
   say('請先到設定頁使用核准的 Google 帳號登入。');name='Settings';
  }
  if(!['Notes','Tasks','Orders','Notifications','Settings'].includes(name))name='Notes';
+ const embedded=document.documentElement.classList.contains('embedded');
+ if(authenticated&&!embedded&&lastAppTab!==name&&['Notes','Tasks'].includes(lastAppTab))
+  localPrefs.view(lastAppTab,{scroll:window.scrollY,filter:lastAppTab==='Tasks'?taskStatus:''});
+ const changedTab=lastAppTab!==name;lastAppTab=name;
+ if(name==='Tasks'&&changedTab&&!fromNotification){const previous=localPrefs.read().views?.Tasks?.filter;if(['OPEN','DONE'].includes(previous))taskStatus=previous;}
+ if(changedTab&&authenticated&&!embedded&&!fromNotification&&['Notes','Tasks'].includes(name))
+  requestAnimationFrame(()=>window.scrollTo({top:Number(localPrefs.read().views?.[name]?.scroll)||0,behavior:'instant'}));
  if(name!=='Notifications'&&!fromNotification)lastNonNotificationTab=name;
  if(authenticated&&uid&&['Notes','Tasks','Orders'].includes(name)&&!fromNotification){try{localStorage.setItem('hongbin_crm_last_tab:'+uid,name)}catch{}}
  // A navigation tab represents exactly one full page, never a stacked
@@ -511,7 +518,10 @@ function openLocalPrivate(){
 $('localNoteBack').onclick=()=>{resumeLocalAfterAuth=false;tab(authenticated?'Notes':'Settings')};
 window.addEventListener('message',event=>{
  if(window.parent===window||event.source!==window.parent||event.origin!==location.origin||!document.documentElement.classList.contains('embedded'))return;
- if(event.data?.type==='HONBIN_OPEN_LOCAL_PRIVATE_NOTES')openLocalPrivate();
+ if(event.data?.type==='HONBIN_OPEN_LOCAL_PRIVATE_NOTES'){
+  openLocalPrivate();
+  window.parent.postMessage({type:'HONBIN_LOCAL_PRIVATE_READY',version:1},location.origin);
+ }
  if(event.data?.type==='HONBIN_OPEN_SHARED_WORKSPACE'&&localPrivateMode){resumeLocalAfterAuth=false;tab(authenticated?'Notes':'Settings');}
 });
 const isNoteAttachment=line=>!!(attachmentLine(line)||photoLine(line));
@@ -1823,6 +1833,18 @@ function showPublishedTaskList(){
   window.parent.postMessage({type:'HONBIN_CLOUD_TASK_PUBLISHED'},location.origin);
  }else panel.scrollIntoView({block:'start',behavior:'instant'});
 }
+$('taskSaveTemplate').onclick=()=>{
+ const title=$('taskTitle').value.trim(),description=$('taskDetail').value.trim();
+ if(!title&&!description){say('先輸入任務名稱或說明。');return;}
+ if(localPrefs.getTemplate('tasks')&&!confirm('將這份文字取代裝置上的原任務範本？'))return;
+ say(localPrefs.template('tasks',{title,description})?'任務範本已保存在本機，不含成員與日期。':'無法保存本機範本。');
+};
+$('taskApplyTemplate').onclick=()=>{
+ const t=localPrefs.getTemplate('tasks');if(!t){say('還沒有本機的任務範本。');return;}
+ if(($('taskTitle').value||$('taskDetail').value)&&!confirm('用範本取代目前未發布的名稱與說明？'))return;
+ $('taskTitle').value=String(t.title||'').slice(0,120);$('taskDetail').value=String(t.description||'').slice(0,3000);
+ say('已套用文字，請確認執行人及日期後才發布。');
+};
 $('toggleTaskForm').onclick=()=>{
  if(taskPublishSubmitting)return;
  const open=$('taskForm').hidden;
@@ -1896,7 +1918,7 @@ $('search').oninput=renderNotes;
 $('notePrev').onclick=()=>run(async()=>{if(notePageIndex>0){notePageIndex--;await loadNotes({reset:false})}});
 $('noteNext').onclick=()=>run(async()=>{if(noteHasMore){notePageIndex++;await loadNotes({reset:false})}});
 for(const [id,status] of [['taskOpenTab','OPEN'],['taskDoneTab','DONE']])$(id).onclick=()=>run(async()=>{
- if(taskStatus===status&&!taskFocused)return;taskStatus=status;taskPageIndex=0;taskPageData=null;await loadTasks({reset:false});
+ if(taskStatus===status&&!taskFocused)return;taskStatus=status;localPrefs.view('Tasks',{filter:status,scroll:window.scrollY});taskPageIndex=0;taskPageData=null;await loadTasks({reset:false});
 });
 $('taskPrev').onclick=()=>run(async()=>{if(taskPageIndex>0){taskPageIndex--;taskPageData=null;await loadTasks({reset:false})}});
 $('taskNext').onclick=()=>run(async()=>{if(taskHasMore){taskPageIndex++;taskPageData=null;await loadTasks({reset:false})}});
@@ -2157,7 +2179,7 @@ async function start(){
   $('offlineSessionSummary')?.remove();$('workOverview')?.remove();$('openWorkOverview').hidden=true;$('crmHealthStatus').textContent='';
   clearOrders();membershipProof=null;
   if(uid&&uid!==user?.uid&&globalThis.caches)void caches.delete(thumbnailStore).catch(()=>{});
-  const generation=++epoch;previewFiles.clear();uid='';verifiedPrivateUid='';localPrivate.resetAccount();localPrivateMode=false;authenticated=false;extensions=null;ownerMembers=null;ownerGroups=[];ownerGroupId='';ownerLoadDone=false;sharedNickCache.clear();sharedNickInFlight.clear();taskRosterJob=null;verifiedTaskRosterCache=null;$('taskAssignee').dataset.scope='';setTaskForm(false);$('taskForm').reset();pendingTaskWrite=null;applyLocalDensity();
+  const generation=++epoch;lastAppTab='Settings';previewFiles.clear();uid='';verifiedPrivateUid='';localPrivate.resetAccount();localPrivateMode=false;authenticated=false;extensions=null;ownerMembers=null;ownerGroups=[];ownerGroupId='';ownerLoadDone=false;sharedNickCache.clear();sharedNickInFlight.clear();taskRosterJob=null;verifiedTaskRosterCache=null;$('taskAssignee').dataset.scope='';setTaskForm(false);$('taskForm').reset();pendingTaskWrite=null;applyLocalDensity();
   inviteGroups=[];inviteGroupId='';inviteLoaded=false;receivedLoaded=false;inviteSubmitting=false;
   $('inviteManagement').hidden=true;$('receivedInviteManagement').hidden=true;
   $('receivedInvites').replaceChildren();$('sentInvites').replaceChildren();

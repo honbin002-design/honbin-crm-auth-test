@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertFails} from '@firebase/rules-unit-testing';
 import * as fs from 'firebase/firestore';
+import {orderService} from '../orders-v1-service.mjs';
 import {noteService} from '../firebase-note-service.mjs';
 import {parseNote,serializeNote,setSavedStockCompletion} from '../note-rich-editor.mjs';
 const env=await initializeTestEnvironment({projectId:'demo-honbin-orders-v1',firestore:{host:'127.0.0.1',port:8080,rules:readFileSync('.test-rules/firestore.emulator.rules','utf8')}});
@@ -38,5 +39,18 @@ try{
  await assertFails(other.doc(ref.path).get({source:'server'}));
  const events=await viewer.collection('groups/fixture-group/notificationEvents').get({source:'server'});
  assert.equal(events.size,1);assert.equal(events.docs[0].data().kind,'SHARED_NOTE_UPDATED');assert.equal(events.docs[0].data().revision,2);
+ const order={productName:'SYNTH-011',specification:'20 kg',quantity:20,unit:'KG',supplierName:'SYNTH',orderedByUid:'',orderDate:'',dueDate:'',arrivedQuantity:0,status:'PENDING',note:'test'};
+ // The backend committed but the user saw a lost response. The same ID must
+ // read back as saved, without a second order, history entry or event.
+ const ackLost={...fs,runTransaction:async(...args)=>{await fs.runTransaction(...args);throw Object.assign(Error('LOST'),{code:'unavailable'});}};
+ const orderSvc=orderService({db:viewer,sdk:ackLost,currentUid:()=> 'uid_viewer'}),group=scope.groupId,createId=orderSvc.newId(group);
+ assert.equal(await orderSvc.create(group,order,{createId}),createId);
+ assert.equal(await orderSvc.create(group,order,{createId}),createId);
+ await assertFails(orderSvc.create(group,{...order,quantity:30},{createId}));
+ const orderCollection=viewer.collection('groups/fixture-group/orders');
+ assert.equal((await orderCollection.get({source:'server'})).size,1);
+ assert.equal((await orderCollection.doc(createId).collection('history').get({source:'server'})).size,1);
+ assert.equal((await viewer.collection('groups/fixture-group/notificationEvents').get({source:'server'})).size,2);
+ console.log('CRM_ORDER_ACK_RECOVERY_NO_DOUBLE_WRITE_OR_NOTIFICATION_PASS');
  console.log('CRM_QUICK_STOCK_COMPLETION_ACTUAL_TRANSACTION_VIEWER_OUTSIDER_VERSION_EVENT_PASS');
 }finally{await env.cleanup();}

@@ -1,8 +1,9 @@
 import {createIndexedReadCache,migratingReadCache} from './crm-indexed-read-cache.mjs';
+import {localPreferences} from './crm-local-preferences.mjs';
 import {createReadCache} from './crm-offline-read-cache.mjs';
-import {orderService,orderStatusLabels,orderChangeSummary,orderLines,orderExtraLines} from './orders-v1-service.mjs?v=20261102-multi-v1';
+import {orderService,orderStatusLabels,orderChangeSummary,orderLines,orderExtraLines} from './orders-v1-service.mjs?v=20261208-opt-order-ack1';
 
-const taiwanToday=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});
+const taiwanToday=()=>{const parts=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const pick=k=>parts.find(p=>p.type===k)?.value||'';return [pick('year'),pick('month'),pick('day')].join('-')};
 const arrivalOutstanding=d=>['ORDERED','PARTIAL'].includes(d?.status);
 export function visibleArrivalShortcut(item,mode,date=taiwanToday()){
  const d=item?.details;if(!mode)return true;if(!arrivalOutstanding(d)||!/^\d{4}-\d{2}-\d{2}$/.test(String(d.dueDate||'')))return false;
@@ -38,7 +39,7 @@ const markup=`<style>
  <input id="search" class="search" aria-label="搜尋訂貨" placeholder="搜尋產品、供應商、訂貨人、備註">
  <p id="status" class="status" role="status"></p><div id="list" class="list"></div><button id="more" class="more" hidden>載入更多</button>
  <div id="detailHome"><section id="detail" class="detail" hidden></section></div>
- <section id="editor" class="detail" hidden><h2 id="editTitle">新增訂貨</h2><p id="editIdentity" class="identity"></p><form id="form"><div class="fields">
+ <section id="editor" class="detail" hidden><h2 id="editTitle">新增訂貨</h2><p id="editIdentity" class="identity"></p><div class="actions"><button id="saveOrderTemplate" type="button">存成常用範本</button><button id="applyOrderTemplate" type="button">套用訂貨範本</button></div><form id="form"><div class="fields">
  <label>品號 1<input name="productName" maxlength="120" required></label><label>包裝 1<input name="specification" maxlength="200"></label>
  <label>訂貨數量 1<input name="quantity" type="number" step="any" min="0.001" required></label><label>單位<input name="unit" maxlength="20" value="KG" required></label>
  <label>供應商<input name="supplierName" maxlength="120" required></label><div class="wide"><span>訂貨狀態（點選）</span><div class="statusChoices" role="radiogroup" aria-label="訂貨狀態"><label><input type="radio" name="status" value="PENDING" checked>待訂貨</label><label><input type="radio" name="status" value="ORDERED">已訂貨</label><label><input type="radio" name="status" value="PARTIAL">部分到貨</label><label><input type="radio" name="status" value="RECEIVED">已完成</label></div></div>
@@ -55,9 +56,12 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  const $=id=>root.getElementById(id),svc=orderService({db,sdk,currentUid:()=>auth.currentUser?.uid});
  const owner=auth.currentUser.uid;
  const readCacheOptions={storage:localStorage,currentUid:()=>auth.currentUser?.uid===owner?owner:null,maxAge:7*86400000};
+ const prefs=localPreferences({storage:localStorage,currentUid:readCacheOptions.currentUid});
  const readCache=migratingReadCache({primary:createIndexedReadCache({...readCacheOptions,indexedDB:globalThis.indexedDB}),legacy:createReadCache(readCacheOptions),currentUid:readCacheOptions.currentUid});
  let groupId='',items=[],cursor=null,hasMore=false,filter='all',epoch=0,loading=false,saving=false,editing=null,disposed=false;
+ const pendingCreates=new Map();
  const names=new Map(),namesInFlight=new Map();let arrivalMode='';
+ const restoredFilter=prefs.read().views?.Orders?.filter;if(['all','PENDING','ORDERED','PARTIAL','RECEIVED'].includes(restoredFilter))filter=restoredFilter;
  const live=check=>!disposed&&auth.currentUser?.uid===owner&&check===epoch;
  const showStatus=(text,error=false)=>{$('status').textContent=text;$('status').classList.toggle('error',error)};
  const nameFor=async id=>{
@@ -171,16 +175,35 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   for(const group of list){const option=document.createElement('option');option.value=group.id;option.textContent=group.name;$('group').append(option)}
   groupId=list.find(group=>group.id===defaultGroupId)?.id||list[0]?.id||'';
   $('group').value=groupId;
+  applyStatusFilter();
   if(!groupId){showStatus('目前沒有已加入的群組。');onGroupReady?.();return}
   onGroupReady?.();await load(true);
  }
  $('group').onchange=()=>{groupId=$('group').value;load(true)};
  $('refresh').onclick=()=>load(true);$('new').onclick=()=>openEditor();$('more').onclick=()=>load();$('search').oninput=render;
+ function applyStatusFilter(){root.querySelectorAll('[data-filter]').forEach(x=>{const active=x.dataset.filter===filter;x.classList.toggle('active',active);x.setAttribute('aria-selected',String(active));});}
  root.querySelectorAll('[data-filter]').forEach(button=>button.onclick=()=>{
-  filter=button.dataset.filter;root.querySelectorAll('[data-filter]').forEach(x=>{x.classList.toggle('active',x===button);x.setAttribute('aria-selected',String(x===button))});load(true);
+  filter=button.dataset.filter;applyStatusFilter();prefs.view('Orders',{filter});load(true);
  });
  $('list').onclick=event=>{const button=event.target.closest('button[data-id]');if(button)void showDetail(button.dataset.id)};
  $('cancel').onclick=clearView;
+ $('saveOrderTemplate').onclick=()=>{
+  if(disposed||auth.currentUser?.uid!==owner||$('editor').hidden)return;
+  const values=new FormData($('form'));
+  const fields=['productName','specification','quantity','unit','supplierName','note'];
+  if(!String(values.get('productName')||'').trim()){showStatus('請先輸入品號，再儲存範本。',true);return;}
+  if(prefs.getTemplate('orders')&&!confirm('將這份欄位取代裝置上的原訂貨範本？'))return;
+  const clean=Object.fromEntries(fields.map(k=>[k,values.get(k)]));
+  clean.lineItems=extraData().map(line=>({...line,arrivedQuantity:0}));
+  showStatus(prefs.template('orders',clean)?'已儲存本機範本；不保留成員、日期、到貨量。':'本機範本無法保存。');
+ };
+ $('applyOrderTemplate').onclick=()=>{
+  if(disposed||auth.currentUser?.uid!==owner||$('editor').hidden)return;
+  if(editing){showStatus('請開新增訂貨再套用，避免覆蓋既有資料。',true);return;}
+  const saved=prefs.getTemplate('orders');if(!saved){showStatus('還沒有本機訂貨範本。');return;}
+  if($('form').elements.namedItem('productName').value&&!confirm('用範本取代未送出的輸入？'))return;
+  openEditor(null,{details:saved});showStatus('已套用本機範本；尚未送出。');
+ };
  $('form').addEventListener('focusin',event=>revealField(event.target));
  $('addLine').onclick=()=>addLine();
  function updateOrderIdentity(){
@@ -229,7 +252,19 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
    const lines=orderLines(data),any=lines.some(line=>line.arrivedQuantity>0),all=lines.every(line=>line.quantity>0&&line.arrivedQuantity===line.quantity);
    if(['PENDING','ORDERED'].includes(data.status)&&any)throw Error('已有到貨數量，請選「部份到貨」或「已完成」');
    if(data.status==='PARTIAL'&&(!any||all))throw Error('部份到貨須有到貨數量，且尚未全部到齊');
-   if(previous)await svc.update(group,id,data,previous.revision);else await svc.create(group,data);
+   if(previous)await svc.update(group,id,data,previous.revision);
+   else{
+    const fingerprint=JSON.stringify(data);let pending=pendingCreates.get(group);
+    if(pending&&pending.fingerprint!==fingerprint)throw Error('上次建單結果未知。請先用原內容重試，不要改成第二張訂貨。');
+    if(!pending){
+     const d=data,term=x=>String(x||'').normalize('NFKC').trim().toLocaleLowerCase('zh-TW');
+     const duplicates=items.some(order=>order.details.status!=='RECEIVED'&&term(order.details.productName)===term(d.productName)&&term(order.details.supplierName)===term(d.supplierName)&&Number(order.details.quantity)===d.quantity);
+     if(duplicates&&!confirm('已讀資料有一筆同品號、供應商與數量的未完成訂貨。仍建立新單？'))return;
+     pending={id:svc.newId(group),fingerprint};pendingCreates.set(group,pending);
+    }
+    try{await svc.create(group,data,{createId:pending.id});pendingCreates.delete(group);}
+    catch(error){if(!['unavailable','deadline-exceeded','unknown','aborted','cancelled','internal'].includes(error.code))pendingCreates.delete(group);throw error;}
+   }
    if(!live(check)||group!==groupId)return;
    await load(true);showStatus('訂貨已儲存，異動紀錄已寫入。');
   }catch(error){if(live(check))showStatus('儲存失敗：'+String(error?.code||error?.message||error),true)}

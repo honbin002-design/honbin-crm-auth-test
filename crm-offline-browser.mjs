@@ -1,4 +1,4 @@
-import {parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261207-opt-stock1';
+import {parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261208-opt-stock2';
 import {attachmentLine} from './crm-drive-client.mjs?v=20261103-central-v1';
 import {photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
 const attached=line=>Boolean(attachmentLine(line)||photoLine(line));

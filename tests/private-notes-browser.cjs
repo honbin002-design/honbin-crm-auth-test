@@ -1,5 +1,5 @@
 const fs=require('node:fs'),path=require('node:path'),a=require('node:assert/strict');
-const {chromium}=require('playwright');
+const {chromium,webkit,devices}=require('playwright');
 const root=path.resolve(__dirname,'..'),shell=path.resolve(root,'../shell'),source='https://crm.invalid';
 const html=fs.readFileSync(path.join(root,'workspace-v2.html'),'utf8');
 const h=html.slice(html.indexOf('<section class="panel" id="localPrivateNotesPanel"'),html.indexOf('<section id="tasksPanel"'));
@@ -12,9 +12,10 @@ window.__swap=u=>{window.__panel.resetAccount();window.__uid=u;sessionStorage.se
 window.__panel.show();
 </script>`;
 async function run(){
- const b=await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN||'/tmp/chromium',args:['--no-sandbox','--disable-background-networking']});
+ const safari=process.env.CRM_ENGINE==='webkit';
+ const b=safari?await webkit.launch({headless:true}):await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN||'/tmp/chromium',args:['--no-sandbox','--disable-background-networking']});
  try{
-  const c=await b.newContext({viewport:{width:390,height:840},isMobile:true,hasTouch:true,acceptDownloads:true,serviceWorkers:'block'});
+  const c=await b.newContext({...safari?devices['iPhone 13']:{},viewport:{width:390,height:840},isMobile:true,hasTouch:true,acceptDownloads:true,serviceWorkers:'block'});
   for(const name of ['dialog'])c.on(name,d=>d.accept());
   const external=[];
   await c.route('**/*',async route=>{
@@ -71,6 +72,28 @@ async function run(){
   a.equal(await p.locator('#localNoteTitle').inputValue(),'等待回來的本機草稿');
   a.equal(await p.locator('#localNoteRich .rn-input').first().inputValue(),'畫面切換前的未儲存內容');
   a.deepEqual(errors,[]);a.deepEqual(external,[]);
+  const stock=await c.newPage();await stock.goto(source+'/honbin-crm-auth-test/fixture.html');await stock.waitForFunction(()=>window.__panel);
+  await stock.getByRole('button',{name:'＋ 新記事'}).click();
+  await stock.getByRole('button',{name:'進銷存統計表'}).click();
+  await stock.getByRole('button',{name:'＋新增一筆紀錄'}).click();
+  const move=stock.locator('.rn-movement-table tbody tr');
+  a.equal(await move.count(),3);
+  await move.nth(1).locator('td').first().locator('textarea').fill('甲客戶');
+  await move.nth(2).locator('td').first().locator('textarea').fill('乙客戶');
+  const rowMenu=stock.getByRole('button',{name:'第 1 筆紀錄操作'});
+  a.equal(await rowMenu.evaluate(el=>el.closest('td')===el.closest('tr').lastElementChild&&el.closest('td').previousElementSibling.querySelector('input').type==='checkbox'),true);
+  await rowMenu.click();await stock.getByRole('button',{name:'↓ 下方插入'}).click();
+  a.equal(await move.count(),4);
+  a.equal(await move.nth(1).locator('td textarea').first().inputValue(),'甲客戶');
+  a.equal(await move.nth(2).locator('td textarea').first().inputValue(),'');
+  a.equal(await move.nth(3).locator('td textarea').first().inputValue(),'乙客戶');
+  await stock.getByRole('button',{name:'＋新增客戶叫貨'}).click();
+  await stock.getByRole('button',{name:'＋新增採購叫貨'}).click();
+  const orderTail=await stock.locator('.rn-orders table').evaluateAll(all=>all.map(t=>t.rows[1].lastElementChild.querySelector('button').textContent));
+  a.equal(orderTail.length,2);a.ok(orderTail.every(Boolean));
+  const controls=await stock.locator('.rn-stock-controls').evaluate(el=>{
+   const [a,b]=el.children,x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return {sameRow:Math.abs(x.y-y.y)<20,noOverflow:el.scrollWidth<=el.clientWidth+3};
+  });a.ok(controls.sameRow&&controls.noOverflow);
   const host=await c.newPage(),hostErrors=[];host.on('pageerror',e=>hostErrors.push(e.message));
   await host.addInitScript(()=>{
    if(!location.pathname.startsWith('/-hongbin-personal-crm-beta/'))return;
@@ -95,6 +118,7 @@ async function run(){
   await host.locator('#openPrivateNoteTab').click();
   await host.locator('#hostPrivateNoteTabs').waitFor();
   await frame.locator('#localPrivateNotesPanel').getByText(/請先在雲端設定登入/).waitFor();
+  a.equal(await host.locator('#hostPrivateCompatibility').isVisible(),false);
   await host.locator('#hostReturnQuickNote').click();
   await host.locator('#noteListCard').waitFor();
   if(hostErrors.length)throw Error(hostErrors.join('; '));
@@ -123,7 +147,7 @@ async function run(){
   await offline.evaluate(()=>sessionStorage.setItem('offlineCRMFixture','OldProof'));await offline.reload();
   await offline.getByText('離線權限尚未核對或已逾期，請先恢復網路。').waitFor();
   a.deepEqual(offlineErrors,[]);
-  console.log(JSON.stringify({customerTimelineIsolation:true,quoteCopyRemainsUnsaved:true,offlineWorkspaceUsesVerifiedFixture:true,offlineAccessExpiredClosed:true,offlinePreviousPages:true,privateIndexedDBReal:true,mobileBrowserWidth:390,explicitImportOnly:true,normalNoteCloudCalls:0,accountIsolation:true,localAttachmentsBackup:true,localUnsubmittedDraftRecovery:true,outerTwoTabNavigation:true,actualWorkspaceModuleBoots:true,firebaseSDKStubbed:true,cloudDataTouched:false}));
+  console.log(JSON.stringify({engine:safari?'WebKit':'Chromium',stockMobileTableInsertion:true,stockOrderDeleteAtRowEnd:true,stockControlsShareRow:true,customerTimelineIsolation:true,quoteCopyRemainsUnsaved:true,offlineWorkspaceUsesVerifiedFixture:true,offlineAccessExpiredClosed:true,offlinePreviousPages:true,privateIndexedDBReal:true,mobileBrowserWidth:390,explicitImportOnly:true,normalNoteCloudCalls:0,accountIsolation:true,localAttachmentsBackup:true,localUnsubmittedDraftRecovery:true,outerTwoTabNavigation:true,actualWorkspaceModuleBoots:true,firebaseSDKStubbed:true,cloudDataTouched:false}));
  }finally{await b.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1});

@@ -23,13 +23,17 @@ const patch=target.replace(/allow update: if canEditGroup\(groupId\) && safeNote
 const event=`
       match /notificationEvents/{eventId} {
         allow get,list: if canViewGroup(groupId);
-        allow create: if canEditGroup(groupId)
+        allow create: if request.auth != null && request.auth.token.email_verified == true
           && request.resource.data.keys().hasOnly(['kind','itemId','revision','actorUid','changedAt'])
-          && request.resource.data.kind == 'SHARED_NOTE_UPDATED'
           && request.resource.data.actorUid == request.auth.uid
           && request.resource.data.changedAt is timestamp
-          && getAfter(/databases/$(database)/documents/groups/$(groupId)/notes/$(request.resource.data.itemId)).data.lastNotificationEventId == eventId
-          && getAfter(/databases/$(database)/documents/groups/$(groupId)/notes/$(request.resource.data.itemId)).data.version == request.resource.data.revision;
+          && ((request.resource.data.kind == 'SHARED_NOTE_UPDATED' && canEditGroup(groupId)
+           && getAfter(/databases/$(database)/documents/groups/$(groupId)/notes/$(request.resource.data.itemId)).data.lastNotificationEventId == eventId
+           && getAfter(/databases/$(database)/documents/groups/$(groupId)/notes/$(request.resource.data.itemId)).data.version == request.resource.data.revision)
+          || (request.resource.data.kind in ['ORDER_CREATED','ORDER_UPDATED']
+           && getAfter(/databases/$(database)/documents/groups/$(groupId)/orders/$(request.resource.data.itemId)).data.updatedBy == request.auth.uid
+           && getAfter(/databases/$(database)/documents/groups/$(groupId)/orders/$(request.resource.data.itemId)).data.lastAuditId == eventId
+           && getAfter(/databases/$(database)/documents/groups/$(groupId)/orders/$(request.resource.data.itemId)).data.revision == request.resource.data.revision));
         allow update,delete: if false;
       }
 `;
