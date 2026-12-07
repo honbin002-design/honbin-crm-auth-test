@@ -18,7 +18,7 @@ function decode(line){
   if(value.type==='table'&&Array.isArray(value.rows)&&value.rows.length&&value.rows.length<=300){
    const width=value.rows[0]?.length;
    if(width>=1&&width<=20&&value.rows.every(row=>Array.isArray(row)&&row.length===width))
-    return {type:'table',rows:value.rows.map(row=>row.map(cell))};
+    return {type:'table',rows:value.rows.map(row=>row.map(cell)),...(typeof value.opening==='string'?{opening:value.opening}:{})};
   }
  }catch{}
  return null;
@@ -38,7 +38,7 @@ export function serializeNote(blocks){
  return blocks.map((block,index)=>{
   if(block.type==='attachment')return block.line;
   if(block.type==='text'&&!block.bold&&!block.italic&&!block.href&&!block.runs&&!block.heading&&!block.list&&!block.underline&&!block.color&&!block.highlight&&blocks[index-1]?.type!=='text'&&blocks[index+1]?.type!=='text'&&!block.text.split('\n').some(line=>line.startsWith(PREFIX)))return block.text;
-  return PREFIX+JSON.stringify(block.type==='table'?{type:'table',rows:block.rows.map(row=>row.map(compact))}:{type:'text',...compact(block)});
+  return PREFIX+JSON.stringify(block.type==='table'?{type:'table',rows:block.rows.map(row=>row.map(compact)),...(typeof block.opening==='string'?{opening:block.opening}:{})}:{type:'text',...compact(block)});
  }).join('\n');
 }
 export function richNotePlainText(content,isAttachment=()=>false){
@@ -104,7 +104,7 @@ export function stockTotals(block){
 function stockTop(block){
  const node=element('div','rn-stock-top');node.style.cssText='display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:4px 0 8px;text-align:center';
  const {products}=stockTotals(block);let incoming=0,outgoing=0;for(const a of products.values()){incoming+=a.incoming;outgoing+=a.outgoing}
- for(const [label,n] of [['總進貨',incoming],['總銷貨',outgoing],['庫存',incoming-outgoing]]){const tile=element('div','');tile.style.cssText='border:1px solid #d7e0e8;border-radius:6px;padding:5px 2px;font-size:12px';tile.append(element('div','',label));const v=element('strong','',String(Number(n.toFixed(6))));v.style.cssText='display:block;font-size:20px;overflow-wrap:anywhere;color:'+(label==='庫存'?(n<0?'#b91c1c':'#16704a'):'#172333');tile.append(v);node.append(tile)}return node
+ const opening=Number(block.opening||0);for(const [label,n] of [['總進貨',incoming],['總銷貨',outgoing],['庫存',(Number.isFinite(opening)?opening:0)+incoming-outgoing]]){const tile=element('div','');tile.style.cssText='border:1px solid #d7e0e8;border-radius:6px;padding:5px 2px;font-size:12px';tile.append(element('div','',label));const v=element('strong','',String(Number(n.toFixed(6))));v.style.cssText='display:block;font-size:20px;overflow-wrap:anywhere;color:'+(label==='庫存'?(n<0?'#b91c1c':'#16704a'):'#172333');tile.append(v);node.append(tile)}return node
 }
 function stockSummary(block){
  const node=element('div','rn-stock-summary');node.style.cssText='font-size:13px;padding:6px 4px;line-height:1.5;overflow-wrap:anywhere';
@@ -123,7 +123,7 @@ function tableNode(block,makeCell){
   const tr=element('tr');row.forEach((value,c)=>{
    const td=element('td');td.append(makeCell(value,r,c));tr.append(td);
   });tbody.append(tr);
- });table.append(tbody);wrap.append(table);if(isStockTable(block)){wrap.style.cssText='width:100%;max-width:100%;min-width:0;overflow:visible';table.style.cssText='width:100%;min-width:0;table-layout:fixed;font-size:11px';const widths=[26,21,21,16,16];table.querySelectorAll('td').forEach((td,i)=>{td.style.cssText='min-width:0;width:'+widths[i%5]+'%;padding:2px;overflow-wrap:anywhere';td.querySelectorAll('textarea,.rn-field,.rn-value').forEach(n=>n.style.cssText='width:100%;min-width:0;max-width:100%;box-sizing:border-box;padding:1px;font-size:16px;line-height:1.2;min-height:0;overflow-wrap:anywhere')});}if(isStockTable(block)||isLegacyStock(block))wrap.append(stockSummary(block));if(isStockTable(block))wrap.prepend(stockTop(block));return wrap;
+ });table.append(tbody);wrap.append(table);if(isStockTable(block)){wrap.style.cssText='width:100%;max-width:100%;min-width:0;overflow:visible';table.style.cssText='width:100%;min-width:0;table-layout:fixed;font-size:11px';const widths=[26,21,21,16,16];table.querySelectorAll('td').forEach((td,i)=>{td.style.cssText='min-width:0;width:'+widths[i%5]+'%;padding:2px;overflow-wrap:anywhere';td.querySelectorAll('textarea,.rn-field,.rn-value').forEach(n=>n.style.cssText='width:100%;min-width:0;max-width:100%;box-sizing:border-box;padding:1px;font-size:16px!important;line-height:1.2;min-height:0!important;overflow-wrap:anywhere')});}if(isStockTable(block)||isLegacyStock(block))wrap.append(stockSummary(block));if(isStockTable(block)){wrap.prepend(stockTop(block));const label=element('div','rn-stock-opening','期初庫存：'+(block.opening||'0'));label.style.cssText='font-size:14px;margin:4px 0';wrap.prepend(label)}return wrap;
 }
 export function renderRichBlock(body,block){
  if(block.type==='table'){
@@ -139,7 +139,7 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
  function sync(){
   source.value=serializeNote(blocks);
   status.textContent=source.value.length>30000?'內容超過 30000 字，請縮短後再儲存。':pasteNotice;
-  canvas.querySelectorAll('.rn-stock-summary').forEach(n=>{const b=n.parentElement._stockBlock;if(b){const next=stockSummary(b);n.replaceWith(next);const top=n.parentElement;const wrap=next.parentElement;const old=wrap.querySelector('.rn-stock-top');if(old)old.replaceWith(stockTop(b))}});
+  canvas.querySelectorAll('.rn-stock-summary').forEach(n=>{const b=n.parentElement._stockBlock;if(b){const next=stockSummary(b);n.replaceWith(next);const wrap=next.parentElement;const old=wrap.querySelector('.rn-stock-top');if(old)old.replaceWith(stockTop(b))}});
   onChange();
  }
  function button(label,action,title=label){
@@ -251,7 +251,7 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
  function render(focus){
   rendering=true;canvas.replaceChildren();selected=null;
   blocks.forEach(block=>{
-   if(block.type==='table'){const stock=isStockTable(block)||isLegacyStock(block);const wrap=tableNode(block,(value,r,c)=>stock&&r===0?element('div','rn-value',value.text):inputFor(block,value,r,c));if(stock)wrap._stockBlock=block;if(isStockTable(block)){const add=element('button','alt','＋新增一筆紀錄');add.type='button';add.style.cssText='width:100%;margin:6px 0;font-size:16px';add.onclick=()=>{if(!canPaste()||block.rows.length>=300)return;block.rows.push(stockHeaders.map(()=>cell()));active={block,value:block.rows.at(-1)[0],r:block.rows.length-1,c:0};render(true);sync()};wrap.insertBefore(add,wrap.querySelector('.rn-stock-summary'))}canvas.append(wrap);}
+   if(block.type==='table'){const stock=isStockTable(block)||isLegacyStock(block);const wrap=tableNode(block,(value,r,c)=>stock&&r===0?element('div','rn-value',value.text):inputFor(block,value,r,c));if(stock)wrap._stockBlock=block;if(isStockTable(block)){const label=wrap.querySelector('.rn-stock-opening');label.textContent='期初庫存（開始記錄時的現有庫存）';const opening=element('input','rn-stock-opening-input');opening.type='text';opening.inputMode='decimal';opening.value=block.opening||'';opening.placeholder='輸入目前庫存';opening.style.cssText='font-size:16px!important;min-height:28px;width:100%;box-sizing:border-box';opening.oninput=()=>{if(!canPaste())return;if(/^\\d*(\\.\\d{0,6})?$/.test(opening.value)){block.opening=opening.value;sync()}else opening.value=block.opening||''};label.append(opening);const add=element('button','alt','＋新增一筆紀錄');add.type='button';add.style.cssText='width:100%;margin:6px 0;font-size:16px';add.onclick=()=>{if(!canPaste()||block.rows.length>=300)return;block.rows.push(stockHeaders.map(()=>cell()));active={block,value:block.rows.at(-1)[0],r:block.rows.length-1,c:0};render(true);sync()};wrap.insertBefore(add,wrap.querySelector('.rn-stock-summary'))}canvas.append(wrap);}
    else if(block.type==='attachment'){
     const b=element('button','alt rn-attachment',attachmentLabel(block.line));b.type='button';
     b.onclick=()=>{active={block,value:null};selected=null;updateTools()};canvas.append(b);
