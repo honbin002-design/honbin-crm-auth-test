@@ -550,22 +550,23 @@ function noteHistory(item){
   try{
    if(!active())return;
    const ref=sdk.collection(db,'groups',groupId,'notificationEvents');
-   const clauses=[sdk.where('itemId','==',item.id),sdk.orderBy('changedAt','desc')];
+   const clauses=[sdk.where('itemId','==',item.id),sdk.orderBy('__name__')];
    if(cursor)clauses.push(sdk.startAfter(cursor));clauses.push(sdk.limit(20));
    const page=await sdk.getDocsFromServer(sdk.query(ref,...clauses));if(!active())return;
-   const records=page.docs.map(d=>d.data()).filter(x=>['SHARED_NOTE_CREATED','SHARED_NOTE_UPDATED','SHARED_NOTE_DELETED'].includes(x.kind));
+   const records=page.docs.map(d=>d.data()).filter(x=>['SHARED_NOTE_CREATED','SHARED_NOTE_UPDATED','SHARED_NOTE_DELETED'].includes(x.kind)).sort((a,b)=>b.revision-a.revision);
    if(!loaded)list.replaceChildren();
    for(const x of records){
     const name=sharedNickCache.get(x.actorUid)||x.actorUid||'未知帳號';
     const date=x.changedAt?.toDate?.()?.toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})||'時間不明';
     const action=({SHARED_NOTE_CREATED:'建立',SHARED_NOTE_UPDATED:'修改',SHARED_NOTE_DELETED:'刪除'})[x.kind];
-    const line=mk('div',date+'｜'+name+'｜'+action+'（版本 '+x.revision+'）');line.style.cssText='font-size:13px;padding:5px 0;border-bottom:1px solid #ddd';list.append(line);
-    if(!loaded&&x.revision===item.version)button.textContent='最後編輯者：'+name+'（收合紀錄）';
+    const line=mk('div',date+'｜'+name+'｜'+action+'（版本 '+x.revision+'）');line.style.cssText='font-size:13px;padding:5px 0;border-bottom:1px solid #ddd';line.dataset.revision=String(x.revision);list.append(line);
+    if(x.revision===item.version)button.textContent='最後編輯者：'+name+'（收合紀錄）';
    }
+   for(const row of [...list.children].sort((a,b)=>Number(b.dataset.revision||0)-Number(a.dataset.revision||0)))list.append(row);
    cursor=page.docs.at(-1)||cursor;hasMore=page.docs.length===20;loaded=true;
    if(!list.childNodes.length)list.append(mk('div','尚無可查詢的歷史事件。'));
    more.hidden=!hasMore||list.hidden;
-  }catch(e){if(box.isConnected){list.replaceChildren(mk('div','異動紀錄暫時無法讀取（權限或索引尚未就緒），不影響記事儲存。'));loaded=false;cursor=null;hasMore=true;more.hidden=true}}
+  }catch(e){if(box.isConnected){list.replaceChildren(mk('div','異動紀錄暫時無法讀取（'+String(e?.code||'未知錯誤')+'），不影響記事儲存。'));loaded=false;cursor=null;hasMore=true;more.hidden=true}}
   finally{busy=false;button.disabled=more.disabled=false}
  }
  button.onclick=()=>{list.hidden=!list.hidden;more.hidden=list.hidden||!loaded||!hasMore;if(!list.hidden&&!loaded)void load()};
