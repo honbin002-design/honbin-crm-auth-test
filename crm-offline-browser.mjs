@@ -34,7 +34,7 @@ export function cachedWorkOverview(rows,account,today){
  }
  return {overdueTasks,dueToday,lateOrders};
 }
-export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt,stillAllowed=()=>true,readCachedAttachment,preferences=null,account='',today='',initialQuery=''}){
+export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt,stillAllowed=()=>true,readCachedAttachment,preferences=null,account='',today='',initialQuery='',initialRecord=null}){
  const rows=cachedWorkspaceIndex(snapshots,verifiedGroups).map(row=>({...row,searchText:term(row.title+' '+row.info+' '+row.groupName)})),readHistory=new Map();
  for(const snapshot of snapshots||[]){
   const [scope,kind,group,id]=snapshot.scope||[],key=JSON.stringify([kind,group,id]);
@@ -108,5 +108,11 @@ export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt
   for(const r of hits.slice(0,240)){const d=node('details'),s=node('summary',kinds[r.kind]+'｜'+r.title);d.append(s);d.addEventListener('toggle',()=>{if(d.open&&d.childElementCount===1){const body=recordView(r);if(body){preferences?.recent(r.kind,idFor(r),r.title);d.append(body);}}});out.append(d);}
   if(hits.length>240)out.append(node('p','符合 '+hits.length+' 筆。請用搜尋縮小範圍。'));
  }
- select.onchange=draw;view.onchange=draw;search.oninput=draw;draw();
+ select.onchange=draw;view.onchange=draw;search.oninput=draw;
+ if(initialRecord){
+  const exact=rows.find(x=>x.kind===initialRecord.kind&&x.group===initialRecord.group&&x.id===initialRecord.id);
+  const body=exact&&recordView(exact);
+  if(body){out.replaceChildren(body);return;}
+ }
+ draw();
 }

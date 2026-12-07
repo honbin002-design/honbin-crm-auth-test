@@ -1,6 +1,6 @@
 import {localPreferences} from './crm-local-preferences.mjs';
 import {durablePrivateNotes} from './crm-private-notes-db.mjs?v=20261208-webkit-bytes1';
-import {createRichEditor,richNotePlainText} from './note-rich-editor.mjs?v=20261208-refine1';
+import {createRichEditor,richNotePlainText,parseNote,renderRichBlock} from './note-rich-editor.mjs?v=20261208-refine1';
 import {normalizePrivateNotes,exportPrivateNotes,readPrivateNotesBackup} from './crm-private-notes-transfer.mjs';
 import {attachmentLine} from './crm-drive-client.mjs?v=20261103-central-v1';
 import {photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
@@ -11,6 +11,7 @@ export function mountPrivateNotes({root,currentUid,connected,readLegacy,notify=(
  const db=durablePrivateNotes({factory:globalThis.indexedDB,currentUid}),prefs=localPreferences({storage:localStorage,currentUid});
  let note=null,attachmentList=[],showTrash=false,working=false,viewEpoch=0,queryEpoch=0,enabled=false,changed=false,clues=[],draftTimer=0,draftOps=Promise.resolve(),quiet=false;
  const say=s=>{status.textContent=s;};
+ let afterQuick=null,pinnedOnly=false;
  const alive=()=>{const uid=currentUid();if(!enabled||!uid)throw Error('請先登入自己的帳號');return {uid,epoch:viewEpoch};};
  const check=t=>{if(!enabled||t.epoch!==viewEpoch||t.uid!==currentUid())throw Error('帳號或畫面已切換');};
  const make=(tag,label)=>{const el=document.createElement(tag);el.textContent=label;return el;};
@@ -48,24 +49,45 @@ export function mountPrivateNotes({root,currentUid,connected,readLegacy,notify=(
  async function refresh(){
   const t=alive(),n=++queryEpoch;
   const draft=await db.search(query.value,{deleted:showTrash});check(t);if(n!==queryEpoch)return;
-  list.replaceChildren();const vals=draft.sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+  list.hidden=false;$('localPrivateNoteView').hidden=true;
+  const mine=id=>(prefs.read().pins||[]).includes(JSON.stringify(['private-notes',String(id)]));
+  list.replaceChildren();const vals=draft.filter(item=>!pinnedOnly||showTrash||mine(item.id)).sort((a,b)=>Number(mine(b.id))-Number(mine(a.id))||(b.updatedAt||0)-(a.updatedAt||0));
   if(!vals.length)list.append(make('p',showTrash?'回收筒沒有記事。':'沒有符合的本機記事。'));
   for(const item of vals){
    const row=make('article','');row.className='note-card';
-   const label=make('h3',item.title||'未命名記事');const body=make('p',richNotePlainText(item.content,isOldAttachment).slice(0,160));
-   row.append(label,body);
-   if(showTrash)row.append(btn('復原',()=>void run(async t=>{await db.restore(item.id,item.version);check(t);await refresh();say('已復原。') })));
-   else row.append(btn('查看／編輯',()=>begin(item)),btn('刪除',()=>void run(async t=>{
-     if(!confirm('將這則記事移到本機回收筒？'))return;
-     await db.remove(item.id,item.version);check(t);if(note?.id===item.id)wipe();await refresh();say('已移到本機回收筒。');
-   })));
+   const label=btn((mine(item.id)?'📌 ':'')+(item.title||'未命名記事'),()=>showDetail(item));
+   label.className='note-title-button';
+   const brief=richNotePlainText(item.content,isOldAttachment).slice(0,70);
+   const changedAt=item.updatedAt?new Date(item.updatedAt).toLocaleString('zh-TW'):'';
+   const count=item.attachments?.length||0;
+   row.append(label,make('small',[changedAt,count?'附件 '+count:'',brief].filter(Boolean).join('｜')));
+   if(showTrash){label.disabled=true;row.append(btn('復原',()=>void run(async t=>{await db.restore(item.id,item.version);check(t);await refresh();say('已復原。')})));}
    list.append(row);
   }
+ }
+ function showDetail(item){
+  if(!enabled||!currentUid())return;
+  const root=$('localPrivateNoteView');root.replaceChildren();
+  root.append(btn('〈 返回列表',()=>{root.hidden=true;list.hidden=false;}),make('h3',item.title||'未命名記事'));
+  const body=make('div','');for(const block of parseNote(item.content,isOldAttachment))if(block.type!=='attachment')renderRichBlock(body,block);
+  root.append(body);
+  for(const file of item.attachments||[])root.append(btn('附件：'+file.name,()=>{
+   if(!enabled||!currentUid())return;
+   const u=URL.createObjectURL(file.blob),link=document.createElement('a');link.href=u;link.download=file.name;link.click();setTimeout(()=>URL.revokeObjectURL(u),30_000);
+  }));
+  root.append(btn('編輯',()=>{root.hidden=true;begin(item);}),btn('切換置頂',()=>{
+   prefs.pin('private-notes',String(item.id));say('已更新本機置頂。');root.hidden=true;void refresh();
+  }),btn('刪除',()=>void run(async t=>{
+   if(!confirm('將這則記事移到本機回收筒？'))return;
+   await db.remove(item.id,item.version);check(t);if(note?.id===item.id)wipe();await refresh();say('已移到本機回收筒。');
+  })));
+  root.hidden=false;list.hidden=true;root.querySelector('button')?.focus({preventScroll:true});
  }
  function begin(item){
   if(!enabled||working)return;
   if(changed)persistDraft();
   note=item??{id:crypto.randomUUID(),title:'',content:'',version:0,attachments:[]};
+  $('localPrivateNoteView').hidden=true;list.hidden=true;
   title.value=note.title;attachmentList=[...(note.attachments||[])];clues=String(note.content||'').split('\n').filter(isOldAttachment);
   editorValue(note.content||'');showAttachments();form.hidden=false;title.focus();
  }
@@ -93,8 +115,9 @@ export function mountPrivateNotes({root,currentUid,connected,readLegacy,notify=(
  title.oninput=flag;
  $('localNoteNew').onclick=()=>begin(null);
  $('localNoteTrash').onclick=()=>void run(async()=>{showTrash=!showTrash;$('localNoteTrash').textContent=showTrash?'返回記事':'回收筒';await refresh()});
+ $('localNotePinned').onclick=()=>{pinnedOnly=!pinnedOnly;showTrash=false;$('localNoteTrash').textContent='回收筒';$('localNotePinned').setAttribute('aria-pressed',String(pinnedOnly));void refresh();};
  query.oninput=()=>{if(enabled)void refresh().catch(()=>{});};
- $('localNoteCancel').onclick=()=>{persistDraft();wipe();};
+ $('localNoteCancel').onclick=()=>{persistDraft();const done=afterQuick;afterQuick=null;wipe();if(done)done('cancelled');else void refresh();};
  $('localNoteRestoreDraft').onclick=()=>void run(async t=>{
   persistDraft();await draftOps;check(t);const files=await db.listDrafts();check(t);
   if(!files.length){say('目前沒有本機草稿。');return;}
@@ -104,10 +127,10 @@ export function mountPrivateNotes({root,currentUid,connected,readLegacy,notify=(
  form.onsubmit=e=>{e.preventDefault();void run(async t=>{
   if(!note)return;
   const raw=String(source.value||'');
-  const v=normalizePrivateNotes([{id:note.id,title:title.value.trim()||'未命名記事',content:raw,version:note.version,attachments:attachmentList}],t.uid)[0];
+  const v=normalizePrivateNotes([{id:note.id,title:title.value.trim()||richNotePlainText(raw,isOldAttachment).split('\n').find(x=>x.trim())?.trim()?.slice(0,120)||new Date().toLocaleDateString('zh-TW')+' 記事',content:raw,version:note.version,attachments:attachmentList}],t.uid)[0];
   if(!v.title.trim()||!raw.trim()&&!attachmentList.length)throw Error('請輸入記事內容或附加檔案。');
   await db.save({id:v.id,title:v.title,content:v.content,expectedVersion:note.version,attachments:v.attachments});
-  check(t);clearTimeout(draftTimer);await draftOps;check(t);const cleaned=await db.dropDraft(v.id).then(()=>true,()=>false);check(t);wipe();await refresh();say(cleaned?'已存於本機，不寫入雲端。':'記事已存於本機；舊草稿尚未清除。');
+  check(t);clearTimeout(draftTimer);await draftOps;check(t);const cleaned=await db.dropDraft(v.id).then(()=>true,()=>false);check(t);const done=afterQuick;afterQuick=null;wipe();if(done){done('saved');return;}await refresh();say(cleaned?'已存於本機，不寫入雲端。':'記事已存於本機；舊草稿尚未清除。');
  })};
  $('localNoteLegacy').onclick=()=>void run(async t=>{
   if(!connected())throw Error('從舊雲端讀取需要連線；離線可改匯入原備份。');
@@ -128,14 +151,14 @@ export function mountPrivateNotes({root,currentUid,connected,readLegacy,notify=(
  });
  document.addEventListener('visibilitychange',()=>{if(document.hidden)persistDraft();});
  window.addEventListener('pagehide',persistDraft);
- return {show(){
+ return {quickStart(callback,seed=''){if(!enabled||!currentUid())return false;afterQuick=callback;begin(null);if(seed){editorValue(seed);flag()}return true;},show(){
   root.hidden=false;enabled=true;
   const logged=!!currentUid();$('localNoteControls').hidden=!logged;
   if(!logged){wipe();list.replaceChildren();say('請先在雲端設定登入本人的 Google 帳號。已登入並驗證後才會顯示本人記事。');return;}
   say(connected()?'私人記事只保存於本機。':'離線：可使用本機私人記事，不會連線。');
   void refresh().catch(e=>{if(enabled&&currentUid())say(e.message);});
   notify();
- },hide(){persistDraft();enabled=false;viewEpoch++;queryEpoch++;root.hidden=true;list.replaceChildren();wipe();},
- resetAccount(){clearTimeout(draftTimer);enabled=false;viewEpoch++;queryEpoch++;showTrash=false;query.value='';list.replaceChildren();wipe();root.hidden=true;},
+ },hide(){persistDraft();afterQuick=null;enabled=false;viewEpoch++;queryEpoch++;root.hidden=true;list.replaceChildren();wipe();},
+ resetAccount(){afterQuick=null;clearTimeout(draftTimer);enabled=false;viewEpoch++;queryEpoch++;showTrash=false;pinnedOnly=false;query.value='';list.replaceChildren();wipe();root.hidden=true;},
  async exportForArchive(uid){if(uid!==currentUid())throw Error('ACCOUNT_CHANGED');persistDraft();await draftOps;const notes=await db.list(),drafts=await db.listDrafts();if(uid!==currentUid())throw Error('ACCOUNT_CHANGED');return exportPrivateNotes(notes,uid,drafts);}};
 }

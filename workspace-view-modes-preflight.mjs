@@ -17,10 +17,10 @@ class Element{
  focus(){} scrollIntoView(){}
 }
 const nodes=new Map(),$=id=>{if(!nodes.has(id)){const e=new Element();e.root=true;e.id=id;nodes.set(id,e)}return nodes.get(id)};
-const window={};window.parent=window;
+const window={scrollTo(){}};window.parent=window;
 let writable=true,draft=null;
 const messages=[];
-const sandbox={$,window,photoLine,attachmentLine,offlineAttachments,authenticated:true,navigator:{onLine:true},scope:()=>({mode:'PRIVATE'}),document:{createElement:tag=>new Element(tag),documentElement:{classList:{contains:()=>false}}},location:{origin:'https://synthetic.test'},
+const sandbox={$,window,photoLine,attachmentLine,offlineAttachments,globalRecordOrigin:false,authenticated:true,navigator:{onLine:true},scope:()=>({mode:'PRIVATE'}),document:{createElement:tag=>new Element(tag),documentElement:{classList:{contains:()=>false}}},location:{origin:'https://synthetic.test'},
  requestAnimationFrame:f=>f(),mk:(tag,text='')=>Object.assign(new Element(tag),{textContent:text}),
  mayWrite:()=>writable,say:m=>messages.push(m),context:()=>({uid:'synthetic'}),session:()=>({uid:'synthetic'}),check:()=>{},drafts:{read:async()=>draft},items:[],current:null,pendingId:null};
 const ctx=vm.createContext(sandbox);

@@ -9,7 +9,7 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
   throw Error('NOTIFICATION_CONTROLLER_CONTEXT_REQUIRED');
  const source=notificationSource({db,sdk,currentUid,maxGroups:10,size:8});
  const markers=notificationReadMarkers({storage,uid});
- let entries=[],last=0,busy=false,stopped=false,timer=null;
+ let entries=[],last=0,busy=false,stopped=false,timer=null,onlyUnread=false;
  let returnContext=null,returnElement=null;
  const scroller=()=>{
   if(typeof window==='undefined')return null;
@@ -70,8 +70,9 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
   $('notificationCount').hidden=unread===0;
   $('notificationCount').textContent=String(unread);
   const root=$('notificationList');root.replaceChildren();
-  if(!entries.length){root.append(document.createTextNode('最近沒有新記事、任務或訂貨通知。'));return}
-  for(const item of entries){
+  const shown=onlyUnread?entries.filter(item=>!markers.isRead(item.id)):entries;
+  if(!shown.length){root.append(document.createTextNode(onlyUnread?'目前沒有未讀通知。':'最近沒有新記事、任務或訂貨通知。'));return}
+  for(const item of shown){
    const row=document.createElement('div');row.className='notice-row';
    row.dataset.unread=String(!markers.isRead(item.id));
    const content=document.createElement('div');
@@ -182,6 +183,9 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
    if(typeof closeNotifications==='function')closeNotifications();
    else if(typeof restoreTab==='function')restoreTab('Notes');
   };
+  function filter(unread){onlyUnread=unread;for(const [id,on] of [['showAllNotifications',!unread],['showUnreadNotifications',unread]])$(id)?.setAttribute('aria-pressed',String(on));render();}
+  if($('showAllNotifications'))$('showAllNotifications').onclick=()=>filter(false);
+  if($('showUnreadNotifications'))$('showUnreadNotifications').onclick=()=>filter(true);
   $('markNotificationsRead').onclick=()=>{
    const saved=markers.markAll(entries.map(x=>x.id));
    render();setStatus(saved?'已將目前通知全部標示已讀。':

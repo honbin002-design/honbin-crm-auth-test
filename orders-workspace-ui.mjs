@@ -34,23 +34,39 @@ const markup=`<style>
  .statusChoices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.statusChoices label{display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid #bdccdc;border-radius:10px;cursor:pointer;text-align:center;padding:4px;font-size:.88rem}.statusChoices input{position:absolute;opacity:0;width:1px;height:1px}.statusChoices label:has(input:checked){background:#205a9a;color:white;border-color:#205a9a}.statusChoices label:has(input:focus-visible){outline:3px solid #8ab4e0}.identity{font-size:.85rem;color:#52657b;margin:4px 0 8px}
 .lineRow{border:1px solid #d6e1ed;border-radius:10px;padding:9px;margin:8px 0}.lineRow h3{margin:0 0 6px;font-size:.92rem}.lineFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.lineFields label{display:grid;gap:3px}.lineFields input{width:100%}.hint{font-size:.85rem;color:#52657b}.empty{padding:12px 0}.error{color:#a33225}.more{margin:7px 0}
  [hidden]{display:none!important}@media(max-width:520px){.toolbar{grid-template-columns:1fr 1fr}.toolbar label{grid-column:1/-1}.toolbar button{min-width:0}.fields,.lineFields{grid-template-columns:repeat(2,minmax(0,1fr))}.filters{grid-template-columns:repeat(5,minmax(58px,1fr));overflow-x:auto;scroll-padding-inline:2px;padding:3px 2px}.statusChoices{grid-template-columns:repeat(2,minmax(0,1fr))}}
+ .order-entry{background:#fff;border-bottom:1px solid #d6e1ed;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px}.order-entry>.card{border:0}.order-entry>.detail{grid-column:1/-1}.arrival-row-action{height:44px;min-width:44px;margin-right:4px;color:#194875}
+ .quick-order-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ #quickOrderPick label{min-width:0;font-size:.84rem}
+ #quickOrderPick :is(input[type=text],select){width:100%;min-width:0;font-size:16px;height:44px}
+ #quickAllProducts{display:flex;gap:5px;align-items:center;margin:3px 0}
+ #quickAllProducts input{min-height:0;width:18px;height:18px}
+ :host(.show-order-quick) :is(.filters,.order-search,.toolbar #new,.toolbar #refresh,#list,#more,#detailHome){display:none!important}
+ :host(.show-order-quick) .toolbar{grid-template-columns:1fr}
+ :host(.show-order-quick) .toolbar label>span{position:static;width:auto;height:auto;overflow:visible;clip-path:none}
+ :host(.show-order-quick) .detail{border:0;padding:4px}
+ :host(.show-order-quick) .detail>div.actions{margin:1px 0 4px}
+ :host(.show-order-quick) .detail>div.actions button{min-height:44px;padding:4px 7px}
+ :host(.show-order-quick) #form label:has(input[name=productName]){grid-column:1/-1}
+ .order-advanced summary{min-height:40px;align-content:center}
+ :host(.show-order-quick) #editIdentity,:host(.show-order-quick) #editTitle{display:none}
  </style>
  <div class="toolbar"><label><span>共用群組</span><select id="group" aria-label="共用群組"></select></label><button id="refresh">重新整理</button><button id="new" class="primary">＋ 新增訂貨</button></div><div class="order-quick"><button id="resumeDraft" type="button" hidden>繼續本機草稿</button><button id="discardDraft" type="button" hidden>捨棄本機草稿</button></div>
  <div class="filters" role="tablist" aria-label="訂貨狀態"><button role="tab" aria-selected="true" class="active" data-filter="all">全部</button><button role="tab" aria-selected="false" data-filter="PENDING">待訂貨</button><button role="tab" aria-selected="false" data-filter="ORDERED">已訂貨</button><button role="tab" aria-selected="false" data-filter="PARTIAL">部份到貨</button><button role="tab" aria-selected="false" data-filter="RECEIVED">已完成</button></div>
  <div class="order-search"><input id="search" class="search" aria-label="搜尋訂貨" placeholder="搜尋訂貨"><div class="order-quick" role="group" aria-label="只篩選目前已讀取的訂貨"><button id="arrivalToday" type="button" aria-pressed="false">今日到貨</button><button id="arrivalLate" type="button" aria-pressed="false">逾期未到齊</button></div></div>
  <p id="status" class="status" role="status"></p><div id="list" class="list"></div><button id="more" class="more" hidden>載入更多</button>
+ <section id="arrivalEditor" class="detail" hidden><h2>確認到貨</h2><p id="arrivalTitle"></p>
+ <form id="arrivalForm"><div id="arrivalFields" class="fields"></div><div class="actions"><button id="saveArrival" type="submit" class="primary">確認到貨</button><button id="cancelArrival" type="button">返回</button></div></form></section>
  <div id="detailHome"><section id="detail" class="detail" hidden></section></div>
- <section id="editor" class="detail" hidden><h2 id="editTitle">新增訂貨</h2><p id="editIdentity" class="identity"></p><div class="actions"><button id="saveOrderTemplate" type="button">存成常用範本</button><button id="applyOrderTemplate" type="button">套用訂貨範本</button></div><form id="form"><div class="fields">
- <label>品號 1<input name="productName" maxlength="120" required></label><label>包裝 1<input name="specification" maxlength="200"></label>
- <label>訂貨數量 1<input name="quantity" type="number" step="any" min="0.001" required></label><label>單位<input name="unit" maxlength="20" value="KG" required></label>
- <label>供應商<input name="supplierName" maxlength="120" required></label><div class="wide"><span>訂貨狀態（點選）</span><div class="statusChoices" role="radiogroup" aria-label="訂貨狀態"><label><input type="radio" name="status" value="PENDING" checked>待訂貨</label><label><input type="radio" name="status" value="ORDERED">已訂貨</label><label><input type="radio" name="status" value="PARTIAL">部分到貨</label><label><input type="radio" name="status" value="RECEIVED">已完成</label></div></div>
- <label>訂貨日期<input name="orderDate" type="date"></label><label>預計交期<input name="dueDate" type="date"></label>
- <label>已到貨數量 1<input name="arrivedQuantity" type="number" step="any" min="0" value="0"></label>
+ <section id="editor" class="detail" hidden><div id="quickOrderPick" hidden><div class="quick-order-grid"><label>客戶（挑品用）<input id="quickCustomer" type="text" list="quickCustomerList" placeholder="搜尋名稱／簡稱"></label><label>最近訂貨<select id="quickOrderRecent"><option value="">不帶入</option></select></label></div><datalist id="quickCustomerList"></datalist><datalist id="quickProductList"></datalist><label id="quickAllProducts"><input id="quickOrderIncludeAll" type="checkbox"> 同時顯示其他客戶品項</label></div><h2 id="editTitle">新增訂貨</h2><p id="editIdentity" class="identity"></p><div class="actions"><button id="saveOrderTemplate" type="button">存成常用範本</button><button id="applyOrderTemplate" type="button">套用訂貨範本</button></div><form id="form"><div class="fields">
+ <label>品號 1<input name="productName" maxlength="120" required></label>
+ <label>訂貨數量 1<input inputmode="decimal" name="quantity" type="number" step="any" min="0.001" required></label><label>單位<input name="unit" maxlength="20" value="KG" required></label>
+ <label>供應商<input name="supplierName" maxlength="120" required></label><label>需求日期<input name="dueDate" type="date"></label><details class="wide order-advanced" id="orderAdvanced" open><summary>其他欄位</summary><div class="fields"><label>包裝<input name="specification" maxlength="200"></label><label>訂貨日期<input name="orderDate" type="date"></label><div class="wide"><span>訂貨狀態（點選）</span><div class="statusChoices" role="radiogroup" aria-label="訂貨狀態"><label><input type="radio" name="status" value="PENDING" checked>待訂貨</label><label><input type="radio" name="status" value="ORDERED">已訂貨</label><label><input type="radio" name="status" value="PARTIAL">部分到貨</label><label><input type="radio" name="status" value="RECEIVED">已完成</label></div></div>
+ <label>已到貨數量<input name="arrivedQuantity" type="number" step="any" min="0" value="0"></label></div></details>
  <div class="wide"><strong>同筆訂貨的其他品號</strong><div id="extraLines"></div><button id="addLine" type="button">＋ 增加品號</button><p class="hint">每筆最多 10 個品號，各品號可填不同數量、包裝與到貨數量。</p></div>
  <label class="wide">備註<textarea name="note" rows="2" maxlength="2000"></textarea></label>
- </div><div class="actions"><button id="save" type="submit" class="primary">儲存</button><button id="cancel" type="button">取消</button></div></form></section>`;
+ </div><div class="actions"><button id="saveDraftQuick" type="button" hidden>存草稿</button><button id="save" type="submit" class="primary">儲存</button><button id="cancel" type="button">取消</button></div></form></section>`;
 
-export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedGroups,onGroupReady,defaultGroupId='',embedded=false}){
+export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedGroups,onGroupReady,defaultGroupId='',embedded=false,revealControl=null}){
  if(!container||!auth?.currentUser||!groups)throw Error('ORDER_AUTH_REQUIRED');
  const root=container.shadowRoot||container.attachShadow({mode:'open'});
  root.innerHTML=markup;
@@ -59,7 +75,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  const readCacheOptions={storage:localStorage,currentUid:()=>auth.currentUser?.uid===owner?owner:null,maxAge:7*86400000};
  const prefs=localPreferences({storage:localStorage,currentUid:readCacheOptions.currentUid});
  const readCache=migratingReadCache({primary:createIndexedReadCache({...readCacheOptions,indexedDB:globalThis.indexedDB}),legacy:createReadCache(readCacheOptions),currentUid:readCacheOptions.currentUid});
- let groupId='',items=[],cursor=null,hasMore=false,filter='all',epoch=0,loading=false,saving=false,editing=null,disposed=false;
+ let quickContext=null,quickDone=null,arrivalEdit=null,verifiedGroups=[],groupId='',items=[],cursor=null,hasMore=false,filter='all',epoch=0,loading=false,saving=false,editing=null,disposed=false;
  const drafts=orderDrafts({storage:localStorage,currentUid:readCacheOptions.currentUid});
  function draftData(){
   const fields=Object.fromEntries(new FormData($('form')));
@@ -76,6 +92,75 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   if(disposed||saving||!groupId||editing||$('editor').hidden||drafts.read(groupId)?.pending)return;
   if(!drafts.save(groupId,draftData()))showStatus('草稿無法存入本機，請先保留畫面。',true);
  }
+ function dataForQuickOptions(){
+  if(!quickContext)return;
+  const customer=$('quickCustomer').value.trim(),tail=quickContext.products||[];
+  const norm=x=>String(x||'').normalize('NFKC').trim().toLocaleLowerCase('zh-TW');
+  const common=customer?tail.filter(row=>row[4]&&[row[4]].some(name=>norm(name)===norm(customer))):[];
+  const available=common.length&&!$('quickOrderIncludeAll').checked?common:[...new Set([...common,...tail])];
+  const opts=available.filter(row=>row[0]||row[1]).map(row=>new Option(row[0]+(row[3]?'｜'+row[3]:''),row[1]||row[0]));
+  $('quickProductList').replaceChildren(...opts);
+  $('quickAllProducts').hidden=!common.length;
+  return available;
+ }
+ function setQuickProduct(){
+  if(!quickContext||drafts.read(groupId)?.pending)return;
+  const form=$('form'),key=form.elements.namedItem('productName').value.trim();
+  const matches=(dataForQuickOptions()||[]).filter(row=>(row[1]||row[0])===key||row[0]===key);
+  if(matches.length!==1)return;
+  const [name,model,unit,supplier]=matches[0];
+  if(model)form.elements.namedItem('productName').value=model;
+  if(unit)form.elements.namedItem('unit').value=unit;
+  if(supplier)form.elements.namedItem('supplierName').value=supplier;
+  preserveOrderDraft();
+ }
+ function applyQuickOrderUI(){
+  root.querySelector('#quickOrderPick').hidden=!quickContext;
+  root.querySelector('#saveDraftQuick').hidden=!quickContext;
+  $('save').textContent=quickContext?'送出訂貨':'儲存';$('orderAdvanced').open=!quickContext;
+  if(!quickContext){$('form').elements.namedItem('productName').removeAttribute('list');return;}
+  $('form').elements.namedItem('productName').setAttribute('list','quickProductList');
+  $('quickCustomer').value=quickContext.customer||'';
+  $('quickCustomerList').replaceChildren(...(quickContext.customers||[]).filter(x=>x[0]).map(x=>new Option(x[1],x[0])));
+  $('quickOrderRecent').replaceChildren(new Option('不帶入',''),...items.slice(0,12).map(x=>new Option(x.details.productName+'｜'+x.details.supplierName,x.id)));
+  dataForQuickOptions();
+ }
+ async function openQuick(context,onDone){
+  await ready;
+  if(!groupId||disposed||auth.currentUser?.uid!==owner||saving||!verifiedGroups.some(g=>g.id===groupId&&['ADMIN','EDITOR'].includes(g.role)))return false;
+  quickContext=context;quickDone=onDone;container.classList.add('show-order-quick');
+  if(drafts.read(groupId))reopenDraft();
+  else{
+   openEditor();
+   const product=context.product,form=$('form');
+   if(product){
+    if(product.model||product.name)form.elements.namedItem('productName').value=product.model||product.name;
+    if(product.unit)form.elements.namedItem('unit').value=product.unit;
+    if(product.supplier)form.elements.namedItem('supplierName').value=product.supplier;
+    preserveOrderDraft();
+   }
+  }
+  $('editTitle').textContent='快速訂貨';applyQuickOrderUI();return true;
+ }
+ function closeQuick(){
+  preserveOrderDraft();quickContext=null;quickDone=null;
+  container.classList.remove('show-order-quick');applyQuickOrderUI();clearView();
+ }
+ $('quickCustomer').oninput=() => { if(quickContext){quickContext.customer=$('quickCustomer').value;dataForQuickOptions();} };
+ $('quickOrderIncludeAll').onchange=dataForQuickOptions;
+ $('form').elements.namedItem('productName').addEventListener('change',setQuickProduct);
+ $('quickOrderRecent').onchange=()=>{
+  if(!quickContext||drafts.read(groupId)?.pending)return;
+  const item=items.find(x=>x.id===$('quickOrderRecent').value);if(!item)return;
+  if($('form').elements.namedItem('productName').value&&!confirm('以這筆訂貨帶入目前草稿？不會直接送出。'))return;
+  openEditor(null,item);$('editTitle').textContent='快速訂貨';applyQuickOrderUI();preserveOrderDraft();
+ };
+ $('saveDraftQuick').onclick=()=>{
+  if(!quickContext)return;
+  const pending=drafts.read(groupId)?.pending;
+  if(!pending&&!drafts.save(groupId,draftData())){showStatus('本機草稿未能保存，請先保留畫面。',true);return;}
+  const done=quickDone;closeQuick();done?.('draft');
+ };
  function reopenDraft(){
   const saved=drafts.read(groupId);if(!saved)return;
   openEditor();
@@ -99,12 +184,14 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  };
  const person=id=>id?(names.get(id)||(id===owner?(auth.currentUser?.displayName||auth.currentUser?.email||'本人'):'成員（'+id.slice(0,8)+'…）')):'—';
  const actorValue=(field,value)=>field==='requesterUid'||field==='orderedByUid'?person(value):field==='status'?(orderStatusLabels[value]||value):field==='lineItems'?(Array.isArray(value)&&value.length?value.map(line=>line.productName+' '+line.quantity+' '+line.unit).join('、'):'—'):String(value??'（空）');
+ const canUpdate=()=>navigator.onLine&&verifiedGroups.some(g=>g.id===groupId&&['ADMIN','EDITOR'].includes(g.role));
  function render(){
   const term=$('search').value.trim().toLocaleLowerCase('zh-Hant');
   const shown=items.filter(x=>visibleArrivalShortcut(x,arrivalMode)&&[x.details.productName,x.details.specification,x.details.supplierName,x.details.note,...orderExtraLines(x.details).flatMap(line=>[line.productName,line.specification]),person(x.createdBy||x.details.requesterUid),person(x.details.orderedByUid),person(x.updatedBy)]
    .join(' ').toLocaleLowerCase('zh-Hant').includes(term));
   const detail=$('detail');$('detailHome').append(detail);
-  $('list').innerHTML=shown.map(x=>`<button class="card" data-id="${escapeHtml(x.id)}"><span class="row"><strong>${escapeHtml(x.details.productName)}${orderExtraLines(x.details).length?' 等 '+(orderExtraLines(x.details).length+1)+' 項':''}</strong><span class="pill">${escapeHtml(orderStatusLabels[x.details.status]||x.details.status)}</span></span><span class="meta">供應商 ${escapeHtml(x.details.supplierName)} · 訂貨 ${escapeHtml(x.details.quantity)} ${escapeHtml(x.details.unit)} · 包裝 ${escapeHtml(x.details.specification||'—')}</span>${orderExtraLines(x.details).map(line=>`<span class="meta">${escapeHtml(line.productName)} · 訂貨 ${escapeHtml(line.quantity)} ${escapeHtml(line.unit)} · 包裝 ${escapeHtml(line.specification||'—')}</span>`).join('')}<span class="meta">建立人 ${escapeHtml(person(x.createdBy||x.details.requesterUid))} · 訂貨人 ${escapeHtml(person(x.details.orderedByUid))}</span><span class="meta">預計交期 ${escapeHtml(x.details.dueDate||'—')} · ${escapeHtml(stamp(x.updatedAt))}</span></button>`).join('');
+  $('list').innerHTML=shown.map(x=>`<article class="order-entry"><button class="card" data-id="${escapeHtml(x.id)}"><span class="row"><strong>${escapeHtml(x.details.productName)}${orderExtraLines(x.details).length?' 等 '+(orderExtraLines(x.details).length+1)+' 項':''}</strong><span class="pill">${escapeHtml(orderStatusLabels[x.details.status]||x.details.status)}</span></span><span class="meta">${escapeHtml(x.details.supplierName)} · ${escapeHtml(x.details.quantity)} ${escapeHtml(x.details.unit)}</span><span class="meta">訂貨 ${escapeHtml(x.details.orderDate||'—')}｜需求 ${escapeHtml(x.details.dueDate||'—')}</span></button>${canUpdate()&&arrivalOutstanding(x.details)?`<button type="button" class="arrival-row-action" data-arrive="${escapeHtml(x.id)}">到貨</button>`:''}</article>`).join('');
+
   if(!shown.length)$('list').innerHTML=`<p class="empty">${items.length?'沒有符合的訂貨':'尚無訂貨紀錄'}</p>`;
   if(!detail.hidden&&editing){const card=[...$('list').querySelectorAll('button[data-id]')].find(x=>x.dataset.id===editing);if(card){card.setAttribute('aria-expanded','true');card.after(detail)}else clearView()}
   $('more').hidden=!hasMore;
@@ -116,7 +203,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   clearView();render();
   showStatus(arrivalMode?'僅篩選已讀取的訂貨，不增加雲端查詢。':'');
  };
- function clearView(){root.querySelectorAll('button[data-id][aria-expanded="true"]').forEach(x=>x.setAttribute('aria-expanded','false'));const detail=$('detail');detail.hidden=true;detail.classList.remove('inline');$('detailHome').append(detail);editing=null;$('editor').hidden=true;showDraftChoice()}
+ function clearView(){arrivalEdit=null;$('arrivalEditor').hidden=true;root.querySelectorAll('button[data-id][aria-expanded="true"]').forEach(x=>x.setAttribute('aria-expanded','false'));const detail=$('detail');detail.hidden=true;detail.classList.remove('inline');$('detailHome').append(detail);editing=null;$('editor').hidden=true;showDraftChoice()}
  async function load(reset=false){
   if(!groupId||disposed)return;
   if(loading&&!reset)return;
@@ -147,7 +234,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   if(card){card.setAttribute('aria-expanded','true');card.after($('detail'))}
   $('detail').classList.add('inline');$('detail').hidden=false;
   $('edit').onclick=()=>openEditor(id);$('closeDetail').onclick=clearView;
-  $('arrivalQuick').onclick=()=>{openEditor(id);const f=$('form').elements.namedItem('arrivedQuantity');f.focus({preventScroll:true});revealField(f);};
+  $('arrivalQuick').onclick=()=>openArrival(id);$('arrivalQuick').hidden=!canUpdate()||!arrivalOutstanding(d);
   $('copyOrder').onclick=()=>{openEditor(null,item);showStatus('已複製到新草稿，日期、到貨與狀態需重新確認。尚未送出。');};
   try{
    const history=await svc.listHistory(group,id);if(!live(check)||editing!==id||group!==groupId)return;
@@ -167,6 +254,39 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
    if(live(check)&&editing===id&&group===groupId)void readCache.put(['history','orders',group,id],{lines});
   }catch(error){if(live(check))$('history').textContent='歷史讀取失敗：'+String(error?.code||error?.message||error)}
  }
+ function openArrival(id){
+  const item=items.find(row=>row.id===id);
+  if(!item||!canUpdate()||!arrivalOutstanding(item.details)||saving)return;
+  if(!$('editor').hidden){showStatus('請先儲存或返回訂貨編輯，再登錄到貨。',true);return;}
+  clearView();arrivalEdit={item,group:groupId};const lines=orderLines(item.details);
+  $('arrivalTitle').textContent=item.details.productName+'｜'+item.details.supplierName;
+  const fields=$('arrivalFields');fields.replaceChildren();
+  for(const [i,line] of lines.entries()){
+   const label=document.createElement('label'),input=document.createElement('input');
+   label.textContent=line.productName+'：本次到貨（'+line.unit+'）';input.name='arrival-'+i;
+   input.type='number';input.inputMode='decimal';input.min='0';input.max=String(Math.max(0,line.quantity-line.arrivedQuantity));input.step='any';input.value='0';
+   label.append(input);fields.append(label);
+  }
+  $('arrivalEditor').hidden=false;if(revealControl)revealControl('saveArrival');else $('arrivalEditor').scrollIntoView({block:'start'});
+ }
+ $('cancelArrival').onclick=clearView;
+ $('arrivalForm').addEventListener('focusin',()=>{if(revealControl)revealControl('saveArrival');});
+ $('arrivalForm').onsubmit=async event=>{
+  event.preventDefault();if(!arrivalEdit||saving||!canUpdate())return;
+  const {item,group}=arrivalEdit,lines=orderLines(item.details),form=$('arrivalForm');
+  if(group!==groupId)return;
+  const amounts=lines.map((_,i)=>Number(form.elements.namedItem('arrival-'+i).value));
+  if(!amounts.some(n=>n>0)||amounts.some((n,i)=>!Number.isFinite(n)||n<0||n+lines[i].arrivedQuantity>lines[i].quantity+1e-8)){
+   showStatus('請輸入本次實際到貨，且不得大於未到數量。',true);return;
+  }
+  const arrived=lines.map((line,i)=>({...line,arrivedQuantity:Math.min(line.quantity,Number((line.arrivedQuantity+amounts[i]).toFixed(6)))}));
+  const patch={arrivedQuantity:arrived[0].arrivedQuantity,status:arrived.every(l=>l.arrivedQuantity===l.quantity)?'RECEIVED':'PARTIAL'};
+  if(arrived.length>1)patch.lineItems=arrived.slice(1);
+  saving=true;$('saveArrival').disabled=true;
+  try{await svc.update(group,item.id,patch,item.revision);if(group!==groupId||auth.currentUser?.uid!==owner)return;await load(true);showStatus('到貨已確認。');}
+  catch(error){showStatus(error?.message==='ORDER_CHANGED_RELOAD'?'這筆訂貨已有更新，請重新整理後確認，這次未覆蓋。':'到貨未確認：'+String(error?.message||error),true);}
+  finally{saving=false;$('saveArrival').disabled=false}
+ };
  function revealField(field){if($('editor').hidden||!field?.closest('form'))return;requestAnimationFrame(()=>field.scrollIntoView({block:'center',behavior:'smooth'}))}
  function addLine(line={}){
   if($('extraLines').children.length>=9){showStatus('每筆訂貨最多 10 個品號。',true);return}
@@ -199,6 +319,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   try{list=await (listVerifiedGroups?.()||groups.listGroupsFromServer())}
   catch(error){if(error?.code!=='permission-denied')throw error;await auth.currentUser?.getIdToken(true);list=await groups.listGroupsFromServer()}
   if(disposed||auth.currentUser?.uid!==owner)throw Error('ACCOUNT_CHANGED');
+  verifiedGroups=list;
   $('group').replaceChildren();
   for(const group of list){const option=document.createElement('option');option.value=group.id;option.textContent=group.name;$('group').append(option)}
   groupId=list.find(group=>group.id===defaultGroupId)?.id||list[0]?.id||'';
@@ -207,7 +328,15 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   if(!groupId){showStatus('目前沒有已加入的群組。');onGroupReady?.();return}
   onGroupReady?.();await load(true);
  }
- $('group').onchange=()=>{if(saving){$('group').value=groupId;return;}preserveOrderDraft();groupId=$('group').value;load(true)};
+ $('group').onchange=async()=>{
+  if(saving){$('group').value=groupId;return;}
+  if(quickContext&&!verifiedGroups.some(g=>g.id===$('group').value&&['ADMIN','EDITOR'].includes(g.role))){
+   $('group').value=groupId;showStatus('此群組為唯讀，請選可編輯的群組。',true);return;
+  }
+  preserveOrderDraft();groupId=$('group').value;
+  if(quickContext){const context=quickContext,done=quickDone;await load(true);if(quickContext===context)void openQuick(context,done);return;}
+  await load(true);
+ };
  $('refresh').hidden=embedded;root.querySelector('.toolbar').classList.toggle('embedded-toolbar',embedded);
  const refresh=()=>{if(saving||!$('editor').hidden){showStatus('保留未送出的訂貨，請先儲存或取消，再重新整理。');return;}return load(true)};
  $('refresh').onclick=refresh;$('new').onclick=()=>{
@@ -224,8 +353,8 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   if(saving||!$('editor').hidden){showStatus('請先儲存或返回草稿，再切換訂貨狀態。');return;}
   filter=button.dataset.filter;applyStatusFilter();prefs.view('Orders',{filter});load(true);
  });
- $('list').onclick=event=>{const button=event.target.closest('button[data-id]');if(button)void showDetail(button.dataset.id)};
- $('cancel').onclick=()=>{preserveOrderDraft();clearView();};
+ $('list').onclick=event=>{const arrival=event.target.closest('button[data-arrive]');if(arrival){openArrival(arrival.dataset.arrive);return;}const button=event.target.closest('button[data-id]');if(button)void showDetail(button.dataset.id)};
+ $('cancel').onclick=()=>{if(quickContext){const done=quickDone;closeQuick();done?.('cancelled');return;}preserveOrderDraft();clearView();};
  $('saveOrderTemplate').onclick=()=>{
   if(disposed||auth.currentUser?.uid!==owner||$('editor').hidden)return;
   const values=new FormData($('form'));
@@ -318,6 +447,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
     else await newOrder();
    }
    if(!live(check)||group!==groupId)return;
+   if(quickContext){const done=quickDone;quickContext=null;quickDone=null;container.classList.remove('show-order-quick');applyQuickOrderUI();clearView();done?.('saved');return;}
    await load(true);showStatus('訂貨已儲存，異動紀錄已寫入。');
   }catch(error){if(live(check))showStatus('儲存失敗：'+String(error?.code||error?.message||error),true)}
   finally{saving=false;$('save').disabled=false}
@@ -337,5 +467,5 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   $('detail').scrollIntoView({block:'start',behavior:'smooth'});
   return true;
  }
- return {ready,openRecord,refresh,dispose(){disposed=true;++epoch;window.removeEventListener('pagehide',saveBeforeLeave);window.visualViewport?.removeEventListener('resize',onViewport);root.replaceChildren()}};
+ return {ready,openRecord,openQuick,closeQuick,isBusy:()=>saving,refresh,dispose(){disposed=true;++epoch;window.removeEventListener('pagehide',saveBeforeLeave);window.visualViewport?.removeEventListener('resize',onViewport);root.replaceChildren()}};
 }

@@ -195,11 +195,41 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 
 @media(max-width:520px){.embedded body{padding:3px 4px 4px!important}}
 </style>
+<style id="crm-quick-forms">
+#quickEntryHeader{padding:3px 8px 5px}#quickEntryHeader>div{display:flex;align-items:center;gap:8px}#quickEntryTitle{margin:0;font-size:1.12rem}#quickEntryBack{min-height:44px}#quickEntryHeader select{font-size:16px;width:100%}
+html:is(.quick-note,.quick-task,.quick-order) #workspaceNav{display:none!important}
+html.quick-note #notesPanel .workspace-notes,html.quick-note #notesPanel .compact-note-scope,html.quick-note #localPrivateNotesPanel>#localNoteControls>:not(#localNoteForm){display:none!important}
+html.quick-note #localPrivateNotesPanel>div.row:first-child{display:none}
+html.quick-task #tasksPanel .workspace-tasks>:not(#taskForm):not(.task-scope){display:none!important}
+html.quick-task #tasksPanel #taskForm{padding:4px 8px;border:0;margin:0}
+.task-quick-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.task-quick-fields :is(input,select){width:100%;font-size:16px;min-height:44px}
+html.quick-task #taskForm h2{display:none}
+html.quick-task #taskForm>p{margin:3px 0}
+html.quick-task #taskForm #taskDetail{min-height:65px}
+.task-extra-fields summary{min-height:40px;align-content:center}
+#localPrivateRescue{display:none}
+html.private-backup-mode #localPrivateNotesPanel #localPrivateRescue{display:block}
+html.private-backup-mode #localPrivateNotesPanel #localNoteControls>:not(#localPrivateRescue){display:none!important}
+#localPrivateNotesPanel .note-card{margin:0;padding:3px 6px;border-radius:0;box-shadow:none;border:0;border-bottom:1px solid #e2e9f3}
+#localPrivateNotesPanel .note-card .note-title-button{min-height:44px;margin:0;padding:3px}
+#localPrivateNotesPanel .note-card :is(small,p){margin:1px 0 3px}
+#localPrivateNoteView>button{min-height:44px}
+#quickEntryHeader .quick-notetools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-top:4px}
+#quickEntryHeader .quick-notetools button{min-height:44px;padding:4px 2px;font-size:.81rem}
+html.quick-note:not(.quick-note-tools-open) :is(#richNoteEditor,#localNoteRich) .rn-toolbar{display:none}
+html.quick-note :is(#localNoteForm,#noteEditor) .rn-canvas{min-height:72px}
+html.quick-note #localNoteForm>.row:first-child,html.quick-note #noteEditor>h2{display:none}
+html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
+
+
+</style>
 </head><body>
 <header><div><h1>鴻繽記事與任務</h1></div><span class="pill" id="who">未登入</span></header>
 <a class="crm-return" href="/-hongbin-personal-crm-beta/">← 返回鴻繽 CRM</a><script>if(location.hash==='#crm-backup-advanced')document.querySelector('.crm-return').href='/-hongbin-personal-crm-beta/#backup';</script>
 <div id="message" class="status" role="status" aria-live="polite">準備中……</div>
 <main id="app">
+ <div id="quickEntryHeader" hidden><div><button type="button" class="alt" id="quickEntryBack">〈 返回</button><h2 id="quickEntryTitle"></h2></div><label id="quickNoteLocationLabel" hidden>儲存位置<select id="quickNoteLocation" aria-label="快速記事儲存位置"></select></label><div id="quickNoteTools" class="quick-notetools" hidden><button id="quickNotePhoto" type="button" class="alt">＋圖片</button><button id="quickNoteFile" type="button" class="alt">＋附件</button><button id="quickNoteTable" type="button" class="alt">＋表格</button><button id="quickNoteAdvanced" type="button" class="alt" aria-expanded="false">更多編輯</button></div></div>
  <div class="workspace-nav" id="workspaceNav"><div class="nav">
   <button id="tabNotes" class="active" type="button">記事</button>
   <button id="tabTasks" type="button">任務</button>
@@ -222,7 +252,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
    </div>
    <div id="notificationCenter">
     <p id="notificationStatus" class="hint" role="status" aria-live="polite">尚未讀取通知。</p>
-    <div class="row"><button class="alt" id="markNotificationsRead" type="button">全部標示已讀</button></div>
+    <div class="row"><button class="alt" id="showAllNotifications" type="button" aria-pressed="true">全部</button><button class="alt" id="showUnreadNotifications" type="button" aria-pressed="false">未讀</button><button class="alt" id="markNotificationsRead" type="button">全部標示已讀</button></div>
     <div id="notificationList"></div>
    </div>
   </div>
@@ -258,13 +288,13 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
   <div class="row"><h2>記事（私人・本機）</h2><button id="localNoteBack" class="alt" type="button">返回雲端工作區</button></div>
   <p class="hint" id="localNoteStatus" role="status" aria-live="polite"></p>
   <div id="localNoteControls" hidden>
-   <div class="row"><input id="localNoteSearch" type="search" aria-label="搜尋本機記事" placeholder="搜尋私人記事"><button id="localNoteNew" type="button">＋ 新記事</button><button id="localNoteTrash" class="alt" type="button">回收筒</button><button id="localNoteRestoreDraft" class="alt" type="button">繼續草稿</button></div>
-   <details><summary>移轉與備份</summary><p class="hint">備份存到「檔案」。匯入不覆蓋原有記事，也不刪舊雲端資料。</p>
+   <div class="row"><input id="localNoteSearch" type="search" aria-label="搜尋本機記事" placeholder="搜尋私人記事"><button id="localNoteNew" type="button">＋ 新記事</button><button id="localNoteTrash" class="alt" type="button">回收筒</button><button id="localNotePinned" class="alt" type="button" aria-pressed="false">置頂</button><button id="localNoteRestoreDraft" class="alt" type="button">繼續草稿</button></div>
+   <details id="localPrivateRescue"><summary>移轉與備份</summary><p class="hint">備份存到「檔案」。匯入不覆蓋原有記事，也不刪舊雲端資料。</p>
     <button class="alt" id="localNoteLegacy" type="button">一次讀取舊雲端記事</button>
     <button class="alt" id="localNoteBackup" type="button">下載私人記事備份</button>
     <label>匯入本人的主備份（可一併選附件分檔）<input id="localNoteImport" type="file" multiple accept=".json,application/json"></label>
    </details>
-   <div id="localNoteList"></div>
+   <div id="localNoteList"></div><section id="localPrivateNoteView" hidden aria-label="私人記事詳細"></section>
    <form id="localNoteForm" hidden>
     <div class="row"><button type="button" id="localNoteSaveTemplate" class="alt">存成常用範本</button><button type="button" id="localNoteApplyTemplate" class="alt">套用記事範本</button></div><label>標題<input id="localNoteTitle" maxlength="120"></label><div id="localNoteRich"></div><textarea id="localNoteContent" maxlength="30000" hidden></textarea>
     <label>本機附件<input id="localNoteFile" type="file" multiple></label><div id="localNoteAttachments"></div><p class="hint" id="localLegacyAttachmentInfo"></p>
@@ -285,18 +315,17 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
    <details hidden><summary>進階：核對延期紀錄讀取</summary><div class="row" style="margin:12px 0"><button id="verifyTaskV3Read" type="button" class="alt">核對伺服器讀取權限</button></div><p id="verifyTaskV3Status" class="hint" role="status" aria-live="polite">尚未核對。</p></details>
    
    <form id="taskForm" hidden>
-    <h2 style="margin-top:18px">發布新任務</h2><p id="taskDraftStatus" class="hint" role="status"></p><div class="row"><button type="button" id="discardTaskLocalDraft" class="alt" hidden>捨棄本機草稿</button><button type="button" id="taskSaveTemplate" class="alt">存成常用範本</button><button type="button" id="taskApplyTemplate" class="alt">套用任務範本</button></div>
+    <h2 style="margin-top:18px">發布新任務</h2><p id="taskDraftStatus" class="hint" role="status"></p>
     <label for="taskTitle">任務名稱（必填）</label><input id="taskTitle" maxlength="120" placeholder="例如：確認樣品進度" required>
-    <label for="taskDetail">任務說明（選填）</label><textarea id="taskDetail" maxlength="3000" placeholder="要處理的內容"></textarea>
-    <label for="taskAssignee">執行人或所有成員</label><select id="taskAssignee"><option value="">所有成員皆可執行</option></select>
-    <label for="taskExecuteDate">預定執行日期（選填）</label><input id="taskExecuteDate" type="date">
-    <label for="taskDue">截止日期（選填）</label><input id="taskDue" type="date">
+    
+    <div class="task-quick-fields"><div><label for="taskAssignee">指派成員</label><select id="taskAssignee"><option value="">所有成員皆可執行</option></select></div><div><label for="taskDue">完成期限</label><input id="taskDue" type="date"></div></div>
+    <label for="taskDetail">任務說明（選填）</label><textarea id="taskDetail" maxlength="3000" placeholder="要處理的內容"></textarea><details class="task-extra-fields"><summary>更多設定</summary><label for="taskExecuteDate">預定執行日期（選填）</label><input id="taskExecuteDate" type="date"><div class="row"><button type="button" id="discardTaskLocalDraft" class="alt" hidden>捨棄本機草稿</button><button type="button" id="taskSaveTemplate" class="alt">存成常用範本</button><button type="button" id="taskApplyTemplate" class="alt">套用任務範本</button></div></details>
     <p class="hint">任務發布後會保留紀錄，發布前請確認內容。</p>
     <div class="row" style="margin-top:12px"><button type="submit" id="taskPublish" disabled>發布任務</button><button id="cancelTaskForm" class="alt" type="button">取消</button></div>
    </form>
   </div>
  </section>
- <section id="settingsPanel"><div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
+ <section id="settingsPanel"><div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="quickNotePreference" hidden><summary>快速記事偏好</summary><label>預設儲存位置<select id="defaultQuickNoteLocation"></select></label></details><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
    <label for="crmViewDensity">顯示密度</label><select id="crmViewDensity"><option value="standard">標準</option><option value="compact">緊湊</option></select>
@@ -382,9 +411,9 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 <button class="back-top alt" id="backTop" type="button" aria-label="回到頁首">↑ 頁首</button>
 <script type="module">
 import {createReadCache} from "./crm-offline-read-cache.mjs";
-import {mountPrivateNotes} from "./crm-private-notes-ui.mjs?v=20261208-refine1";
+import {mountPrivateNotes} from "./crm-private-notes-ui.mjs?v=20261208-flow6";
 import {readPrivateNotesArchive} from "./crm-private-notes-transfer.mjs";
-import {renderOfflineWorkspace} from "./crm-offline-browser.mjs?v=20261208-refine3";
+import {cachedWorkspaceIndex,cachedWorkOverview,renderOfflineWorkspace} from "./crm-offline-browser.mjs?v=20261208-flow6";
 import {scopedTaskDrafts} from './crm-task-drafts.mjs?v=20261208-refine2';
 import {offlineAttachments} from './crm-offline-attachments.mjs?v=20261208-refine3';
 import {localPreferences} from "./crm-local-preferences.mjs";
@@ -403,7 +432,7 @@ import {notebookRoleLabel} from './firebase-notebook-scope.mjs';
 import {taskService,taskCanComplete} from './firebase-task-service.mjs?v=20261021-paging';
 import {taskExtensionService} from './firebase-task-extension-service.mjs';
 import {ownerMemberService,isRootOwnerIdentity,ROOT_OWNER_EMAIL} from './firebase-owner-member-service.mjs';
-import {cloudNotificationController} from './firebase-cloud-notification-ui.mjs?v=20261208-refine1';
+import {cloudNotificationController} from './firebase-cloud-notification-ui.mjs?v=20261208-flow6';
 import {attachInstalledCRMPushBridge} from './firebase-installed-crm-push-bridge.mjs';
 import {verifyLiveReadDenials} from './firestore-live-denial-probes.mjs';
 import {verifyOwnerSubscriptionWrite} from './firestore-push-write-probe.mjs';
@@ -553,7 +582,7 @@ function clearOrders(){
  $('ordersLoading').textContent='訂貨資料載入中……';$('ordersLoading').hidden=false;
 }
 function loadOrdersModule(){
- if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-layout5')
+ if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-flow6')
   .catch(error=>{ordersModulePromise=null;throw error});
  return ordersModulePromise;
 }
@@ -566,7 +595,7 @@ async function ensureOrders(){
   try{
    const module=await loadOrdersModule();
    if(generation!==ordersGeneration||!authenticated||!auth?.currentUser)return;
-   instance=module.mountOrdersWorkspace({container:$('ordersMount'),embedded:document.documentElement.classList.contains('embedded'),db,sdk,auth,groups,listVerifiedGroups:verifiedOrderGroups,defaultGroupId:readDefaultNotebook(localStorage,uid,'orders'),
+   instance=module.mountOrdersWorkspace({container:$('ordersMount'),embedded:document.documentElement.classList.contains('embedded'),revealControl:window.parent!==window?id=>window.parent.postMessage({type:'HONBIN_REVEAL_ORDER_CONTROL',id},location.origin):null,db,sdk,auth,groups,listVerifiedGroups:verifiedOrderGroups,defaultGroupId:readDefaultNotebook(localStorage,uid,'orders'),
      onGroupReady:()=>{if(generation===ordersGeneration)$('ordersLoading').hidden=true}});
    ordersUi=instance;await instance.ready;
    if(generation===ordersGeneration)$('ordersLoading').hidden=true;
@@ -636,6 +665,7 @@ async function readLegacyPrivateNotes(){
 }
 const localPrivate=mountPrivateNotes({root:$('localPrivateNotesPanel'),currentUid:privateAccount,connected:()=>navigator.onLine,readLegacy:readLegacyPrivateNotes});
 function openLocalPrivate(){
+  document.documentElement.classList.remove('private-backup-mode');
   tab(authenticated?'Notes':'Settings');localPrivateMode=true;updateConnectivityNotice();resumeLocalAfterAuth=!privateAccount();
   for(const id of ['notesPanel','tasksPanel','ordersPanel','notificationOverview','settingsPanel'])$(id).hidden=true;
   $('notificationCenter').hidden=true;$('workspaceNav').hidden=true;
@@ -650,6 +680,23 @@ function advertiseDraftIdentity(){
 window.addEventListener('message',event=>{
  if(window.parent===window||event.source!==window.parent||event.origin!==location.origin||!document.documentElement.classList.contains('embedded'))return;
  if(event.data?.type==='HONBIN_QUERY_QUOTE_DRAFT_IDENTITY')advertiseDraftIdentity();
+ if(event.data?.type==='HONBIN_HOME_SUMMARY_ONLY')void sendCachedHomeSummary();
+ if(event.data?.type==='HONBIN_GLOBAL_CACHED_SEARCH')void cachedGlobalSearch(event.data);
+ if(event.data?.type==='HONBIN_OPEN_GLOBAL_RECORD')void openGlobalCachedRecord(event.data);
+ if(event.data?.type==='HONBIN_HOME_OPEN_VIEW'){
+  const v=({notes:'Notes',tasks:'Tasks',orders:'Orders',notifications:'Notifications'})[event.data.tab];
+  if(v&&typeof v==='string')tab(v);
+ }
+ if(event.data?.type==='HONBIN_QUICK_ENTRY'){
+  const {id,kind,context}=event.data;if(/^[0-9a-f-]{36}$/.test(id||'')&&['note','task','order'].includes(kind)){
+   if(id===activeQuick?.id){replyQuick('HONBIN_QUICK_READY',id);return;}
+   queuedQuick={id,kind,context:context&&typeof context==='object'?context:{}};void launchQueuedQuick();
+  }
+ }
+ if(event.data?.type==='HONBIN_QUICK_CANCEL'){
+  if(queuedQuick?.id===event.data.id)queuedQuick=null;
+  if(activeQuick?.id===event.data.id)cancelQuickFlow(false);
+ }
  if(event.data?.type==='HONBIN_OPEN_CACHED_WORKSPACE_SEARCH'){
   const query=typeof event.data.query==='string'?event.data.query.slice(0,100):'';
   pendingQuickWorkspace={query,at:Date.now()};void openPendingCachedSearch();
@@ -658,15 +705,198 @@ window.addEventListener('message',event=>{
   backupHostRequested=false;openLocalPrivate();
   window.parent.postMessage({type:'HONBIN_LOCAL_PRIVATE_READY',version:1},location.origin);
  }
+ if(event.data?.type==='HONBIN_OPEN_PRIVATE_BACKUP'){
+  backupHostRequested=true;openLocalPrivate();document.documentElement.classList.add('private-backup-mode');
+  $('localPrivateRescue').open=true;
+  window.parent.postMessage({type:'HONBIN_BACKUP_READY',version:1},location.origin);
+ }
  if(event.data?.type==='HONBIN_OPEN_BACKUP_WORKSPACE'){
+  document.documentElement.classList.remove('private-backup-mode');
   backupHostRequested=true;resumeLocalAfterAuth=false;tab('Settings');
   window.parent.postMessage({type:'HONBIN_BACKUP_READY',version:1},location.origin);
  }
  if(event.data?.type==='HONBIN_OPEN_SHARED_WORKSPACE'){
+  document.documentElement.classList.remove('private-backup-mode');
   const leaveBackup=backupHostRequested;backupHostRequested=false;
   if(localPrivateMode||leaveBackup){resumeLocalAfterAuth=false;if(!reopenSharedAfterOfflinePrivate())tab(authenticated?'Notes':'Settings');}
  }
 });
+let queuedQuick=null,activeQuick=null,globalRecordOrigin=false,globalCacheEpoch=0;
+function orderQuickSeed(q){
+ const clean=(value,length)=>typeof value==='string'?value.slice(0,length):'';
+ return {
+  customer:clean(q.customer,130),
+  product:q.product?{name:clean(q.product.name,120),model:clean(q.product.model,120),unit:clean(q.product.unit,20),supplier:clean(q.product.supplier,120)}:null,
+  customers:Array.isArray(q.customers)?q.customers.slice(0,1250).filter(Array.isArray).map(v=>[clean(v[0],130),clean(v[1],80)]):[],
+  products:Array.isArray(q.products)?q.products.slice(0,2500).filter(Array.isArray).map(v=>[clean(v[0],120),clean(v[1],120),clean(v[2],20),clean(v[3],120),clean(v[4],130)]):[]
+ };
+}
+function replyQuick(type,id,result=null){
+ if(window.parent!==window)window.parent.postMessage({type,id,result},location.origin);
+}
+function hideQuickHeader(){
+ $('quickEntryHeader').hidden=true;$('quickNoteLocationLabel').hidden=true;$('quickNoteTools').hidden=true;$('quickNoteAdvanced').setAttribute('aria-expanded','false');
+ document.documentElement.classList.remove('quick-note','quick-note-tools-open','quick-task','quick-order');
+}
+function closeQuickFlow(result,notify=true){
+ if(!activeQuick)return;
+ const {id}=activeQuick;activeQuick=null;hideQuickHeader();
+ if(notify)replyQuick('HONBIN_QUICK_FINISHED',id,result);
+}
+function cancelQuickFlow(notify=true){
+ if(!activeQuick)return;
+ if(activeQuick.kind==='task'&&taskPublishSubmitting)return;
+ if(activeQuick.kind==='order'&&ordersUi?.isBusy?.())return;
+ if(activeQuick.kind==='note'&&localPrivateMode){if(notify){$('localNoteCancel').click();return;}localPrivate.hide();localPrivateMode=false;}
+ if(activeQuick.kind==='note'&&!$('noteEditor').hidden){void saveDraft();clearEditor();}
+ if(activeQuick.kind==='task'){saveTaskDraft();setTaskForm(false);}
+ if(activeQuick.kind==='order')ordersUi?.closeQuick?.();
+ closeQuickFlow('cancelled',notify);
+}
+$('quickEntryBack').onclick=()=>cancelQuickFlow();
+function quickFilePicker(imagesOnly){
+ const input=$(localPrivateMode?'localNoteFile':'noteAttachmentFiles');
+ input.accept=imagesOnly?'image/*':'';input.click();
+}
+$('quickNotePhoto').onclick=()=>quickFilePicker(true);
+$('quickNoteFile').onclick=()=>quickFilePicker(false);
+$('quickNoteTable').onclick=()=>{
+ const root=$(localPrivateMode?'localNoteRich':'richNoteEditor');
+ [...root.querySelectorAll('button')].find(b=>b.textContent.trim()==='▦ 表格')?.click();
+};
+$('quickNoteAdvanced').onclick=()=>{
+ const changed=document.documentElement.classList.toggle('quick-note-tools-open');
+ $('quickNoteAdvanced').setAttribute('aria-expanded',String(changed));
+};
+const writableQuickGroups=()=>groupItems.filter(g=>['ADMIN','EDITOR'].includes(g.role));
+const notePreferenceKey=()=>privateAccount()?'honbin-crm-quick-note-location:'+privateAccount():'';
+function updateQuickNoteLocation(select){
+ const chosen=select.value;select.replaceChildren(new Option('私人記事（本機）','private'));
+ for(const g of writableQuickGroups())select.add(new Option(g.name,g.id));
+ if([...select.options].some(o=>o.value===chosen))select.value=chosen;
+}
+function refreshQuickPreference(){
+ const key=notePreferenceKey();$('quickNotePreference').hidden=!key;if(!key)return;
+ const select=$('defaultQuickNoteLocation');updateQuickNoteLocation(select);
+ try{const requested=localStorage.getItem(key);select.value=[...select.options].some(o=>o.value===requested)?requested:'private';}catch{select.value='private';}
+}
+$('defaultQuickNoteLocation').onchange=()=>{const key=notePreferenceKey();try{if(key)localStorage.setItem(key,$('defaultQuickNoteLocation').value);}catch{say('本機未能保留選擇。');}};
+function quickNoteForm(where,seed){
+ const which=activeQuick?.id;if(!which)return false;
+ const select=$('quickNoteLocation');select.value=where;
+ if(where==='private'){
+  if(!privateAccount())return false;
+  openLocalPrivate();
+  return localPrivate.quickStart(result=>{if(activeQuick?.id===which)closeQuickFlow(result);},seed);
+ }
+ const target=writableQuickGroups().find(g=>g.id===where);if(!target||!authenticated)return false;
+ tab('Notes');selected=target;$('group').value=where;$('mode').value='SHARED';$('groupWrap').hidden=false;
+ $('newNote').disabled=!mayWrite();if(!mayWrite())return false;
+ const noteCtx=context(),ss=session();
+ openEditor();
+ if(seed){setNoteContent(seed);void saveDraft();}
+ if(noteCtx&&drafts)void drafts.read(noteCtx).then(saved=>{
+  if(activeQuick?.id!==which||scope().groupId!==target.id||!saved||saved.active||$('noteEditor').hidden||$('noteTitle').value||$('noteContent').value&&$('noteContent').value!==seed)return;
+  check(ss);
+  $('noteTitle').value=saved.title||'';setNoteContent(saved.content||'');pendingId=saved.pendingCreateId||null;
+ }).catch(()=>{});
+ return true;
+}
+$('quickNoteLocation').onchange=async()=>{
+ if(activeQuick?.kind!=='note')return;
+ const next=$('quickNoteLocation').value,prior=activeQuick.where;
+ if(next===prior)return;
+ if(!localPrivateMode&&!$('noteEditor').hidden)await saveDraft();
+ if(quickNoteForm(next,''))activeQuick.where=next;else{$('quickNoteLocation').value=prior;say('目前無法編輯這本共用記事簿。');}
+};
+async function launchQueuedQuick(){
+ if(!queuedQuick||activeQuick)return;
+ const request=queuedQuick;
+ if(request.kind==='note'&&!privateAccount()||request.kind!=='note'&&!authenticated)return;
+ const q=request.context,c=orderQuickSeed(q);queuedQuick=null;
+ activeQuick={id:request.id,kind:request.kind,where:''};
+ const label=({note:'快速記事',task:'快速任務',order:'快速訂貨'})[request.kind];
+ $('quickEntryTitle').textContent=label;$('quickEntryHeader').hidden=false;
+ document.documentElement.classList.add('quick-'+request.kind);
+ try{
+  if(request.kind==='note'){
+   const select=$('quickNoteLocation');updateQuickNoteLocation(select);let preferred='private';
+   try{preferred=localStorage.getItem(notePreferenceKey())||'private';}catch{}
+   const where=[...select.options].some(o=>o.value===preferred)?preferred:'private';
+   $('quickNoteLocationLabel').hidden=false;$('quickNoteTools').hidden=false;activeQuick.where=where;
+   if(!quickNoteForm(where,c.customer?'客戶：'+c.customer+'\n':''))throw Error('請先核對本人記事權限。');
+  }else if(request.kind==='task'){
+   const preferred=readDefaultNotebook(localStorage,uid,'tasks');
+   taskSelected=groupItems.find(g=>g.id===preferred)||taskSelected||groupItems[0]||null;
+   if(!taskSelected)throw Error('尚無可發布任務的共用群組。');
+   tab('Tasks',{skipTaskLoad:true});
+   $('taskGroup').value=taskSelected.id;ensureTaskAssigneeChoices();
+   $('taskPublish').disabled=!TASK_RULES_ENABLED||!(TASK_V3_RULES_ENABLED||['ADMIN','EDITOR'].includes(taskSelected.role));
+   $('toggleTaskForm').hidden=false;
+   setTaskForm(false);$('toggleTaskForm').click();
+   if(c.customer&&!$('taskDetail').value){$('taskDetail').value='客戶：'+c.customer+'\n';saveTaskDraft();}
+  }else{
+   tab('Orders',{fromNotification:true});
+   await ensureOrders();
+   if(activeQuick?.id!==request.id)return;
+   if(!await ordersUi?.openQuick?.(c,result=>{if(activeQuick?.id===request.id)closeQuickFlow(result);}))throw Error('尚無可用的訂貨群組。');
+  }
+  replyQuick('HONBIN_QUICK_READY',request.id);
+ }catch(error){
+  say(String(error?.message||error));closeQuickFlow('unavailable',false);
+ }
+}
+async function globalCacheScope(){
+ const account=privateAccount(),generation=epoch;if(!account)return null;
+ const snapshots=await crmReadCache.list();if(account!==privateAccount()||generation!==epoch)return null;
+ const proof=snapshots.find(row=>row.scope.length===1&&row.scope[0]===verifiedSessionScope[0]);
+ if(!navigator.onLine&&!verifyOfflineSession(proof,auth.currentUser))return null;
+ if(navigator.onLine&&document.documentElement.classList.contains('crm-rechecking'))return null;
+ const allowed=navigator.onLine?groupItems:proof.value.groups;
+ return {account,generation,proof,snapshots,allowed};
+}
+function normalizeCachedTerm(value){return String(value||'').normalize('NFKC').trim().toLocaleLowerCase('zh-Hant');}
+async function cachedGlobalSearch(request){
+ const generation=++globalCacheEpoch,query=normalizeCachedTerm(request.query).slice(0,100);
+ if(!Number.isSafeInteger(request.ticket)||!query)return;
+ const scope=await globalCacheScope();
+ if(!scope||generation!==globalCacheEpoch||scope.account!==privateAccount()||scope.generation!==epoch)return;
+ const records=cachedWorkspaceIndex(scope.snapshots,scope.allowed),mode=request.mode;
+ const results=records.filter(r=>(mode==='all'||mode===r.kind)&&normalizeCachedTerm(r.title+' '+r.info+' '+r.groupName).includes(query)).slice(0,45)
+  .map(({id,kind,group,title})=>({id,kind,group,title}));
+ window.parent.postMessage({type:'HONBIN_GLOBAL_CACHED_RESULTS',ticket:request.ticket,rows:results,at:records.reduce((n,x)=>Math.max(n,x.at),0)},location.origin);
+}
+async function openGlobalCachedRecord(request){
+ const {kind,group,id}=request;
+ if(!['notes','tasks','orders'].includes(kind)||!['string'].includes(typeof group)||!/^[A-Za-z0-9_-]{1,150}$/.test(group)||typeof id!=='string'||!/^[A-Za-z0-9_-]{1,150}$/.test(id))return;
+ const scope=await globalCacheScope();if(!scope||!cachedWorkspaceIndex(scope.snapshots,scope.allowed).some(r=>r.kind===kind&&r.group===group&&r.id===id))return;
+ globalRecordOrigin=true;
+ if(!navigator.onLine){tab('Settings');await loadOfflineWorkspace(scope.account,scope.proof,scope.generation,'', {kind,group,id});return;}
+ const previous=location.pathname+location.search+location.hash,url=new URL(location.href),tabName={notes:'Notes',tasks:'Tasks',orders:'Orders'}[kind];
+ url.searchParams.set('tab',tabName);url.searchParams.set('groupId',group);
+ url.searchParams.set(({notes:'noteId',tasks:'taskId',orders:'orderId'})[kind],id);
+ try{history.replaceState(null,'',url.pathname+url.search+url.hash);await openPushDeepLink();}
+ catch(error){say('無法開啟此筆資料：'+String(error?.message||error));}
+ finally{history.replaceState(null,'',previous);}
+}
+async function sendCachedHomeSummary(){
+ const send=summary=>window.parent!==window&&window.parent.postMessage({type:'HONBIN_HOME_SUMMARY',summary},location.origin);
+ if(!privateAccount())return send({});
+ const account=privateAccount(),generation=epoch,snapshots=await crmReadCache.list();if(account!==privateAccount()||generation!==epoch)return;
+ let verified=groupItems,confirmedAt=0;
+ if(!navigator.onLine){
+  const proof=await crmReadCache.get(verifiedSessionScope);if(account!==privateAccount()||generation!==epoch)return;
+  if(!verifyOfflineSession(proof,auth.currentUser))return send({});
+  verified=proof.value.groups;confirmedAt=proof.at;
+ }
+ const rows=cachedWorkspaceIndex(snapshots,verified);
+ const today=taipeiDateKey(),base=cachedWorkOverview(rows,account,today);
+ const open=rows.filter(r=>r.kind==='tasks'&&r.item.status==='OPEN'&&r.item.assignedUid===account).length;
+ const orders=rows.filter(r=>r.kind==='orders'&&['ORDERED','PARTIAL'].includes(r.item.details?.status)).length;
+ const at=rows.reduce((n,row)=>Math.max(n,row.at),confirmedAt);
+ const badge=$('notificationCount');
+ send({open:at?open:null,orders:at?orders:null,overdue:at?base.overdueTasks:null,unread:badge.hidden?(authenticated?0:null):Number(badge.textContent)||0,at});
+}
 const isNoteAttachment=line=>!!(attachmentLine(line)||photoLine(line));
 const richEditor=createRichEditor({root:$('richNoteEditor'),source:$('noteContent'),onChange:saveDraft,isAttachment:isNoteAttachment,attachmentLabel:line=>attachmentLine(line)?.name||'Google Drive 照片',canPaste:()=>mayWrite()&&!attachmentUploadBusy&&!busy,onPasteFiles:queueClipboardImages});
 function setNoteContent(value){$('noteContent').value=value;richEditor.load(value)}
@@ -694,8 +924,11 @@ function closeCloudRecord(restorePanel=true){
  if(restorePanel)$(view.kind==='note'?'notesPanel':'tasksPanel').hidden=false;
 }
 function showCloudRecord({kind,item,body,canEdit,onEdit}){
+ let returnY=window.scrollY||0;
+ if(cloudView?.kind===kind&&cloudView?.item.id===item.id)returnY=cloudView.returnY;
+ else if(window.parent!==window&&document.documentElement.classList.contains('embedded'))try{returnY=window.parent.scrollY||0;}catch{}
  closeCloudRecord();clearEditor();
- cloudView={kind,item,body,home:body.parentNode,canEdit,onEdit,editing:false,inputSnapshot:[]};
+ cloudView={kind,item,body,home:body.parentNode,canEdit,onEdit,editing:false,inputSnapshot:[],returnY};
  $('notesPanel').hidden=true;$('tasksPanel').hidden=true;
  $('cloudRecordView').dataset.mode='view';
  $('cloudRecordMode').textContent='資料檢視 · 唯讀';
@@ -739,13 +972,13 @@ async function offlineAttachmentReader(account,record,file){
  if(!allowed()||!thumb)return null;
  const blob=await thumb.blob();return allowed()?{blob,thumbnail:true}:null;
 }
-async function loadOfflineWorkspace(account,verified,generation,initialQuery=''){
+async function loadOfflineWorkspace(account,verified,generation,initialQuery='',initialRecord=null){
  if(!verifyOfflineSession(verified,auth?.currentUser)||generation!==epoch||auth?.currentUser?.uid!==account||navigator.onLine)return;
  const snapshots=await crmReadCache.list();
  if(generation!==epoch||auth?.currentUser?.uid!==account||navigator.onLine)return;
  $('offlineSessionSummary')?.remove();
  const panel=document.createElement('section');panel.id='offlineSessionSummary';
- renderOfflineWorkspace({root:panel,snapshots,initialQuery,verifiedGroups:verified.value.groups,verifiedAt:verified.at,stillAllowed:()=>!navigator.onLine&&generation===epoch&&auth?.currentUser?.uid===account&&verifyOfflineSession(verified,auth.currentUser),readCachedAttachment:(record,file)=>offlineAttachmentReader(account,record,file)});
+ renderOfflineWorkspace({root:panel,snapshots,initialQuery,initialRecord,verifiedGroups:verified.value.groups,verifiedAt:verified.at,stillAllowed:()=>!navigator.onLine&&generation===epoch&&auth?.currentUser?.uid===account&&verifyOfflineSession(verified,auth.currentUser),readCachedAttachment:(record,file)=>offlineAttachmentReader(account,record,file)});
  $('settingsPanel').prepend(panel);
 }
 function openWorkOverview(initialQuery=''){return run(async()=>{
@@ -930,12 +1163,17 @@ function editCloudRecord(){
  $('cloudRecordEdit').hidden=true;$('cloudRecordBack').textContent='取消編輯';scrollCloudRecord();
 }
 function backCloudRecord(){
+ if(globalRecordOrigin&&!cloudView?.editing&&window.parent!==window){globalRecordOrigin=false;closeCloudRecord();window.parent.postMessage({type:'HONBIN_GLOBAL_RETURN'},location.origin);return;}
  if(cloudView?.editing){
   restoreTaskInputs();cloudView.editing=false;cloudView.inputSnapshot=[];
   $('cloudRecordView').dataset.mode='view';$('cloudRecordMode').textContent='資料檢視 · 唯讀';
   $('cloudRecordEdit').hidden=!cloudView.canEdit;$('cloudRecordBack').textContent='返回列表';return;
  }
- closeCloudRecord();
+ const returnY=cloudView?.returnY;closeCloudRecord();
+ if(Number.isFinite(returnY))requestAnimationFrame(()=>{
+  if(window.parent!==window&&document.documentElement.classList.contains('embedded'))window.parent.postMessage({type:'HONBIN_RESTORE_LIST_SCROLL',top:Math.max(0,returnY)},location.origin);
+  else window.scrollTo({top:Math.max(0,returnY),behavior:'instant'});
+ });
 }
 function taskEditAllowed(item){return cloudView?.kind==='task'&&cloudView.item.id===item.id&&cloudView.editing===true}
 function taskEditControls(...nodes){const box=mk('div');box.dataset.taskEdit='';box.append(...nodes);if(cloudView?.editing)for(const el of box.querySelectorAll('input,textarea,select'))cloudView.inputSnapshot.push([el,el.value,el.checked]);return box}
@@ -1078,7 +1316,7 @@ let groupReadFlight=null;
 async function loadGroups(verified){
  const s=session();let flight=groupReadFlight;if(!Array.isArray(verified)&&(!flight||flight.uid!==s.uid||flight.epoch!==s.epoch)){flight={...s,promise:Promise.resolve().then(()=>groups.listGroupsFromServer())};groupReadFlight=flight;const clear=()=>{if(groupReadFlight===flight)groupReadFlight=null};flight.promise.then(clear,clear)}const all=Array.isArray(verified)?verified:await flight.promise;check(s);groupItems=all;
  selected=all.find(g=>g.id===selected?.id)||all.find(g=>g.id===readDefaultNotebook(localStorage,uid))||all[0]||null;
- renderDefaultNotebook();
+ renderDefaultNotebook();if(verifiedPrivateUid)refreshQuickPreference();
  const select=$('group');select.replaceChildren();
  for(const g of all){const o=mk('option',g.name);o.value=g.id;select.append(o)}
  if(selected)select.value=selected.id;
@@ -2066,7 +2304,7 @@ $('toggleTaskForm').onclick=()=>{
  }
 
 };
-$('cancelTaskForm').onclick=()=>{if(!taskPublishSubmitting){saveTaskDraft();setTaskForm(false)}};
+$('cancelTaskForm').onclick=()=>{if(!taskPublishSubmitting){saveTaskDraft();setTaskForm(false);if(activeQuick?.kind==='task')closeQuickFlow('cancelled');}};
 async function changeNoteMode(mode){
  if(!authenticated)return;
  if($('mode').value===mode){if(focusedNote)await run(reload);return}
@@ -2124,6 +2362,7 @@ $('retireNotebook').onclick=()=>run(async()=>{
 $('taskGroup').onchange=()=>run(async()=>{
  saveTaskDraft();setTaskForm(false);taskDraftGroup='';$('taskForm').reset();
  taskSelected=groupItems.find(g=>g.id===$('taskGroup').value)||null;
+ if(activeQuick?.kind==='task'&&taskSelected){ensureTaskAssigneeChoices();$('taskPublish').disabled=!TASK_RULES_ENABLED||!(TASK_V3_RULES_ENABLED||['ADMIN','EDITOR'].includes(taskSelected.role));$('toggleTaskForm').click();return;}
  $('taskScopeHint').textContent=taskSelected?'目前任務群組：'+taskSelected.name+'｜你的身分：'+notebookRoleLabel(taskSelected.role):'目前沒有可使用的多人群組。';
  await loadTasks();
  say(taskSelected?'已切換任務群組：'+taskSelected.name:'尚未選擇任務群組。');
@@ -2197,7 +2436,7 @@ $('discardClipboardImages').onclick=()=>{if(clipboardImages.length&&confirm('捨
 $('uploadNoteAttachments').onclick=uploadSelectedAttachments;
 $('noteAttachmentFiles').onchange=uploadSelectedAttachments;
 $('addNotePhoto').onclick=()=>{try{if($('mode').value!=='SHARED'||!mayWrite())throw Error('只有共用記事的編輯者可加入照片');setNoteContent(addDrivePhoto($('noteContent').value,$('notePhotoUrl').value));$('notePhotoUrl').value='';saveDraft();$('noteTiming').textContent='已加入照片連結；按「儲存」後共用成員才會看到。';}catch(error){say(String(error?.message||error))}};
-$('closeNote').onclick=async()=>{if(clipboardImages.length&&!confirm('尚有貼上圖片未上傳，返回將捨棄這些圖片，確定？'))return;const ss=session();if(await saveDraft()!==true){say('草稿尚未確認保存，請先保留編輯畫面。');return}check(ss);const origin=noteEditOrigin;clearEditor();if(origin)openNoteView(origin);void restoreDraft().catch(()=>{});};
+$('closeNote').onclick=async()=>{if(activeQuick?.kind==='note'&&!clipboardImages.length){if(await saveDraft())closeQuickFlow('cancelled');return;}if(clipboardImages.length&&!confirm('尚有貼上圖片未上傳，返回將捨棄這些圖片，確定？'))return;const ss=session();if(await saveDraft()!==true){say('草稿尚未確認保存，請先保留編輯畫面。');return}check(ss);const origin=noteEditOrigin;clearEditor();if(origin)openNoteView(origin);void restoreDraft().catch(()=>{});};
 $('saveNote').onclick=()=>run(async()=>{
  if(!mayWrite())throw Error('READ_ONLY');if(clipboardImages.length)throw Error('尚有貼上圖片未上傳，請先按上傳／重試。');const s=session(),sc=scope(),title=$('noteTitle').value,content=$('noteContent').value;
  if(!drafts)throw Error('LOCAL_DRAFT_UNAVAILABLE');
@@ -2212,7 +2451,7 @@ $('saveNote').onclick=()=>run(async()=>{
     await notes.create({...sc,noteId:pendingId,title,content});
   check(s);const cloud=Date.now()-t-local;
   await drafts.remove(context());check(s);
-  availableNoteDraft=null;$('resumeNoteDraft').hidden=true;$('deleteNoteDraft').hidden=true;clearEditor();await loadNotes();check(s);
+  availableNoteDraft=null;$('resumeNoteDraft').hidden=true;$('deleteNoteDraft').hidden=true;clearEditor();if(activeQuick?.kind==='note'){closeQuickFlow('saved');void sendCachedHomeSummary();return;}await loadNotes();check(s);
   const saved=items.find(x=>x.id===savedId);if(saved)openNoteView(saved);
   say('儲存成功，版本 '+result.version+'。');
   $('noteTiming').textContent='本機 '+(local/1000).toFixed(1)+' 秒｜雲端 '+(cloud/1000).toFixed(1)+' 秒｜總計 '+((Date.now()-t)/1000).toFixed(1)+' 秒';
@@ -2268,6 +2507,7 @@ $('taskForm').onsubmit=e=>{e.preventDefault();
    if(!result)return;
    taskDraftGroup='';
    $('taskForm').reset();
+   if(activeQuick?.kind==='task'){setTaskForm(false);closeQuickFlow('saved');void sendCachedHomeSummary();return;}
    setTaskForm(false);
    taskStatus='OPEN';taskPageIndex=0;taskPageData=null;taskFocused=false;
    $('taskSearch').value='';$('taskSearchField').value='all';
@@ -2447,7 +2687,7 @@ async function start(){
      location.reload();
     },{once:true});
     if(resumeLocalAfterAuth)openLocalPrivate();
-    if(pendingQuickWorkspace)void openPendingCachedSearch();
+    if(pendingQuickWorkspace)void openPendingCachedSearch();if(queuedQuick)void launchQueuedQuick();void sendCachedHomeSummary();
     say('目前離線，恢復網路後將重新核對權限。');return;
    }
    $('app').hidden=false;tab('Settings');$('identity').textContent='離線，尚未核對帳號';
@@ -2545,7 +2785,7 @@ async function start(){
     },
     onStatus:say
    });
-   cloudNotifier.start();if(pendingQuickWorkspace)void openPendingCachedSearch();
+   cloudNotifier.start();refreshQuickPreference();if(queuedQuick)void launchQueuedQuick();if(pendingQuickWorkspace)void openPendingCachedSearch();void sendCachedHomeSummary();
   }catch(e){
    if(generation!==epoch)return;uid='';verifiedPrivateUid='';localPrivate.resetAccount();authenticated=false;advertiseDraftIdentity();$('app').hidden=false;tab('Settings');
    if(e?.code==='permission-denied'){

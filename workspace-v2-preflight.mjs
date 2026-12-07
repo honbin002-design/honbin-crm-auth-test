@@ -85,7 +85,7 @@ assert.ok(readFileSync('push-sw.js','utf8').includes(ordersEntry),'offline cache
 assert.doesNotMatch(page,/id="ordersFrame"/);
 const ordersUi=readFileSync('orders-workspace-ui.mjs','utf8');
 assert(ordersUi.includes('card.after($(\'detail\'))'));
-assert(ordersUi.includes('供應商 ${escapeHtml(x.details.supplierName)} · 訂貨 ${escapeHtml(x.details.quantity)}'));
+assert(ordersUi.includes('${escapeHtml(x.details.supplierName)} · ${escapeHtml(x.details.quantity)} ${escapeHtml(x.details.unit)}'));assert(ordersUi.includes('訂貨 ${escapeHtml(x.details.orderDate'));
 assert(ordersUi.includes('.card[aria-expanded="true"]{display:none}'));
 assert.match(ordersUi,/orderService\(\{db,sdk,currentUid:/);
 assert.match(ordersUi,/auth\.currentUser\?\.uid===owner/);
@@ -188,7 +188,10 @@ assert.match(page,/三項伺服器越權讀取拒絕 PASS/);
 
 
 assert.match(page,/if\(!authenticated&&name!=='Settings'\)/);
-assert.deepEqual([...page.matchAll(/localStorage\.setItem\(([^;]*?)\)/g)].map(x=>x[1]),["'hongbin_crm_last_tab:'+uid,name"],'only account-scoped navigation, never credentials or shared content in direct localStorage writes');
+assert.equal([...page.matchAll(/localStorage\.setItem\(/g)].length,2);
+assert.match(page,/localStorage\.setItem\('hongbin_crm_last_tab:'\+uid,name\)/);
+assert.match(page,/notePreferenceKey=\(\)=>privateAccount\(\)\?'honbin-crm-quick-note-location:'\+privateAccount\(\):''/);
+assert.match(page,/if\(key\)localStorage\.setItem\(key,\$\('defaultQuickNoteLocation'\)\.value\)/);
 assert.match(page,/id="settingsPanel"/);
 assert.match(page,/id="loginBox"/);
 assert.match(page,/id="inviteManagement" hidden/);
