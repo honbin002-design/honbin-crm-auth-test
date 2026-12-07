@@ -11,7 +11,7 @@ export function createIndexedReadCache({indexedDB,currentUid,now=Date.now,maxAge
 
  // Preserve legacy data until the new database has been verified.
 export function migratingReadCache({primary,legacy,currentUid}){
- async function get(scope){const uid=currentUid();if(!uid)return null;const hit=await primary.get(scope);if(currentUid()!==uid)return null;if(hit)return hit;const old=legacy.get(scope);if(!old||old.uid!==uid)return null;await primary.put(scope,old.value,old.at);return currentUid()===uid?old:null}
+ async function get(scope){const uid=currentUid();if(!uid)return null;const hit=await primary.get(scope);if(currentUid()!==uid)return null;const old=legacy.get(scope);if(hit&&(!old||old.uid!==uid||hit.at>=old.at))return hit;if(!old||old.uid!==uid)return null;await primary.put(scope,old.value,old.at);return currentUid()===uid?old:null}
  async function put(scope,value){const uid=currentUid();if(!uid)return false;const ok=await primary.put(scope,value);if(currentUid()!==uid)return false;return ok||legacy.put(scope,value)}
  return Object.freeze({get,put});
 }
