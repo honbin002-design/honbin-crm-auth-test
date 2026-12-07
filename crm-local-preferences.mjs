@@ -7,7 +7,7 @@ export function localPreferences({storage,currentUid,limit=30}){
  function pin(kind,id){return update(d=>{const p=JSON.stringify([kind,id]);const a=Array.isArray(d.pins)?d.pins:[];d.pins=a.includes(p)?a.filter(x=>x!==p):[p,...a].slice(0,100)})}
  function setLayout(layout){return update(d=>{d.layout=layout==='compact'?'compact':'standard'})}
  function template(kind,payload){
-  if(!['notes','tasks','orders'].includes(kind)||!payload||typeof payload!=='object')return false;
+  if(!['notes','tasks','orders','shared-note'].includes(kind)||!payload||typeof payload!=='object')return false;
   let safe;try{safe=JSON.parse(JSON.stringify(payload));if(JSON.stringify(safe).length>32000)return false;}catch{return false;}
   return update(d=>{d.templates={...(d.templates||{}),[kind]:safe};});
  }
