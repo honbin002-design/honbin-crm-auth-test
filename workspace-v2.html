@@ -294,6 +294,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 <button class="back-top alt" id="backTop" type="button" aria-label="回到頁首">↑ 頁首</button>
 <script type="module">
 import {createReadCache} from "./crm-offline-read-cache.mjs";
+import {createIndexedReadCache,migratingReadCache} from './crm-indexed-read-cache.mjs';
 import {createRichEditor,parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261207-compact14';
 import {firebaseConfig,firestoreReadyForRealData} from './notes-preview-config.mjs';
 import {noteService} from './firebase-note-service.mjs?v=20261029-immutable-events-v1';
@@ -348,7 +349,8 @@ async function showNick(){
  $('nickname').value=name;$('who').textContent=name||'未設定暱稱';
 }
 async // Read-only offline indicator; server authorization remains unchanged.
-const crmReadCache=createReadCache({storage:localStorage,currentUid:()=>auth?.currentUser?.uid,maxAge:7*86400000});
+const crmReadCacheOptions={storage:localStorage,currentUid:()=>auth?.currentUser?.uid,maxAge:7*86400000};
+ const crmReadCache=migratingReadCache({primary:createIndexedReadCache({...crmReadCacheOptions,indexedDB:globalThis.indexedDB}),legacy:createReadCache(crmReadCacheOptions),currentUid:crmReadCacheOptions.currentUid});
 function updateConnectivityNotice(){
  const el=$('crmConnectivityNotice');if(!el)return;
  el.hidden=navigator.onLine;
@@ -667,8 +669,8 @@ async function loadNotes({reset=true}={}){
  if(reset){notePageIndex=0;noteCursors=[null]}
  const cacheScope=['notes',sc.mode,sc.groupId||'',notePageIndex];
  let page;
- if(!navigator.onLine){const hit=crmReadCache.get(cacheScope);if(!hit){updateConnectivityNotice();return}page={items:hit.value.items,hasMore:false,cursor:null};$('crmConnectivityNotice').hidden=false;$('crmConnectivityNotice').textContent='離線記事｜最後讀取 '+new Date(hit.at).toLocaleString('zh-TW');}
- else{page=await notes.listPage({...sc,cursor:noteCursors[notePageIndex],size:10});check(s);crmReadCache.put(cacheScope,{items:page.items});}
+ if(!navigator.onLine){const hit=await crmReadCache.get(cacheScope);if(!hit){updateConnectivityNotice();return}page={items:hit.value.items,hasMore:false,cursor:null};$('crmConnectivityNotice').hidden=false;$('crmConnectivityNotice').textContent='離線記事｜最後讀取 '+new Date(hit.at).toLocaleString('zh-TW');}
+ else{page=await notes.listPage({...sc,cursor:noteCursors[notePageIndex],size:10});check(s);void crmReadCache.put(cacheScope,{items:page.items});}
  check(s);
  const all=page.items;noteHasMore=page.hasMore;noteCursors[notePageIndex+1]=page.cursor;
  $('notePrev').disabled=notePageIndex===0;$('noteNext').disabled=!noteHasMore;
@@ -826,7 +828,7 @@ function taskCategory(item){
  return 'open';
 }
 async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
- if(!navigator.onLine){updateConnectivityNotice();const hit=taskSelected&&crmReadCache.get(['tasks',taskSelected.id,taskStatus,reset?0:taskPageIndex]);if(!hit)return;const root=$('tasksList');root.replaceChildren();for(const item of hit.value.items){const card=mk('article');card.className='task-card';card.append(mk('h4',item.title||'未命名任務'),mk('p',item.description||''),mk('p',item.status==='DONE'?'已完成':'進行中'));if(item.completionReply)card.append(mk('p',item.completionReply));root.append(card)}$('taskPublish').disabled=true;$('toggleTaskForm').hidden=true;$('taskPageStatus').textContent='離線快取｜'+new Date(hit.at).toLocaleString('zh-TW');return}
+ if(!navigator.onLine){updateConnectivityNotice();const hit=taskSelected&&await crmReadCache.get(['tasks',taskSelected.id,taskStatus,reset?0:taskPageIndex]);if(!hit)return;const root=$('tasksList');root.replaceChildren();for(const item of hit.value.items){const card=mk('article');card.className='task-card';card.append(mk('h4',item.title||'未命名任務'),mk('p',item.description||''),mk('p',item.status==='DONE'?'已完成':'進行中'));if(item.completionReply)card.append(mk('p',item.completionReply));root.append(card)}$('taskPublish').disabled=true;$('toggleTaskForm').hidden=true;$('taskPageStatus').textContent='離線快取｜'+new Date(hit.at).toLocaleString('zh-TW');return}
  taskFocused=!!focusItem;
  if(cloudView?.kind==='task')closeCloudRecord();
  const s=session(),root=$('tasksList');
@@ -876,7 +878,7 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
  const page=focusItem?{items:[focusItem],cursor:null,hasMore:false}:
   reuse&&taskPageData?.groupId===taskGroupId&&taskPageData.status===taskStatus&&taskPageData.index===taskPageIndex
    ?taskPageData.page:await tasks.listPage(taskGroupId,{status:taskStatus,cursor:taskCursors[taskStatus][taskPageIndex],size:10});check(s);
- if(!focusItem)crmReadCache.put(['tasks',taskGroupId,taskStatus,taskPageIndex],{items:page.items});
+ if(!focusItem)void crmReadCache.put(['tasks',taskGroupId,taskStatus,taskPageIndex],{items:page.items});
  root.replaceChildren();
  taskPageData=focusItem?null:{groupId:taskGroupId,status:taskStatus,index:taskPageIndex,page};
  taskHasMore=page.hasMore;taskCursors[taskStatus][taskPageIndex+1]=page.cursor;
@@ -1977,13 +1979,13 @@ async function start(){
    $('who').textContent='未登入';$('app').hidden=false;tab('Settings');say('尚未登入，請在設定頁登入。');return
   }
   if(!navigator.onLine){
-   const hit=crmReadCache.get(['verified-session']);
+   const hit=await crmReadCache.get(['verified-session']);
    if(hit&&user.emailVerified&&hit.value.email===user.email){
     $('app').hidden=false;tab('Settings');
     $('identity').textContent='離線｜'+user.email;
     const panel=document.createElement('section');panel.id='offlineSessionSummary';
     panel.append(mk('h3','離線資料快取'),mk('p','最後核對權限：'+new Date(hit.at).toLocaleString('zh-TW')));
-    for(const g of hit.value.groups){const note=crmReadCache.get(['notes','SHARED',g.id,0]);const task=crmReadCache.get(['tasks',g.id,'OPEN',0]);const order=crmReadCache.get(['orders',g.id,'all']);panel.append(mk('h4',g.name));for(const [label,record] of [['記事',note],['任務',task],['訂貨',order]]){if(!record)continue;panel.append(mk('p',label+'：'+record.value.items.length+' 筆已快取'));}}
+    for(const g of hit.value.groups){const note=await crmReadCache.get(['notes','SHARED',g.id,0]);const task=await crmReadCache.get(['tasks',g.id,'OPEN',0]);const order=await crmReadCache.get(['orders',g.id,'all']);panel.append(mk('h4',g.name));for(const [label,record] of [['記事',note],['任務',task],['訂貨',order]]){if(!record)continue;panel.append(mk('p',label+'：'+record.value.items.length+' 筆已快取'));}}
     $('settingsPanel').prepend(panel);
     window.addEventListener('online',()=>location.reload(),{once:true});
     say('目前離線，恢復網路後將重新核對權限。');return;
@@ -2004,7 +2006,7 @@ async function start(){
    $('privateNotes').classList.add('active');$('sharedNotes').classList.remove('active');
    // Verify server authorization before revealing any saved local identity or content.
    await loadGroups();if(generation!==epoch)return;
-   crmReadCache.put(['verified-session'],{email:user.email,groups:groupItems.map(g=>({id:g.id,name:g.name||g.title||g.id}))});
+   void crmReadCache.put(['verified-session'],{email:user.email,groups:groupItems.map(g=>({id:g.id,name:g.name||g.title||g.id}))});
    const defaultId=readDefaultNotebook(localStorage,uid);
    const defaultGroup=groupItems.find(group=>group.id===defaultId)||groupItems.find(group=>group.id===selected?.id)||groupItems[0];
    if(defaultGroup){
