@@ -161,7 +161,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
   </div>
  </section>
  <input type="hidden" id="mode" value="PRIVATE">
- <section id="notesPanel" hidden>
+ <p id="crmConnectivityNotice" class="hint" role="status" hidden></p><section id="notesPanel" hidden>
   <div class="panel" id="pendingInviteNotice" hidden>
    <h2>收到共用記事簿邀請</h2>
    <p id="pendingInviteSummary" class="hint" role="status">尚未確認邀請。</p>
@@ -346,7 +346,15 @@ async function showNick(){
  const name=await nicknameFor(uid);
  $('nickname').value=name;$('who').textContent=name||'未設定暱稱';
 }
-async function verifiedOrderGroups(){
+async // Read-only offline indicator; server authorization remains unchanged.
+function updateConnectivityNotice(){
+ const el=$('crmConnectivityNotice');if(!el)return;
+ el.hidden=navigator.onLine;
+ el.textContent='目前離線：已顯示的資料可能不是最新版本，請恢復網路後再執行共用資料異動。';
+}
+window.addEventListener('offline',updateConnectivityNotice);
+window.addEventListener('online',()=>{membershipProof=null;updateConnectivityNotice()});
+function verifiedOrderGroups(){
  const checkpoint=session(),now=Date.now();
  if(membershipProof?.uid===uid&&membershipProof.epoch===epoch&&
     (membershipProof.expires===0||membershipProof.expires>now))return membershipProof.promise;
@@ -636,6 +644,7 @@ function openEditor(item=null){
  });
 }
 async function loadNotes({reset=true}={}){
+ if(!navigator.onLine){updateConnectivityNotice();return}
  if(cloudView?.kind==='note')closeCloudRecord();
  focusedNote=false;
  const s=session(),sc=scope();if(sc.mode==='SHARED'&&!selected){$('notesList').textContent='尚未加入共用記事簿。';return}
@@ -797,6 +806,7 @@ function taskCategory(item){
  return 'open';
 }
 async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
+ if(!navigator.onLine){updateConnectivityNotice();return}
  taskFocused=!!focusItem;
  if(cloudView?.kind==='task')closeCloudRecord();
  const s=session(),root=$('tasksList');root.replaceChildren();
@@ -1501,7 +1511,7 @@ $('ownerGroup').onchange=()=>run(async()=>{
 });
 $('ownerRefresh').onclick=()=>run(loadOwnerManagement);
 async function reload(){const s=session();if($('mode').value==='SHARED')await loadGroups();check(s);clearEditor();await loadNotes();check(s);await restoreDraft();check(s)}
-async function run(action){if(busy)return;busy=true;try{await action()}catch(e){say('操作未完成：'+String(e?.code||e?.message||e))}finally{busy=false}}
+async function run(action){if(busy)return;if(!navigator.onLine){updateConnectivityNotice();say('目前離線，請恢復網路後再執行此操作。');return;}busy=true;try{await action()}catch(e){say('操作未完成：'+String(e?.code||e?.message||e))}finally{busy=false}}
 async function exportCRMArchive(){
  if(busy||attachmentUploadBusy)return;const checkpoint=session(),button=$('fullCRMBackup');
  if(!confirm('匯出本人私人記事及有權讀取的共用記事、訂貨、任務與本機文字資料？本次會使用必要免費讀取額度。包含可讀取的集中附件及本機草稿，舊式照片及部分歷史仍需另備份。'))return;
