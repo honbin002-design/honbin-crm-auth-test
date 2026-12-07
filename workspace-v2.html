@@ -123,7 +123,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 #ordersPanel{margin:0;min-width:0}#ordersFrame{display:block;width:100%;min-width:0;min-height:160px;height:160px;border:0;overflow:hidden;background:transparent}#ordersLoading{margin:8px 0;padding:9px 12px;background:#eaf2fb;border-radius:9px}
 #tasksPanel>.panel{padding-top:10px}.task-scope{margin:3px 0 7px;padding:3px 0 7px}.task-scope .hint{font-size:.78rem}.list-tabs{margin:6px 0}.list-controls label{font-size:.86rem}.pager{margin:8px 0}.pager span{font-size:.86rem}
 @media(max-width:520px){#tasksPanel>.panel{padding:9px}.task-scope{gap:4px 7px}.task-scope label{font-size:.9rem}.task-scope select{min-height:43px}.task-section{margin-top:8px}.list-tabs button{min-height:43px}.task-summary{gap:3px 7px}}
-</style><script>if(new URLSearchParams(location.search).get('embedded')==='1'&&window.self!==window.top)document.documentElement.classList.add('embedded')</script><style>#richNoteEditor textarea,#richNoteEditor input,#richNoteEditor select{font-size:16px!important}#richNoteEditor .rn-table-wrap textarea{min-height:0!important;padding:1px!important;line-height:1.2!important}#richNoteEditor .rn-orders,#richNoteEditor .rn-stock-summary,.rn-orders,.rn-stock-summary{width:100%;max-width:100%;min-width:0;box-sizing:border-box}.rn-orders table.rn-table,.rn-stock-summary table.rn-table{width:100%!important;min-width:0!important;max-width:100%!important;table-layout:fixed!important}.rn-orders table.rn-table td,.rn-stock-summary table.rn-table td{width:auto!important;min-width:0!important;max-width:none!important;padding:2px!important;white-space:normal!important;overflow-wrap:anywhere!important;box-sizing:border-box;font-size:12px!important}.rn-orders input{width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box;font-size:16px!important}.rn-orders td button{min-width:0!important;width:100%;padding:2px!important}</style></head><body>
+</style><script>if(new URLSearchParams(location.search).get('embedded')==='1'&&window.self!==window.top)document.documentElement.classList.add('embedded')</script><style>#richNoteEditor textarea,#richNoteEditor input,#richNoteEditor select{font-size:16px!important}#richNoteEditor .rn-table-wrap textarea{min-height:0!important;padding:1px!important;line-height:1.2!important}#richNoteEditor .rn-orders,#richNoteEditor .rn-stock-summary,.rn-orders,.rn-stock-summary{width:100%;max-width:100%;min-width:0;box-sizing:border-box}.rn-orders table.rn-table,.rn-stock-summary table.rn-table{width:100%!important;min-width:0!important;max-width:100%!important;table-layout:fixed!important}.rn-orders table.rn-table td,.rn-stock-summary table.rn-table td{width:auto!important;min-width:0!important;max-width:none!important;padding:2px!important;white-space:normal!important;overflow-wrap:anywhere!important;box-sizing:border-box;font-size:12px!important}.rn-orders input{width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box;font-size:16px!important}.rn-orders td button{min-width:0!important;width:100%;padding:2px!important}</style><link rel="preconnect" href="https://www.gstatic.com" crossorigin><link rel="preconnect" href="https://firestore.googleapis.com" crossorigin><link rel="preconnect" href="https://securetoken.googleapis.com" crossorigin></head><body>
 <header><div><h1>鴻繽記事與任務</h1></div><span class="pill" id="who">未登入</span></header>
 <a class="crm-return" href="/-hongbin-personal-crm-beta/">← 返回鴻繽 CRM</a>
 <div id="message" class="status" role="status" aria-live="polite">準備中……</div>
@@ -610,7 +610,7 @@ async function loadNotes({reset=true}={}){
  if(PROFILE_RULES_ENABLED){
   const actors=[...new Set(all.map(x=>x.ownerUid).filter(Boolean))];
   // Missing profiles are optional and do not block reading shared notes.
-  for(const actorUid of actors)try{await nicknameFor(actorUid)}catch{}
+  await Promise.all(actors.map(actorUid=>nicknameFor(actorUid).catch(()=>{})));
   check(s);
  }
  items=all;renderNotes();
@@ -1839,8 +1839,6 @@ async function start(){
    $('mode').value='PRIVATE';$('groupWrap').hidden=true;
    $('privateNotes').classList.add('active');$('sharedNotes').classList.remove('active');
    // Verify server authorization before revealing any saved local identity or content.
-   await loadNotes();if(generation!==epoch)return;
-   await restoreDraft();if(generation!==epoch)return;
    await loadGroups();if(generation!==epoch)return;
    const defaultId=readDefaultNotebook(localStorage,uid);
    const defaultGroup=groupItems.find(group=>group.id===defaultId)||groupItems.find(group=>group.id===selected?.id)||groupItems[0];
@@ -1848,9 +1846,9 @@ async function start(){
     selected=defaultGroup;$('group').value=defaultGroup.id;
     $('mode').value='SHARED';$('groupWrap').hidden=false;
     $('privateNotes').classList.remove('active');$('sharedNotes').classList.add('active');
-    await loadNotes();if(generation!==epoch)return;
-    await restoreDraft();if(generation!==epoch)return;
    }
+   await loadNotes();if(generation!==epoch)return;
+   await restoreDraft();if(generation!==epoch)return;
    authenticated=true;$('app').hidden=false;$('identity').textContent='Google 帳號：'+user.email;
     void loadOrdersModule().catch(()=>{});
    const rootIdentity={uid:user.uid,email:user.email,emailVerified:user.emailVerified,
@@ -1864,8 +1862,7 @@ async function start(){
     $('liveRulesReadOnly').hidden=false;$('liveDenialReadOnly').hidden=false;$('pushWriteProbe').hidden=false;
    }
    $('saveNick').disabled=!PROFILE_RULES_ENABLED;
-   await showNick();if(generation!==epoch)return;
-   tab('Notes');say('已登入，正在核對你的共用記事簿邀請……');
+   tab('Notes');void showNick().catch(()=>{});say('已登入，正在核對你的共用記事簿邀請……');
    try{
     const waiting=await loadReceivedInvitations();
     if(generation!==epoch)return;
