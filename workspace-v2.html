@@ -520,7 +520,7 @@ function recheckSharedMembership(){
  if(sharedRecheck)return sharedRecheck;
  if(!authenticated||!navigator.onLine)return;
  const checkpoint=session(),before=new Map(groupItems.map(group=>[group.id,group.role])),retry=$('retrySharedMembership');
- retry.hidden=true;document.documentElement.classList.add('crm-rechecking');$('workOverview')?.remove();
+ invalidateHostSearch();retry.hidden=true;document.documentElement.classList.add('crm-rechecking');$('workOverview')?.remove();
  say('重新連線：正在核對共用資料存取權。');
  sharedRecheck=(async()=>{
   try{
@@ -722,6 +722,10 @@ window.addEventListener('message',event=>{
  }
 });
 let queuedQuick=null,activeQuick=null,globalRecordOrigin=false,globalCacheEpoch=0;
+function invalidateHostSearch(){
+ globalCacheEpoch++;
+ if(window.parent!==window)window.parent.postMessage({type:'HONBIN_INVALIDATE_CLOUD_CACHE_VIEW'},location.origin);
+}
 function orderQuickSeed(q){
  const clean=(value,length)=>typeof value==='string'?value.slice(0,length):'';
  return {
@@ -781,7 +785,7 @@ function refreshQuickPreference(){
  try{const requested=localStorage.getItem(key);select.value=[...select.options].some(o=>o.value===requested)?requested:'private';}catch{select.value='private';}
 }
 $('defaultQuickNoteLocation').onchange=()=>{const key=notePreferenceKey();try{if(key)localStorage.setItem(key,$('defaultQuickNoteLocation').value);}catch{say('本機未能保留選擇。');}};
-function quickNoteForm(where,seed){
+async function quickNoteForm(where,seed){
  const which=activeQuick?.id;if(!which)return false;
  const select=$('quickNoteLocation');select.value=where;
  if(where==='private'){
@@ -793,13 +797,13 @@ function quickNoteForm(where,seed){
  tab('Notes');selected=target;$('group').value=where;$('mode').value='SHARED';$('groupWrap').hidden=false;
  $('newNote').disabled=!mayWrite();if(!mayWrite())return false;
  const noteCtx=context(),ss=session();
+ const old=noteCtx&&drafts?await drafts.read(noteCtx):null;check(ss);
+ if(activeQuick?.id!==which||scope().groupId!==target.id)return false;
+ if(old?.active){say('這本記事簿有未儲存的編輯。請先在共用記事繼續草稿，不會覆蓋。');return false;}
  openEditor();
- if(seed){setNoteContent(seed);void saveDraft();}
- if(noteCtx&&drafts)void drafts.read(noteCtx).then(saved=>{
-  if(activeQuick?.id!==which||scope().groupId!==target.id||!saved||saved.active||$('noteEditor').hidden||$('noteTitle').value||$('noteContent').value&&$('noteContent').value!==seed)return;
-  check(ss);
-  $('noteTitle').value=saved.title||'';setNoteContent(saved.content||'');pendingId=saved.pendingCreateId||null;
- }).catch(()=>{});
+ if(old){$('noteTitle').value=old.title||'';setNoteContent(old.content||'');pendingId=old.pendingCreateId||null;}
+ else if(seed)setNoteContent(seed);
+
  return true;
 }
 $('quickNoteLocation').onchange=async()=>{
@@ -807,7 +811,7 @@ $('quickNoteLocation').onchange=async()=>{
  const next=$('quickNoteLocation').value,prior=activeQuick.where;
  if(next===prior)return;
  if(!localPrivateMode&&!$('noteEditor').hidden)await saveDraft();
- if(quickNoteForm(next,''))activeQuick.where=next;else{$('quickNoteLocation').value=prior;say('目前無法編輯這本共用記事簿。');}
+ if(await quickNoteForm(next,'')&&activeQuick)activeQuick.where=next;else{$('quickNoteLocation').value=prior;say('目前無法編輯這本共用記事簿。');}
 };
 async function launchQueuedQuick(){
  if(!queuedQuick||activeQuick)return;
@@ -824,7 +828,7 @@ async function launchQueuedQuick(){
    try{preferred=localStorage.getItem(notePreferenceKey())||'private';}catch{}
    const where=[...select.options].some(o=>o.value===preferred)?preferred:'private';
    $('quickNoteLocationLabel').hidden=false;$('quickNoteTools').hidden=false;activeQuick.where=where;
-   if(!quickNoteForm(where,c.customer?'客戶：'+c.customer+'\n':''))throw Error('請先核對本人記事權限。');
+   if(!await quickNoteForm(where,c.customer?'客戶：'+c.customer+'\n':''))throw Error('請先核對本人記事權限。');
   }else if(request.kind==='task'){
    const preferred=readDefaultNotebook(localStorage,uid,'tasks');
    taskSelected=groupItems.find(g=>g.id===preferred)||taskSelected||groupItems[0]||null;
@@ -2649,7 +2653,7 @@ async function start(){
  try{drafts=makeDraftStore({factory:indexedDB})}catch{drafts=null}
  $('login').disabled=false;
  authSdk.onAuthStateChanged(auth,async user=>{
-  document.documentElement.classList.remove('crm-rechecking');$('retrySharedMembership').hidden=true;
+  invalidateHostSearch();document.documentElement.classList.remove('crm-rechecking');$('retrySharedMembership').hidden=true;
   if(uid&&uid!==user?.uid)pendingQuickWorkspace=null;
   if(cloudNotifier){cloudNotifier.stop();cloudNotifier=null}
   $('offlineSessionSummary')?.remove();$('workOverview')?.remove();$('openWorkOverview').hidden=true;$('crmHealthStatus').textContent='';
