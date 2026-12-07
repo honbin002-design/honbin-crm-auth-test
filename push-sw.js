@@ -34,7 +34,7 @@ const parse=data=>{
 };
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const c=await caches.open(SHELL_CACHE);
- const paths=['workspace-v2.html','crm-offline-read-cache.mjs','crm-indexed-read-cache.mjs','orders-workspace-ui.mjs?v=20261207-order-filter15','note-rich-editor.mjs?v=20261207-compact14'];
+ const paths=["workspace-v2.html","./crm-offline-read-cache.mjs","./crm-indexed-read-cache.mjs","./note-rich-editor.mjs?v=20261207-compact14","./notes-preview-config.mjs","./firebase-note-service.mjs?v=20261029-immutable-events-v1","./firebase-drive-photo-links.mjs?v=20261103-v1","./notebook-default.mjs?v=20261113-sections","./crm-drive-client.mjs?v=20261103-central-v1","./crm-drive-config.mjs?v=20261103-central-v1","./firebase-group-service.mjs?v=20261116-deleted-invites-20261022-server-verified-invite-v3","./firebase-offline-drafts.mjs","./firebase-notebook-scope.mjs","./firebase-task-service.mjs?v=20261021-paging","./firebase-task-extension-service.mjs","./firebase-owner-member-service.mjs","./firebase-cloud-notification-ui.mjs?v=20261113-unread-red-dot","./firebase-installed-crm-push-bridge.mjs","./firestore-live-denial-probes.mjs","./firestore-push-write-probe.mjs","./orders-workspace-ui.mjs?v=20261207-order-filter15","./orders-v1-service.mjs?v=20261102-multi-v1","https://www.gstatic.com/firebasejs/11.9.1/firebase-app.js","https://www.gstatic.com/firebasejs/11.9.1/firebase-auth.js","https://www.gstatic.com/firebasejs/11.9.1/firebase-firestore.js"];
  await Promise.allSettled(paths.map(p=>c.add(new Request(new URL(p,self.registration.scope),{cache:'reload'}))));
  await self.skipWaiting();
 })()));
