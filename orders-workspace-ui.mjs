@@ -1,7 +1,8 @@
+import {orderDrafts,orderDraftFields} from './crm-order-drafts.mjs?v=20261208-refine1';
 import {createIndexedReadCache,migratingReadCache} from './crm-indexed-read-cache.mjs';
 import {localPreferences} from './crm-local-preferences.mjs';
 import {createReadCache} from './crm-offline-read-cache.mjs';
-import {orderService,orderStatusLabels,orderChangeSummary,orderLines,orderExtraLines} from './orders-v1-service.mjs?v=20261208-opt-order-ack1';
+import {orderService,normalizeOrder,orderStatusLabels,orderChangeSummary,orderLines,orderExtraLines} from './orders-v1-service.mjs?v=20261208-refine1';
 
 const taiwanToday=()=>{const parts=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const pick=k=>parts.find(p=>p.type===k)?.value||'';return [pick('year'),pick('month'),pick('day')].join('-')};
 const arrivalOutstanding=d=>['ORDERED','PARTIAL'].includes(d?.status);
@@ -20,8 +21,8 @@ const markup=`<style>
  button{cursor:pointer}button:disabled{opacity:.55;cursor:default}.primary,.active{background:#205a9a;color:#fff;border-color:#205a9a}
  .toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:7px;align-items:end}.toolbar label{display:grid;gap:3px}
  .toolbar select{width:100%}.filters{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin:10px 0}
- .filters button{min-width:0}.search{width:100%}.status{margin:8px 0;color:#52657b;font-size:.9rem}.list{display:grid;gap:9px;margin:9px 0}
- .card,.detail{border:1px solid #d6e1ed;border-radius:12px;background:#fff;padding:12px}.card{width:100%;text-align:left;display:grid;gap:3px}
+ .toolbar.embedded-toolbar{grid-template-columns:minmax(0,1fr) auto}.toolbar.embedded-toolbar label{grid-column:auto;min-width:0}.toolbar select,.search{font-size:16px}.filters button{min-width:0;min-height:44px;padding:4px 3px;font-size:.84rem;white-space:nowrap;border-radius:9px}.search{width:100%}.status{margin:8px 0;color:#52657b;font-size:.9rem}.list{display:grid;gap:9px;margin:9px 0}
+ .card,.detail{border:1px solid #d6e1ed;border-radius:10px;background:#fff;padding:8px 10px}.card{width:100%;text-align:left;display:grid;gap:3px}
  .card strong{font-size:1rem}.card[aria-expanded="true"]{display:none}.detail.inline{border-radius:12px}.meta{color:#52657b;font-size:.88rem;overflow-wrap:anywhere}.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
  .order-quick{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.order-quick button{min-height:38px;padding:4px 7px;font-size:.85rem}.fields{column-gap:6px!important;row-gap:5px!important}
  .fields label{font-size:12px}.fields input,.fields select{font-size:16px;min-height:38px;padding:4px 6px}.fields textarea{font-size:16px;padding:4px 6px}
@@ -31,9 +32,9 @@ const markup=`<style>
  .history{margin:7px 0 0;padding-left:19px;font-size:.88rem}.history li{padding:5px 0;border-bottom:1px solid #e7ecf2;overflow-wrap:anywhere}
  .statusChoices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.statusChoices label{display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid #bdccdc;border-radius:10px;cursor:pointer;text-align:center;padding:4px;font-size:.88rem}.statusChoices input{position:absolute;opacity:0;width:1px;height:1px}.statusChoices label:has(input:checked){background:#205a9a;color:white;border-color:#205a9a}.statusChoices label:has(input:focus-visible){outline:3px solid #8ab4e0}.identity{font-size:.85rem;color:#52657b;margin:4px 0 8px}
 .lineRow{border:1px solid #d6e1ed;border-radius:10px;padding:9px;margin:8px 0}.lineRow h3{margin:0 0 6px;font-size:.92rem}.lineFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.lineFields label{display:grid;gap:3px}.lineFields input{width:100%}.hint{font-size:.85rem;color:#52657b}.empty{padding:12px 0}.error{color:#a33225}.more{margin:7px 0}
- [hidden]{display:none!important}@media(max-width:520px){.toolbar{grid-template-columns:1fr 1fr}.toolbar label{grid-column:1/-1}.toolbar button{min-width:0}.fields,.lineFields{grid-template-columns:repeat(2,minmax(0,1fr))}.filters{grid-template-columns:repeat(3,minmax(0,1fr))}.statusChoices{grid-template-columns:repeat(2,minmax(0,1fr))}}
+ [hidden]{display:none!important}@media(max-width:520px){.toolbar{grid-template-columns:1fr 1fr}.toolbar label{grid-column:1/-1}.toolbar button{min-width:0}.fields,.lineFields{grid-template-columns:repeat(2,minmax(0,1fr))}.filters{grid-template-columns:repeat(5,minmax(58px,1fr));overflow-x:auto;scroll-padding-inline:2px;padding:3px 2px}.statusChoices{grid-template-columns:repeat(2,minmax(0,1fr))}}
  </style>
- <div class="toolbar"><label>共用群組<select id="group" aria-label="共用群組"></select></label><button id="refresh">重新整理</button><button id="new" class="primary">＋ 新增訂貨</button></div>
+ <div class="toolbar"><label>共用群組<select id="group" aria-label="共用群組"></select></label><button id="refresh">重新整理</button><button id="new" class="primary">＋ 新增訂貨</button></div><div class="order-quick"><button id="resumeDraft" type="button" hidden>繼續本機草稿</button><button id="discardDraft" type="button" hidden>捨棄本機草稿</button></div>
  <div class="filters" role="tablist" aria-label="訂貨狀態"><button role="tab" aria-selected="true" class="active" data-filter="all">全部</button><button role="tab" aria-selected="false" data-filter="PENDING">待訂貨</button><button role="tab" aria-selected="false" data-filter="ORDERED">已訂貨</button><button role="tab" aria-selected="false" data-filter="PARTIAL">部份到貨</button><button role="tab" aria-selected="false" data-filter="RECEIVED">已完成</button></div>
  <div class="order-quick" role="group" aria-label="只篩選目前已讀取的訂貨"><button id="arrivalToday" type="button" aria-pressed="false">今日到貨</button><button id="arrivalLate" type="button" aria-pressed="false">逾期未到齊</button></div>
  <input id="search" class="search" aria-label="搜尋訂貨" placeholder="搜尋產品、供應商、訂貨人、備註">
@@ -49,7 +50,7 @@ const markup=`<style>
  <label class="wide">備註<textarea name="note" rows="2" maxlength="2000"></textarea></label>
  </div><div class="actions"><button id="save" type="submit" class="primary">儲存</button><button id="cancel" type="button">取消</button></div></form></section>`;
 
-export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedGroups,onGroupReady,defaultGroupId=''}){
+export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedGroups,onGroupReady,defaultGroupId='',embedded=false}){
  if(!container||!auth?.currentUser||!groups)throw Error('ORDER_AUTH_REQUIRED');
  const root=container.shadowRoot||container.attachShadow({mode:'open'});
  root.innerHTML=markup;
@@ -59,7 +60,31 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  const prefs=localPreferences({storage:localStorage,currentUid:readCacheOptions.currentUid});
  const readCache=migratingReadCache({primary:createIndexedReadCache({...readCacheOptions,indexedDB:globalThis.indexedDB}),legacy:createReadCache(readCacheOptions),currentUid:readCacheOptions.currentUid});
  let groupId='',items=[],cursor=null,hasMore=false,filter='all',epoch=0,loading=false,saving=false,editing=null,disposed=false;
- const pendingCreates=new Map();
+ const drafts=orderDrafts({storage:localStorage,currentUid:readCacheOptions.currentUid});
+ function draftData(){
+  const fields=Object.fromEntries(new FormData($('form')));
+  return orderDraftFields(fields,[...$('extraLines').children].map(row=>Object.fromEntries(
+   [...row.querySelectorAll('[data-field]')].map(field=>[field.dataset.field,field.value]))));
+ }
+ function showDraftChoice(){
+  const exists=groupId&&drafts.read(groupId);
+  $('resumeDraft').hidden=!exists||!$('editor').hidden;
+  $('discardDraft').hidden=!exists||!!exists.pending||!$('editor').hidden;
+  $('resumeDraft').textContent=exists?.pending?'核對上次未確認訂貨':'繼續本機草稿';
+ }
+ function preserveOrderDraft(){
+  if(disposed||saving||!groupId||editing||$('editor').hidden||drafts.read(groupId)?.pending)return;
+  if(!drafts.save(groupId,draftData()))showStatus('草稿無法存入本機，請先保留畫面。',true);
+ }
+ function reopenDraft(){
+  const saved=drafts.read(groupId);if(!saved)return;
+  openEditor();
+  const form=$('form');for(const [k,v] of Object.entries(saved.fields)){const input=form.elements.namedItem(k);if(input)input.value=v;}
+  $('extraLines').replaceChildren();saved.lines.forEach(addLine);
+  if(saved.pending)showStatus('上次建立結果尚未確認。請用原內容按儲存核對，不會另建一張。');
+ }
+ const saveBeforeLeave=()=>preserveOrderDraft();
+ window.addEventListener('pagehide',saveBeforeLeave);
  const names=new Map(),namesInFlight=new Map();let arrivalMode='';
  const restoredFilter=prefs.read().views?.Orders?.filter;if(['all','PENDING','ORDERED','PARTIAL','RECEIVED'].includes(restoredFilter))filter=restoredFilter;
  const live=check=>!disposed&&auth.currentUser?.uid===owner&&check===epoch;
@@ -91,7 +116,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   clearView();render();
   showStatus(arrivalMode?'僅篩選已讀取的訂貨，不增加雲端查詢。':'');
  };
- function clearView(){root.querySelectorAll('button[data-id][aria-expanded="true"]').forEach(x=>x.setAttribute('aria-expanded','false'));const detail=$('detail');detail.hidden=true;detail.classList.remove('inline');$('detailHome').append(detail);editing=null;$('editor').hidden=true}
+ function clearView(){root.querySelectorAll('button[data-id][aria-expanded="true"]').forEach(x=>x.setAttribute('aria-expanded','false'));const detail=$('detail');detail.hidden=true;detail.classList.remove('inline');$('detailHome').append(detail);editing=null;$('editor').hidden=true;showDraftChoice()}
  async function load(reset=false){
   if(!groupId||disposed)return;
   if(loading&&!reset)return;
@@ -129,6 +154,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
    await Promise.all([...new Set(history.flatMap(entry=>(entry.changes||orderChangeSummary(entry.before,entry.after)).filter(c=>c.field==='requesterUid'||c.field==='orderedByUid').flatMap(c=>[c.before,c.after])).filter(Boolean))].map(nameFor));
    if(!live(check)||editing!==id)return;
    $('history').replaceChildren();
+   const lines=[];
    for(const entry of history){
     const actor=await nameFor(entry.actorUid);if(!live(check)||editing!==id)return;
     const li=document.createElement('li');
@@ -136,8 +162,9 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
     li.textContent=stamp(entry.changedAt)+'｜'+actor+'｜'+
      (entry.kind==='CREATE'?'建立訂貨：'+String(entry.after?.productName||d.productName):
       changes.map(c=>(fieldLabels[c.field]||c.field)+'：'+actorValue(c.field,c.before)+' → '+actorValue(c.field,c.after)).join('；')||'沒有欄位變更');
-    $('history').append(li);
+    $('history').append(li);lines.push(li.textContent.slice(0,1200));
    }
+   if(live(check)&&editing===id&&group===groupId)void readCache.put(['history','orders',group,id],{lines});
   }catch(error){if(live(check))$('history').textContent='歷史讀取失敗：'+String(error?.code||error?.message||error)}
  }
  function revealField(field){if($('editor').hidden||!field?.closest('form'))return;requestAnimationFrame(()=>field.scrollIntoView({block:'center',behavior:'smooth'}))}
@@ -145,7 +172,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   if($('extraLines').children.length>=9){showStatus('每筆訂貨最多 10 個品號。',true);return}
   const row=document.createElement('div');row.className='lineRow';
   row.innerHTML=`<h3>品號 ${$('extraLines').children.length+2}</h3><div class="lineFields"><label>品號<input data-field="productName" maxlength="120" required value="${escapeHtml(line.productName||'')}"></label><label>包裝<input data-field="specification" maxlength="200" value="${escapeHtml(line.specification||'')}"></label><label>訂貨數量<input data-field="quantity" type="number" step="any" min="0.001" required value="${escapeHtml(line.quantity??'')}"></label><label>單位<input data-field="unit" maxlength="20" required value="${escapeHtml(line.unit||'KG')}"></label><label>已到貨數量<input data-field="arrivedQuantity" type="number" step="any" min="0" value="${escapeHtml(line.arrivedQuantity??0)}"></label></div><button type="button" data-remove-line>移除此品號</button>`;
-  row.querySelector('[data-remove-line]').onclick=()=>{row.remove();[...$('extraLines').children].forEach((item,i)=>item.querySelector('h3').textContent='品號 '+(i+2))};
+  row.querySelector('[data-remove-line]').onclick=()=>{row.remove();$('addLine').hidden=false;[...$('extraLines').children].forEach((item,i)=>item.querySelector('h3').textContent='品號 '+(i+2));preserveOrderDraft()};
   $('extraLines').append(row);$('addLine').hidden=$('extraLines').children.length>=9;
  }
  function extraData(){return [...$('extraLines').children].map(row=>Object.fromEntries(
@@ -162,7 +189,8 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   for(const line of orderExtraLines(data))addLine(copy?{...line,arrivedQuantity:0}:line);
   if(!item){if(!copy)form.elements.namedItem('unit').value='KG';form.elements.namedItem('arrivedQuantity').value='0'}
   $('editIdentity').textContent='建立人：'+person(item?.createdBy||item?.details.requesterUid||owner)+'　訂貨人：'+person(item?.details.orderedByUid);
-  $('editTitle').textContent=item?'修改訂貨':'新增訂貨';$('detail').hidden=true;$('editor').hidden=false;
+  $('editTitle').textContent=item?'修改訂貨':'新增訂貨';$('detail').hidden=true;$('editor').hidden=false;showDraftChoice();
+  if(copy)preserveOrderDraft();
   const first=form.elements.namedItem('productName');
   if(!item){first.focus({preventScroll:true});revealField(first)}else $('editor').scrollIntoView({block:'start',behavior:'smooth'});
  }
@@ -174,19 +202,30 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   $('group').replaceChildren();
   for(const group of list){const option=document.createElement('option');option.value=group.id;option.textContent=group.name;$('group').append(option)}
   groupId=list.find(group=>group.id===defaultGroupId)?.id||list[0]?.id||'';
-  $('group').value=groupId;
+  $('group').value=groupId;showDraftChoice();
   applyStatusFilter();
   if(!groupId){showStatus('目前沒有已加入的群組。');onGroupReady?.();return}
   onGroupReady?.();await load(true);
  }
- $('group').onchange=()=>{groupId=$('group').value;load(true)};
- $('refresh').onclick=()=>load(true);$('new').onclick=()=>openEditor();$('more').onclick=()=>load();$('search').oninput=render;
+ $('group').onchange=()=>{if(saving){$('group').value=groupId;return;}preserveOrderDraft();groupId=$('group').value;load(true)};
+ $('refresh').hidden=embedded;root.querySelector('.toolbar').classList.toggle('embedded-toolbar',embedded);
+ const refresh=()=>{if(saving||!$('editor').hidden){showStatus('保留未送出的訂貨，請先儲存或取消，再重新整理。');return;}return load(true)};
+ $('refresh').onclick=refresh;$('new').onclick=()=>{
+  const old=drafts.read(groupId);
+  if(old?.pending){reopenDraft();return;}
+  if(old&&!confirm('本機已有未送出的訂貨。開始空白訂貨會取代它，確定？'))return;
+  if(old&&!drafts.remove(groupId))return;
+  openEditor();
+ };
+ $('resumeDraft').onclick=reopenDraft;
+ $('discardDraft').onclick=()=>{if(confirm('捨棄這個本機草稿？不會改動共用訂貨。')&&drafts.remove(groupId))showDraftChoice();};$('more').onclick=()=>load();$('search').oninput=render;
  function applyStatusFilter(){root.querySelectorAll('[data-filter]').forEach(x=>{const active=x.dataset.filter===filter;x.classList.toggle('active',active);x.setAttribute('aria-selected',String(active));});}
  root.querySelectorAll('[data-filter]').forEach(button=>button.onclick=()=>{
+  if(saving||!$('editor').hidden){showStatus('請先儲存或返回草稿，再切換訂貨狀態。');return;}
   filter=button.dataset.filter;applyStatusFilter();prefs.view('Orders',{filter});load(true);
  });
  $('list').onclick=event=>{const button=event.target.closest('button[data-id]');if(button)void showDetail(button.dataset.id)};
- $('cancel').onclick=clearView;
+ $('cancel').onclick=()=>{preserveOrderDraft();clearView();};
  $('saveOrderTemplate').onclick=()=>{
   if(disposed||auth.currentUser?.uid!==owner||$('editor').hidden)return;
   const values=new FormData($('form'));
@@ -205,7 +244,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   openEditor(null,{details:saved});showStatus('已套用本機範本；尚未送出。');
  };
  $('form').addEventListener('focusin',event=>revealField(event.target));
- $('addLine').onclick=()=>addLine();
+ $('addLine').onclick=()=>{addLine();preserveOrderDraft()};$('form').addEventListener('input',preserveOrderDraft);
  function updateOrderIdentity(){
   const item=items.find(x=>x.id===editing),status=new FormData($('form')).get('status');
   $('editIdentity').textContent='建立人：'+person(item?.createdBy||item?.details.requesterUid||owner)+
@@ -243,7 +282,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   event.preventDefault();if(saving||disposed)return;saving=true;$('save').disabled=true;
   const check=epoch,group=groupId,id=editing,previous=items.find(x=>x.id===id);
   try{
-   const data=Object.fromEntries(new FormData($('form')));data.quantity=Number(data.quantity);data.arrivedQuantity=Number(data.arrivedQuantity);
+   const draft=draftData(),data=Object.fromEntries(new FormData($('form')));data.quantity=Number(data.quantity);data.arrivedQuantity=Number(data.arrivedQuantity);
    const extra=extraData();if(extra.length||previous?.details?.lineItems)data.lineItems=extra;
    data.requesterUid=previous?.details.requesterUid||previous?.createdBy||owner;data.orderedByUid=previous?.details.orderedByUid||'';
    if(data.status==='PENDING'){data.orderedByUid='';data.orderDate='';data.arrivedQuantity=0;extra.forEach(line=>line.arrivedQuantity=0)}
@@ -254,16 +293,27 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
    if(data.status==='PARTIAL'&&(!any||all))throw Error('部份到貨須有到貨數量，且尚未全部到齊');
    if(previous)await svc.update(group,id,data,previous.revision);
    else{
-    const fingerprint=JSON.stringify(data);let pending=pendingCreates.get(group);
-    if(pending&&pending.fingerprint!==fingerprint)throw Error('上次建單結果未知。請先用原內容重試，不要改成第二張訂貨。');
+    const newOrder=async()=>{
+    if(!live(check)||group!==groupId)throw Error('ACCOUNT_CHANGED');
+    const existing=drafts.read(group);let pending=existing?.pending;
+    if(pending&&JSON.stringify(orderDraftFields(existing.fields,existing.lines))!==JSON.stringify(draft))throw Error('上次建單結果未知。請回到原本草稿，用同樣內容重試。');
     if(!pending){
      const d=data,term=x=>String(x||'').normalize('NFKC').trim().toLocaleLowerCase('zh-TW');
      const duplicates=items.some(order=>order.details.status!=='RECEIVED'&&term(order.details.productName)===term(d.productName)&&term(order.details.supplierName)===term(d.supplierName)&&Number(order.details.quantity)===d.quantity);
      if(duplicates&&!confirm('已讀資料有一筆同品號、供應商與數量的未完成訂貨。仍建立新單？'))return;
-     pending={id:svc.newId(group),fingerprint};pendingCreates.set(group,pending);
+     pending={id:svc.newId(group),payload:normalizeOrder(data)};
+     if(!drafts.save(group,draft,pending))throw Error('無法先保留防重紀錄，尚未送出。');
     }
-    try{await svc.create(group,data,{createId:pending.id});pendingCreates.delete(group);}
-    catch(error){if(!['unavailable','deadline-exceeded','unknown','aborted','cancelled','internal'].includes(error.code))pendingCreates.delete(group);throw error;}
+    try{await svc.create(group,pending.payload,{createId:pending.id,retry:!!existing?.pending});if(auth.currentUser?.uid===owner)drafts.remove(group,{confirmed:true,expectedId:pending.id});}
+    catch(error){
+     if(!existing?.pending&&['permission-denied','invalid-argument','unauthenticated','failed-precondition'].includes(error.code)){
+      if(auth.currentUser?.uid===owner&&drafts.remove(group,{confirmed:true,expectedId:pending.id}))drafts.save(group,draft);
+     }
+     throw error;
+    }
+    };
+    if(navigator.locks?.request)await navigator.locks.request('honbin-order-submit:'+owner+':'+group,{ifAvailable:true},lock=>{if(!lock)throw Error('同一群組已有頁面正在提交，請稍後核對。');return newOrder();});
+    else await newOrder();
    }
    if(!live(check)||group!==groupId)return;
    await load(true);showStatus('訂貨已儲存，異動紀錄已寫入。');
@@ -273,16 +323,17 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  const ready=initialize();
  async function openRecord(targetGroup,targetId){
   await ready;
-  if(disposed||!auth.currentUser||auth.currentUser.uid!==owner||
+  if(disposed||saving||!$('editor').hidden||!auth.currentUser||auth.currentUser.uid!==owner||
      !/^[A-Za-z0-9_-]{1,150}$/.test(targetId)||
      ![...$('group').options].some(option=>option.value===targetGroup))return false;
   if(groupId!==targetGroup){groupId=targetGroup;$('group').value=targetGroup;await load(true)}
   const snap=await sdk.getDocFromServer(sdk.doc(db,'groups',targetGroup,'orders',targetId));
   if(disposed||auth.currentUser?.uid!==owner||groupId!==targetGroup||!snap.exists())return false;
   const item={id:snap.id,...snap.data()};
+  void readCache.put(['orders',targetGroup,targetId],{items:[item]});
   items=[item,...items.filter(x=>x.id!==item.id)];render();await showDetail(item.id);
   $('detail').scrollIntoView({block:'start',behavior:'smooth'});
   return true;
  }
- return {ready,openRecord,dispose(){disposed=true;++epoch;window.visualViewport?.removeEventListener('resize',onViewport);root.replaceChildren()}};
+ return {ready,openRecord,refresh,dispose(){disposed=true;++epoch;window.removeEventListener('pagehide',saveBeforeLeave);window.visualViewport?.removeEventListener('resize',onViewport);root.replaceChildren()}};
 }

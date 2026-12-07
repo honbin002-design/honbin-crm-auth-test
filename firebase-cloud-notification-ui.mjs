@@ -126,15 +126,22 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
    row.append(content,button);root.append(row);
   }
  }
+ let membershipGeneration=0,verifiedGroupIds=null;
+ function applyVerifiedGroups(groups){
+  membershipGeneration++;verifiedGroupIds=new Set(groups.map(g=>g.id));
+  clearReturn();entries=entries.filter(item=>verifiedGroupIds.has(item.groupId));render();
+ }
  async function refresh({groups=null,quiet=false,full=false}={}){
   if(!identity()||busy)return;
-  busy=true;
+  busy=true;const generation=membershipGeneration;
   try{
    const allowed=groups||await getGroups();
    if(!identity())return;
    const result=await source.read(allowed,{full});
    if(!identity())return;
-   entries=result.items;last=Date.now();render();
+   if(generation!==membershipGeneration)return;
+   const allowedNow=new Set(allowed.map(g=>g.id));
+   entries=result.items.filter(item=>allowedNow.has(item.groupId));last=Date.now();render();
    setStatus(result.partial
     ?'部分群組通知無法從伺服器讀取（'+result.failedQueries+' 項）。請按重新整理重試。'
     :'已於 '+new Date(last).toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',
@@ -194,7 +201,7 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
   $('notificationList').replaceChildren();
   $('notificationCount').hidden=true;
  }
- return Object.freeze({start,stop,refresh,refreshAll,returnToNotifications,
+ return Object.freeze({start,stop,refresh,refreshAll,returnToNotifications,applyVerifiedGroups,
   onTabChange:()=>{if(returnContext)clearReturn()}
  });
 }

@@ -71,9 +71,25 @@ export function orderService({db,sdk,currentUid}){
  const orderRef=(groupId,orderId)=>{if(!validId(orderId))throw Error('INVALID_ORDER_ID');return doc(orders(groupId),orderId)};
  const history=(groupId,orderId)=>collection(orderRef(groupId,orderId),'history');
  function newId(groupId){actor();return doc(orders(groupId)).id;}
- async function create(groupId,input,{createId=null}={}){
+ async function create(groupId,input,{createId=null,retry=false}={}){
   const uid=actor(),details=normalizeOrder({...input,requesterUid:uid,
    orderedByUid:input?.status==='PENDING'?'':(input?.orderedByUid?uid:'')}),ref=createId?orderRef(groupId,createId):doc(orders(groupId));
+  if(retry&&createId){
+   if(typeof sdk.getDocFromServer!=='function')throw Error('ORDER_CONFIRMATION_REQUIRED');
+   const previous=await sdk.getDocFromServer(ref);
+   if(actor()!==uid)throw Error('ACCOUNT_CHANGED');
+   if(previous?.metadata?.fromCache)throw Error('ORDER_CONFIRMATION_REQUIRED');
+   if(previous.exists()){
+    const prior=previous.data();
+    if(prior.createdBy===uid&&prior.revision===1&&same(prior.details,details))return ref.id;
+    if(prior.createdBy!==uid)throw Error('ORDER_RECEIPT_MISMATCH');
+    const original=await getDocsFromServer(query(history(groupId,ref.id),where('revision','==',1),limit(2)));
+    if(actor()!==uid)throw Error('ACCOUNT_CHANGED');
+    const matching=original?.docs?.length===1&&original.docs[0].data();
+    if(original?.metadata?.fromCache||matching?.kind!=='CREATE'||matching.actorUid!==uid||matching.orderId!==ref.id||!same(matching.after,details))throw Error('ORDER_RECEIPT_MISMATCH');
+    return ref.id;
+   }
+  }
   const audit=doc(history(groupId,ref.id));
   const notice=doc(db,'groups',groupId,'notificationEvents',audit.id);
   try{await runTransaction(db,async tx=>{

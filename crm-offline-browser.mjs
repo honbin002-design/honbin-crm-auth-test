@@ -1,4 +1,4 @@
-import {parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261208-opt-stock2';
+import {parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261208-refine1';
 import {attachmentLine} from './crm-drive-client.mjs?v=20261103-central-v1';
 import {photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
 const attached=line=>Boolean(attachmentLine(line)||photoLine(line));
@@ -35,7 +35,13 @@ export function cachedWorkOverview(rows,account,today){
  return {overdueTasks,dueToday,lateOrders};
 }
 export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt,stillAllowed=()=>true,readCachedAttachment,preferences=null,account='',today=''}){
- const rows=cachedWorkspaceIndex(snapshots,verifiedGroups);
+ const rows=cachedWorkspaceIndex(snapshots,verifiedGroups),readHistory=new Map();
+ for(const snapshot of snapshots||[]){
+  const [scope,kind,group,id]=snapshot.scope||[],key=JSON.stringify([kind,group,id]);
+  if(scope!=='history'||!Array.isArray(snapshot.value?.lines)||!Number.isFinite(snapshot.at))continue;
+  const existing=readHistory.get(key);if(existing&&existing.at>=snapshot.at)continue;
+  readHistory.set(key,{at:snapshot.at,lines:snapshot.value.lines.filter(x=>typeof x==='string').slice(0,100)});
+ }
  const select=node('select'),search=node('input'),out=node('div'),view=node('select');
  search.type='search';search.placeholder='搜尋已讀記事、任務、訂貨';search.setAttribute('aria-label',search.placeholder);
  select.setAttribute('aria-label','離線資料類型');
@@ -80,6 +86,13 @@ export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt
    for(const [i,l] of [d,...(Array.isArray(d.lineItems)?d.lineItems:[])].entries()){
     area.append(node('h5','品項 '+(i+1)));for(const [key,label] of [['productName','品號'],['specification','包裝'],['quantity','數量'],['arrivedQuantity','已到貨'],['unit','單位']])info(label,l[key]);
    }
+  }
+  const history=readHistory.get(JSON.stringify([r.kind,r.group,r.id]));
+  if(history){
+   const list=node('details');list.append(node('summary','已讀歷史｜'+new Date(history.at).toLocaleString('zh-TW')));
+   if(history.lines.length){const ol=node('ol');for(const line of history.lines)ol.append(node('li',line));list.append(ol);}
+   else list.append(node('p','上次讀取時尚無紀錄。'));
+   area.append(list);
   }
   return area;
  }
