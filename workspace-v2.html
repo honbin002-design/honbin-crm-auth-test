@@ -898,8 +898,12 @@ async function sendCachedHomeSummary(){
  const open=rows.filter(r=>r.kind==='tasks'&&r.item.status==='OPEN'&&r.item.assignedUid===account).length;
  const orders=rows.filter(r=>r.kind==='orders'&&['ORDERED','PARTIAL'].includes(r.item.details?.status)).length;
  const at=rows.reduce((n,row)=>Math.max(n,row.at),confirmedAt);
- const badge=$('notificationCount');
- send({open:at?open:null,orders:at?orders:null,overdue:at?base.overdueTasks:null,unread:badge.hidden?(authenticated?0:null):Number(badge.textContent)||0,at});
+ const allowedIds=new Set(verified.map(g=>g.id));
+ const hasTaskPage=snapshots.some(row=>row.scope[0]==='tasks'&&allowedIds.has(row.scope[1]));
+ const hasOrderPage=snapshots.some(row=>row.scope[0]==='orders'&&allowedIds.has(row.scope[1]));
+ const badge=$('notificationCount'),checkedNotifications=$('notificationStatus').textContent.startsWith('已於 ');
+ send({open:hasTaskPage?open:null,orders:hasOrderPage?orders:null,overdue:hasTaskPage?base.overdueTasks:null,
+  unread:badge.hidden?(navigator.onLine&&checkedNotifications?0:null):Number(badge.textContent)||0,at});
 }
 const isNoteAttachment=line=>!!(attachmentLine(line)||photoLine(line));
 const richEditor=createRichEditor({root:$('richNoteEditor'),source:$('noteContent'),onChange:saveDraft,isAttachment:isNoteAttachment,attachmentLabel:line=>attachmentLine(line)?.name||'Google Drive 照片',canPaste:()=>mayWrite()&&!attachmentUploadBusy&&!busy,onPasteFiles:queueClipboardImages});
@@ -2634,6 +2638,12 @@ $('checkPushWriteProbe').onclick=()=>run(async()=>{
 
 $('login').onclick=()=>{if(!auth)return;sdk.signInWithPopup(auth,new sdk.GoogleAuthProvider()).catch(e=>say(String(e?.code||e?.message||e)))};
 $('logout').onclick=()=>{if(auth)sdk.signOut(auth).catch(e=>say(String(e?.code||e?.message||e)))};
+let pendingHomeSummary=0;
+new MutationObserver(()=>{
+ clearTimeout(pendingHomeSummary);
+ pendingHomeSummary=setTimeout(()=>void sendCachedHomeSummary().catch(()=>{}),100);
+}).observe($('notificationStatus'),{childList:true,characterData:true,subtree:true});
+
 async function start(){
  // Offline shell registration is independent of notification permission.
  if('serviceWorker' in navigator&&navigator.onLine){
