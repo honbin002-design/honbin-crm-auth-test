@@ -1,4 +1,4 @@
-// Isolated TEST Push Service Worker. No Firebase, auth, secrets or caching.
+// Push and public static shell cache. Never cache authenticated API responses.
 // Only the future authenticated sender may address this subscription.
 const APP_PATH='/honbin-crm-auth-test/workspace-v2.html';
 const SAME_SCOPE='/honbin-crm-auth-test/';
@@ -62,4 +62,15 @@ self.addEventListener('notificationclick',event=>{
   }
   if(self.clients.openWindow)await self.clients.openWindow(target);
  })());
+});
+
+const SHELL_CACHE='honbin-workspace-static-20261207-opt1';
+self.addEventListener('fetch',event=>{
+ const req=event.request;if(req.method!=='GET')return;
+ const u=new URL(req.url);
+ const local=u.origin===self.location.origin&&u.pathname.startsWith(SAME_SCOPE)&&
+  (u.pathname===APP_PATH||/\.(?:mjs|js|css|svg|png)$/.test(u.pathname));
+ const sdk=u.origin==='https://www.gstatic.com'&&u.pathname.startsWith('/firebasejs/11.9.1/')&&u.pathname.endsWith('.js');
+ if(!local&&!sdk)return;
+ event.respondWith((async()=>{const c=await caches.open(SHELL_CACHE);try{const response=await fetch(req);if(response.ok&&response.type!=='opaque'){try{await c.put(req,response.clone())}catch{}}return response}catch{ return await c.match(req)||Response.error()}})());
 });
