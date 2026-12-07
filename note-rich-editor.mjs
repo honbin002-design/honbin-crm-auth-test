@@ -10,6 +10,7 @@ const cell=value=>{
  const runs=Array.isArray(value?.runs)?value.runs.map(r=>({text:String(r?.text??''),...marks(r)})):[];
  return {text,...marks(value),...(runs.length&&runs.map(r=>r.text).join('')===text?{runs}:{}),...(Number.isInteger(value?.heading)&&value.heading>=1&&value.heading<=6?{heading:value.heading}:{}),...(['bullet','number','check'].includes(value?.list)?{list:value.list,checked:value.checked===true,number:Number.isSafeInteger(value.number)?value.number:1}:{})};
 };
+function cleanOrders(o){const clean=(a,n)=>Array.isArray(a)?a.slice(0,300).filter(r=>Array.isArray(r)&&r.length===n).map(r=>r.map(v=>String(v??''))):[];return {sales:clean(o?.sales,3),purchase:clean(o?.purchase,2)}}
 function decode(line){
  if(!line.startsWith(PREFIX))return null;
  try{
@@ -18,7 +19,7 @@ function decode(line){
   if(value.type==='table'&&Array.isArray(value.rows)&&value.rows.length&&value.rows.length<=300){
    const width=value.rows[0]?.length;
    if(width>=1&&width<=20&&value.rows.every(row=>Array.isArray(row)&&row.length===width))
-    return {type:'table',rows:value.rows.map(row=>row.map(cell)),...(typeof value.opening==='string'?{opening:value.opening}:{})};
+    return {type:'table',rows:value.rows.map(row=>row.map(cell)),...(typeof value.opening==='string'?{opening:value.opening}:{}),...(value.orders?{orders:cleanOrders(value.orders)}:{})};
   }
  }catch{}
  return null;
@@ -38,7 +39,7 @@ export function serializeNote(blocks){
  return blocks.map((block,index)=>{
   if(block.type==='attachment')return block.line;
   if(block.type==='text'&&!block.bold&&!block.italic&&!block.href&&!block.runs&&!block.heading&&!block.list&&!block.underline&&!block.color&&!block.highlight&&blocks[index-1]?.type!=='text'&&blocks[index+1]?.type!=='text'&&!block.text.split('\n').some(line=>line.startsWith(PREFIX)))return block.text;
-  return PREFIX+JSON.stringify(block.type==='table'?{type:'table',rows:block.rows.map(row=>row.map(compact)),...(typeof block.opening==='string'?{opening:block.opening}:{})}:{type:'text',...compact(block)});
+  return PREFIX+JSON.stringify(block.type==='table'?{type:'table',rows:block.rows.map(row=>row.map(compact)),...(typeof block.opening==='string'?{opening:block.opening}:{}),...(block.orders?{orders:cleanOrders(block.orders)}:{})}:{type:'text',...compact(block)});
  }).join('\n');
 }
 export function richNotePlainText(content,isAttachment=()=>false){
@@ -106,7 +107,36 @@ function stockTop(block){
  const {products}=stockTotals(block);let incoming=0,outgoing=0;for(const a of products.values()){incoming+=a.incoming;outgoing+=a.outgoing}
  const opening=Number(block.opening||0);for(const [label,n] of [['總進貨',incoming],['總銷貨',outgoing],['庫存',(Number.isFinite(opening)?opening:0)+incoming-outgoing]]){const tile=element('div','');tile.style.cssText='border:1px solid #d7e0e8;border-radius:6px;padding:5px 2px;font-size:12px';tile.append(element('div','',label));const v=element('strong','',String(Number(n.toFixed(6))));v.style.cssText='display:block;font-size:20px;overflow-wrap:anywhere;color:'+(label==='庫存'?(n<0?'#b91c1c':'#16704a'):'#172333');tile.append(v);node.append(tile)}return node
 }
+
+function orderDate(v){const m=String(v).trim().match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);if(!m)return '';const d=new Date(Date.UTC(+m[1],+m[2]-1,+m[3]));return d.getUTCFullYear()===+m[1]&&d.getUTCMonth()===+m[2]-1&&d.getUTCDate()===+m[3]?d.toISOString().slice(0,10):''}
+function orderQty(v){return /^\d+(\.\d{1,6})?$/.test(String(v).trim())&&Number(v)>0&&Number(v)<=1e9?Math.round(Number(v)*1e6):0}
+export function orderTotals(b){
+ const o=cleanOrders(b.orders),customers=new Map();let invalid=0;
+ const build=(rows,sales)=>rows.map((r,i)=>{const name=sales?r[0].trim():'',date=orderDate(r[sales?1:0]),qty=orderQty(r[sales?2:1]);if(r.some(v=>v.trim())&&(!date||!qty||(sales&&!name)))invalid++;return {i,name,date,qty:date&&(!sales||name)?qty:0,done:0}}).sort((a,b)=>a.date.localeCompare(b.date)||a.i-b.i);
+ const sales=build(o.sales,true),purchase=build(o.purchase,false);
+ const movements=[];for(const r of b.rows.slice(1)){const [name,di,ds,qi,qs]=r.map(c=>c.text.trim()),i=orderQty(qi),q=orderQty(qs);if(i&&!qs)movements.push({date:orderDate(di),qty:i,sales:false,name:''});if(q&&!qi&&name)movements.push({date:orderDate(ds),qty:q,sales:true,name})}
+ let unmatched=0;for(const m of movements.sort((a,b)=>a.date.localeCompare(b.date))){let left=m.qty;if(m.date)for(const o of m.sales?sales:purchase){if(o.date>m.date||o.name!==m.name)continue;const n=Math.min(left,o.qty-o.done);o.done+=n;left-=n;if(!left)break}unmatched+=left}
+ for(const a of sales){if(!a.qty)continue;const c=customers.get(a.name)||{qty:0,done:0};c.qty+=a.qty;c.done+=a.done;customers.set(a.name,c)}
+ const sum=a=>a.reduce((s,r)=>({qty:s.qty+r.qty,done:s.done+r.done}),{qty:0,done:0});
+ return {sales,purchase,customers,st:sum(sales),pt:sum(purchase),invalid,unmatched};
+}
+const oq=n=>String(Number((n/1e6).toFixed(6)));
+function orderTable(headers){const t=element('table','rn-table');t.style.cssText='width:100%;min-width:0;table-layout:fixed;font-size:12px';const tr=element('tr','');for(const h of headers){const td=element('td','',h);td.style.cssText='padding:2px;overflow-wrap:anywhere;font-weight:bold';tr.append(td)}t.append(tr);return t}
+function orderCell(tr,v,color){const td=element('td','',v);td.style.cssText='padding:2px;min-width:0;overflow-wrap:anywhere'+(color?';color:'+color+';font-weight:bold':'');tr.append(td);return td}
+function orderPanel(b,edit,changed,allowed){
+ const wrap=element('div','rn-orders');const o=b.orders||{sales:[],purchase:[]};
+ for(const [key,title,headers] of [['sales','客戶叫貨紀錄',['客戶','叫貨日期','叫貨量','已出貨','尚欠貨']],['purchase','採購叫貨紀錄',['叫貨日期','採購量','已到貨','未到貨']]]){
+ wrap.append(element('strong','',title));const t=orderTable(headers);wrap.append(t);
+ o[key].forEach((r,i)=>{const tr=element('tr','');r.forEach((v,j)=>{const td=orderCell(tr,edit?'':v);if(edit){const input=element('input','');input.type='text';input.value=v;input.placeholder=j===r.length-2?'YYYY/MM/DD':'';if(j===r.length-1)input.inputMode='decimal';input.style.cssText='width:100%;min-width:0;box-sizing:border-box;font-size:16px!important;padding:1px;min-height:24px';input.oninput=()=>{if(allowed()){r[j]=input.value;changed(false)}};td.append(input);if(j===0){const del=element('button','alt','刪除');del.type='button';del.style.cssText='font-size:12px;padding:1px';del.onclick=()=>{if(allowed()&&confirm('刪除此筆叫貨？')){o[key].splice(i,1);changed(true)}};td.append(del)}}});for(const k of ['done','left']){const td=orderCell(tr,'0');td.dataset.orderKey=key;td.dataset.orderIndex=i;td.dataset.orderValue=k}t.append(tr)});
+ if(edit){const add=element('button','alt',key==='sales'?'＋新增客戶叫貨':'＋新增採購叫貨');add.type='button';add.style.cssText='width:100%;margin:4px 0;font-size:16px';add.onclick=()=>{if(!allowed()||o[key].length>=300)return;b.orders=o;o[key].push(key==='sales'?['','','']:['','']);changed(true)};wrap.append(add)}
+ }refreshOrders(wrap,b);return wrap
+}
+function refreshOrders(w,b){const a=orderTotals(b);w.querySelectorAll('[data-order-key]').forEach(td=>{const r=a[td.dataset.orderKey].find(x=>x.i===Number(td.dataset.orderIndex));const left=r.qty-r.done;td.textContent=oq(td.dataset.orderValue==='done'?r.done:left);td.style.color=td.dataset.orderValue==='left'?(left?'#b91c1c':'#16704a'):''})}
+function orderSummary(b){const a=orderTotals(b),node=element('div','rn-stock-summary');node.style.cssText='font-size:13px;line-height:1.5';node.append(element('strong','','各客戶欠貨總覽'));const t=orderTable(['客戶名稱','總叫貨','已出貨','尚欠貨']);const add=(name,v)=>{const tr=element('tr','');orderCell(tr,name);orderCell(tr,oq(v.qty));orderCell(tr,oq(v.done));orderCell(tr,oq(v.qty-v.done),v.qty>v.done?'#b91c1c':'#16704a');t.append(tr)};for(const [name,v] of [...a.customers].sort((x,y)=>(y[1].qty-y[1].done)-(x[1].qty-x[1].done)))add(name,v);add('合計',a.st);node.append(t,element('strong','','採購到貨總覽'),element('div','','總採購 '+oq(a.pt.qty)+'｜已到貨 '+oq(a.pt.done)+'｜未到貨 '+oq(a.pt.qty-a.pt.done)));
+ const st=stockTotals(b);let balance=Number(b.opening||0)||0;for(const v of st.products.values())balance+=v.incoming-v.outgoing;const available=balance-(a.st.qty-a.st.done)/1e6;node.append(element('div','','扣除欠貨後庫存：'+Number(available.toFixed(6))),element('div','','預計庫存：'+Number((available+(a.pt.qty-a.pt.done)/1e6).toFixed(6))));if(a.invalid||st.invalid||a.unmatched)node.append(element('div','','未沖抵進銷貨：'+oq(a.unmatched)+'；不完整紀錄：'+(a.invalid+st.invalid)+'。叫貨與進銷貨日期須填完整年月日。'));return node}
+
 function stockSummary(block){
+ if(isStockTable(block))return orderSummary(block);
  const node=element('div','rn-stock-summary');node.style.cssText='font-size:13px;padding:6px 4px;line-height:1.5;overflow-wrap:anywhere';
  const {products,customers,invalid}=stockTotals(block),fmt=n=>String(Number(n.toFixed(6)));
  if(isStockTable(block))node.append(element('strong','','客戶累計銷貨'));
@@ -123,7 +153,7 @@ function tableNode(block,makeCell){
   const tr=element('tr');row.forEach((value,c)=>{
    const td=element('td');td.append(makeCell(value,r,c));tr.append(td);
   });tbody.append(tr);
- });table.append(tbody);wrap.append(table);if(isStockTable(block)){wrap.style.cssText='width:100%;max-width:100%;min-width:0;overflow:visible';table.style.cssText='width:100%;min-width:0;table-layout:fixed;font-size:11px';const widths=[26,21,21,16,16];table.querySelectorAll('td').forEach((td,i)=>{td.style.cssText='min-width:0;width:'+widths[i%5]+'%;padding:2px;overflow-wrap:anywhere';td.querySelectorAll('textarea,.rn-field,.rn-value').forEach(n=>n.style.cssText='width:100%;min-width:0;max-width:100%;box-sizing:border-box;padding:1px;font-size:16px!important;line-height:1.2;min-height:0!important;overflow-wrap:anywhere')});}if(isStockTable(block)||isLegacyStock(block))wrap.append(stockSummary(block));if(isStockTable(block)){wrap.prepend(stockTop(block));const label=element('div','rn-stock-opening','期初庫存：'+(block.opening||'0'));label.style.cssText='font-size:14px;margin:4px 0';wrap.prepend(label)}return wrap;
+ });table.append(tbody);wrap.append(table);if(isStockTable(block)){wrap.style.cssText='width:100%;max-width:100%;min-width:0;overflow:visible';table.style.cssText='width:100%;min-width:0;table-layout:fixed;font-size:11px';const widths=[26,21,21,16,16];table.querySelectorAll('td').forEach((td,i)=>{td.style.cssText='min-width:0;width:'+widths[i%5]+'%;padding:2px;overflow-wrap:anywhere';td.querySelectorAll('textarea,.rn-field,.rn-value').forEach(n=>n.style.cssText='width:100%;min-width:0;max-width:100%;box-sizing:border-box;padding:1px;font-size:16px!important;line-height:1.2;min-height:0!important;overflow-wrap:anywhere')});}if(isStockTable(block)||isLegacyStock(block))wrap.append(stockSummary(block));if(isStockTable(block)){wrap.insertBefore(orderPanel(block,false),wrap.querySelector('.rn-stock-summary'));wrap.prepend(stockTop(block));const label=element('div','rn-stock-opening','期初庫存：'+(block.opening||'0'));label.style.cssText='font-size:14px;margin:4px 0';wrap.prepend(label)}return wrap;
 }
 export function renderRichBlock(body,block){
  if(block.type==='table'){
@@ -139,7 +169,7 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
  function sync(){
   source.value=serializeNote(blocks);
   status.textContent=source.value.length>30000?'內容超過 30000 字，請縮短後再儲存。':pasteNotice;
-  canvas.querySelectorAll('.rn-stock-summary').forEach(n=>{const b=n.parentElement._stockBlock;if(b){const next=stockSummary(b);n.replaceWith(next);const wrap=next.parentElement;const old=wrap.querySelector('.rn-stock-top');if(old)old.replaceWith(stockTop(b))}});
+  canvas.querySelectorAll('.rn-stock-summary').forEach(n=>{const b=n.parentElement._stockBlock;if(b){const next=stockSummary(b);n.replaceWith(next);const wrap=next.parentElement;const old=wrap.querySelector('.rn-stock-top');if(old)old.replaceWith(stockTop(b));const orders=wrap.querySelector('.rn-orders');if(orders)refreshOrders(orders,b)}});
   onChange();
  }
  function button(label,action,title=label){
@@ -251,7 +281,7 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
  function render(focus){
   rendering=true;canvas.replaceChildren();selected=null;
   blocks.forEach(block=>{
-   if(block.type==='table'){const stock=isStockTable(block)||isLegacyStock(block);const wrap=tableNode(block,(value,r,c)=>stock&&r===0?element('div','rn-value',value.text):inputFor(block,value,r,c));if(stock)wrap._stockBlock=block;if(isStockTable(block)){const label=wrap.querySelector('.rn-stock-opening');label.textContent='期初庫存（開始記錄時的現有庫存）';const opening=element('input','rn-stock-opening-input');opening.type='text';opening.inputMode='decimal';opening.value=block.opening||'';opening.placeholder='輸入目前庫存';opening.style.cssText='font-size:16px!important;min-height:28px;width:100%;box-sizing:border-box';opening.oninput=()=>{if(!canPaste())return;if(/^\\d*(\\.\\d{0,6})?$/.test(opening.value)){block.opening=opening.value;sync()}else opening.value=block.opening||''};label.append(opening);const add=element('button','alt','＋新增一筆紀錄');add.type='button';add.style.cssText='width:100%;margin:6px 0;font-size:16px';add.onclick=()=>{if(!canPaste()||block.rows.length>=300)return;block.rows.push(stockHeaders.map(()=>cell()));active={block,value:block.rows.at(-1)[0],r:block.rows.length-1,c:0};render(true);sync()};wrap.insertBefore(add,wrap.querySelector('.rn-stock-summary'))}canvas.append(wrap);}
+   if(block.type==='table'){const stock=isStockTable(block)||isLegacyStock(block);const wrap=tableNode(block,(value,r,c)=>stock&&r===0?element('div','rn-value',value.text):inputFor(block,value,r,c));if(stock)wrap._stockBlock=block;if(isStockTable(block)){const label=wrap.querySelector('.rn-stock-opening');label.textContent='期初庫存（開始記錄時的現有庫存）';const opening=element('input','rn-stock-opening-input');opening.type='text';opening.inputMode='decimal';opening.value=block.opening||'';opening.placeholder='輸入目前庫存';opening.style.cssText='font-size:16px!important;min-height:28px;width:100%;box-sizing:border-box';opening.oninput=()=>{if(!canPaste())return;if(/^\\d*(\\.\\d{0,6})?$/.test(opening.value)){block.opening=opening.value;sync()}else opening.value=block.opening||''};label.append(opening);const add=element('button','alt','＋新增一筆紀錄');add.type='button';add.style.cssText='width:100%;margin:6px 0;font-size:16px';add.onclick=()=>{if(!canPaste()||block.rows.length>=300)return;block.rows.push(stockHeaders.map(()=>cell()));active={block,value:block.rows.at(-1)[0],r:block.rows.length-1,c:0};render(true);sync()};const oldOrders=wrap.querySelector('.rn-orders');oldOrders.replaceWith(orderPanel(block,true,rebuild=>{if(rebuild){active=null;render(false)}sync()},canPaste));wrap.insertBefore(add,wrap.querySelector('.rn-orders'))}canvas.append(wrap);}
    else if(block.type==='attachment'){
     const b=element('button','alt rn-attachment',attachmentLabel(block.line));b.type='button';
     b.onclick=()=>{active={block,value:null};selected=null;updateTools()};canvas.append(b);
@@ -270,7 +300,7 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
  }
  function paste(event){
   if(!canPaste()||!event.clipboardData)return;
-  if(isStockTable(active?.block))return; // native text paste in inventory cells
+  if(event.target.closest('.rn-orders')||isStockTable(active?.block))return; // native text paste in inventory cells
   const data=event.clipboardData;
   const html=data.getData('text/html'),plain=data.getData('text/plain');
   const files=Array.from(data.items||[]).filter(i=>i.kind==='file').map(i=>i.getAsFile()).filter(Boolean);
