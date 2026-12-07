@@ -84,16 +84,18 @@ function fillRich(node,value){
 function textLabel(value){return value.list==='bullet'?'• ':value.list==='number'?(value.number||1)+'. ':value.list==='check'?(value.checked?'☑ ':'☐ '):''}
 
 // Inventory tables use the existing persisted table format; totals are derived, never stored.
-const stockHeaders=['產品編號','客戶／供應商','進貨日期','出貨日期','銷貨日期','進貨數量','銷貨數量'];
+const legacyStockHeaders=['產品編號','客戶／供應商','進貨日期','出貨日期','銷貨日期','進貨數量','銷貨數量'];
+const stockHeaders=['客戶名稱','進貨日期','銷貨日期','進貨數量','銷貨數量'];
+const isLegacyStock=b=>b?.type==='table'&&b.rows[0]?.length===7&&legacyStockHeaders.every((h,i)=>b.rows[0][i].text===h);
 const isStockTable=b=>b?.type==='table'&&b.rows[0]?.length===stockHeaders.length&&stockHeaders.every((h,i)=>b.rows[0][i].text===h);
 export function stockTotals(block){
  const products=new Map(),customers=new Map();let invalid=0;
  for(const row of block.rows.slice(1)){
-  const [p,c,,ship,sale,inText,outText]=row.map(v=>v.text.trim());
+  const values=row.map(v=>v.text.trim());const [p,c,inText,outText]=isLegacyStock(block)?[values[0],values[1],values[5],values[6]]:['',values[0],values[3],values[4]];
   if(!row.some(v=>v.text.trim()))continue;
   const parse=v=>v===''?0:/^\d+(\.\d{1,6})?$/.test(v)&&Number.isFinite(Number(v))&&Number(v)<=1e9?Number(v):NaN;
   const incoming=parse(inText),outgoing=parse(outText);
-  if(!p||!Number.isFinite(incoming)||!Number.isFinite(outgoing)||(!incoming&&!outgoing)||(incoming&&outgoing)||(outgoing&&!c)){invalid++;continue}
+  if((isLegacyStock(block)&&!p)||!Number.isFinite(incoming)||!Number.isFinite(outgoing)||(!incoming&&!outgoing)||(incoming&&outgoing)||(outgoing&&!c)){invalid++;continue}
   const a=products.get(p)||{incoming:0,outgoing:0};a.incoming+=incoming;a.outgoing+=outgoing;products.set(p,a);
   if(outgoing){const key=JSON.stringify([p,c]);customers.set(key,(customers.get(key)||0)+outgoing)}
  }
@@ -102,8 +104,8 @@ export function stockTotals(block){
 function stockSummary(block){
  const node=element('div','rn-stock-summary');node.style.cssText='font-size:13px;padding:6px 4px;line-height:1.5;overflow-wrap:anywhere';
  const {products,customers,invalid}=stockTotals(block),fmt=n=>String(Number(n.toFixed(6)));
- for(const [p,a] of products){const balance=a.incoming-a.outgoing;const line=element('div','',p+'｜進 '+fmt(a.incoming)+'｜銷 '+fmt(a.outgoing)+'｜庫存 '+fmt(balance));if(balance<0)line.style.color='#b91c1c';node.append(line)}
- for(const [key,n] of customers){const [p,c]=JSON.parse(key);node.append(element('div','',p+'｜'+c+'｜累計銷貨 '+fmt(n)))}
+ for(const [p,a] of products){const balance=a.incoming-a.outgoing;const line=element('div','',(p?p+'｜':'')+'進 '+fmt(a.incoming)+'｜銷 '+fmt(a.outgoing)+'｜庫存 '+fmt(balance));if(balance<0)line.style.color='#b91c1c';node.append(line)}
+ for(const [key,n] of customers){const [p,c]=JSON.parse(key);node.append(element('div','',(p?p+'｜':'')+c+'｜累計銷貨 '+fmt(n)))}
  if(invalid){const warning=element('div','','有 '+invalid+' 筆資料不完整或數量不合法，未納入統計。');warning.style.color='#b91c1c';node.append(warning)}
  if(!products.size&&!invalid)node.append(element('div','','填入進貨或銷貨數量後自動統計；期初庫存以第一筆進貨登錄。'));
  return node;
@@ -115,7 +117,7 @@ function tableNode(block,makeCell){
   const tr=element('tr');row.forEach((value,c)=>{
    const td=element('td');td.append(makeCell(value,r,c));tr.append(td);
   });tbody.append(tr);
- });table.append(tbody);wrap.append(table);if(isStockTable(block))wrap.append(stockSummary(block));return wrap;
+ });table.append(tbody);wrap.append(table);if(isStockTable(block)){wrap.style.cssText='width:100%;max-width:100%;min-width:0;overflow:visible';table.style.cssText='width:100%;min-width:0;table-layout:fixed;font-size:11px';const widths=[26,21,21,16,16];table.querySelectorAll('td').forEach((td,i)=>{td.style.cssText='min-width:0;width:'+widths[i%5]+'%;padding:2px;overflow-wrap:anywhere';td.querySelectorAll('textarea,.rn-field,.rn-value').forEach(n=>n.style.cssText='width:100%;min-width:0;max-width:100%;box-sizing:border-box;padding:2px;font-size:11px;line-height:1.3;overflow-wrap:anywhere')});}if(isStockTable(block)||isLegacyStock(block))wrap.append(stockSummary(block));return wrap;
 }
 export function renderRichBlock(body,block){
  if(block.type==='table'){
@@ -160,7 +162,7 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
  }
  button('＋文字',()=>addBlock({type:'text',...cell({text:''})}));
  button('▦ 表格',()=>addBlock({type:'table',rows:Array.from({length:2},()=>Array.from({length:3},()=>cell()))}));
- button('進銷存統計表',()=>{if(!canPaste())return;addBlock({type:'table',rows:[stockHeaders.map(text=>cell({text})),stockHeaders.map(()=>cell())]})});
+ button('進銷存統計表',()=>{if(!canPaste())return;if(blocks.some(b=>isStockTable(b)||isLegacyStock(b))){pasteNotice='一篇記事只使用一張進銷存表，品號請填記事標題。';sync();return}addBlock({type:'table',rows:[stockHeaders.map(text=>cell({text})),stockHeaders.map(()=>cell())]})});
  const bold=button('粗體',()=>applyMark('bold'));
  const italic=button('斜體',()=>applyMark('italic'));
  const underline=button('底線',()=>applyMark('underline'));
@@ -207,7 +209,7 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
  }
  function inputFor(block,value,r=0,c=0){
   const field=element('div','rn-field');
-  const input=element('textarea','rn-input');input.rows=1;input.value=value.text;
+  const input=element('textarea','rn-input');input.rows=1;input.value=value.text;if(isStockTable(block)&&(c===3||c===4))input.inputMode='decimal';
   const label=block.type==='table'?'第 '+(r+1)+' 列，第 '+(c+1)+' 欄':'記事文字';
   input.setAttribute('aria-label',label);input.placeholder=block.type==='text'?'輸入記事內容':'';
   if(value.heading)input.classList.add('rn-heading');
@@ -243,7 +245,7 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
  function render(focus){
   rendering=true;canvas.replaceChildren();selected=null;
   blocks.forEach(block=>{
-   if(block.type==='table'){const stock=isStockTable(block);const wrap=tableNode(block,(value,r,c)=>stock&&r===0?element('div','rn-value',value.text):inputFor(block,value,r,c));if(stock)wrap._stockBlock=block;canvas.append(wrap);}
+   if(block.type==='table'){const stock=isStockTable(block)||isLegacyStock(block);const wrap=tableNode(block,(value,r,c)=>stock&&r===0?element('div','rn-value',value.text):inputFor(block,value,r,c));if(stock)wrap._stockBlock=block;canvas.append(wrap);}
    else if(block.type==='attachment'){
     const b=element('button','alt rn-attachment',attachmentLabel(block.line));b.type='button';
     b.onclick=()=>{active={block,value:null};selected=null;updateTools()};canvas.append(b);
