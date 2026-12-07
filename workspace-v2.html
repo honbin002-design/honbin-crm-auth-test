@@ -1534,8 +1534,15 @@ async function exportCRMArchive(){
    archive.attachments.push({key,scope:target,...file,sha256:Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join(''),data:btoa(binary)});totalBytes+=bytes.length;
   }
  }
- for(const g of archive.groups)for(const order of g.orders){button.textContent='備份訂貨歷史…';const history=await orders.listHistory(g.id,order.id);check(checkpoint);archive.orderHistory.push({groupId:g.id,orderId:order.id,history,possiblyTruncated:history.length===100})}
- archive.limitations=['舊式 Drive 照片僅保存連結；共用記事及任務完整歷史未包含','訂貨歷史每筆最多100項','匯出期間若其他成員修改資料，並非同一時間點快照'];
+ archive.taskHistory=[];archive.noteHistory=[];archive.historyErrors=[];
+ async function historyPages(path){return collect(async cursor=>{const clauses=[sdk.orderBy(sdk.documentId()),sdk.limit(101)];if(cursor)clauses.splice(1,0,sdk.startAfter(cursor));const snap=await sdk.getDocsFromServer(sdk.query(sdk.collection(db,...path),...clauses));const docs=snap.docs.slice(0,100);return {items:docs.map(d=>({id:d.id,...d.data()})),cursor:docs.at(-1),hasMore:snap.docs.length>100}})}
+ async function historySafe(path){try{return await historyPages(path)}catch(e){check(checkpoint);archive.historyErrors.push({path,code:String(e?.code||e?.message||e)});return null}}
+ for(const g of archive.groups){
+ button.textContent='備份共用異動紀錄…';archive.noteHistory.push({groupId:g.id,events:await historySafe(['groups',g.id,'notificationEvents'])});
+ for(const order of g.orders){button.textContent='備份訂貨歷史…';archive.orderHistory.push({groupId:g.id,orderId:order.id,history:await historySafe(['groups',g.id,'orders',order.id,'history'])})}
+ for(const task of g.tasks){button.textContent='備份任務延期紀錄…';archive.taskHistory.push({groupId:g.id,taskId:task.id,history:await historySafe(['groups',g.id,'tasks',task.id,'extensionRequests'])})}
+ }
+ archive.limitations=['舊式 Drive 照片僅保存連結','歷史僅限現有資料庫已保存且本人有權讀取的紀錄','匯出期間若其他成員修改資料，並非同一時間點快照'];archive.complete=archive.historyErrors.length===0&&archive.attachmentReferences.length===0;
  check(checkpoint);archive.counts={privateNotes:archive.privateNotes.length,groups:archive.groups.map(g=>({id:g.id,notes:g.notes.length,orders:g.orders.length,tasks:g.tasks.length})),local:Object.keys(archive.local).length};
  archive.counts.attachments=archive.attachments.length;archive.counts.drafts=archive.drafts.length;
  const verification=JSON.parse(JSON.stringify(archive));
@@ -1543,7 +1550,7 @@ async function exportCRMArchive(){
  for(const g of verification.groups){const c=archive.counts.groups.find(x=>x.id===g.id);if(!c||g.notes.length!==c.notes||g.orders.length!==c.orders||g.tasks.length!==c.tasks)throw Error('群組筆數核對失敗')}
  for(const f of verification.attachments){const bytes=Uint8Array.from(atob(f.data),c=>c.charCodeAt(0));const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');if(bytes.length!==f.size||hash!==f.sha256)throw Error('附件回讀核對失敗')}
  check(checkpoint);archive.verification={checkedAt:new Date().toISOString(),counts:true,attachmentHashes:true,restoreTested:false};
- const json=JSON.stringify(archive,null,2);const blob=new Blob([json],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='鴻繽CRM移轉備份_'+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);say('備份已產生，請確認檔案已下載。私人記事 '+archive.privateNotes.length+' 筆；舊式照片及部分歷史需另備份。');
+ const json=JSON.stringify(archive,null,2);const blob=new Blob([json],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=(archive.complete?'鴻繽CRM移轉備份_':'鴻繽CRM部分備份_')+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);say('備份已產生，請確認檔案已下載。私人記事 '+archive.privateNotes.length+' 筆；舊式照片及部分歷史需另備份。');
  }catch(e){say('備份未完成，未產生完整檔：'+String(e?.code||e?.message||e));alert('備份未完成：'+String(e?.code||e?.message||e))}finally{button.disabled=false;button.textContent='一鍵移轉備份'}
 }
 $('fullCRMBackup').onclick=exportCRMArchive;
