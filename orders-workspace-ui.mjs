@@ -2,7 +2,7 @@ import {orderService,orderStatusLabels,orderChangeSummary,orderLines,orderExtraL
 
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const stamp=value=>value?.toDate?.().toLocaleString('zh-TW',{hour12:false})||'待確認';
-export const matchesOrderFilter=(item,filter)=>filter==='all'||item?.details?.status===filter;
+export const matchesOrderFilter=(item,filter)=>filter==='all'||item?.details?.status===filter||(filter==='ORDERED'&&item?.details?.status==='PARTIAL');
 const fieldLabels={productName:'品名',specification:'規格',quantity:'數量',unit:'單位',supplierName:'供應商',requesterUid:'建立人',orderedByUid:'訂貨人',orderDate:'訂貨日期',dueDate:'預計交期',arrivedQuantity:'已到貨數量',status:'狀態',note:'備註',lineItems:'其他品項'};
 
 const markup=`<style>
