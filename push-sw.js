@@ -32,7 +32,12 @@ const parse=data=>{
   return {title,body:typeof p.preview==='string'&&p.preview.trim()?p.preview.slice(0,160):body,url,tag};
  }catch{return null}
 };
-self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
+self.addEventListener('install',event=>event.waitUntil((async()=>{
+ const c=await caches.open(SHELL_CACHE);
+ const paths=['workspace-v2.html','crm-offline-read-cache.mjs','crm-indexed-read-cache.mjs','orders-workspace-ui.mjs?v=20261207-order-filter15','note-rich-editor.mjs?v=20261207-compact14'];
+ await Promise.allSettled(paths.map(p=>c.add(new Request(new URL(p,self.registration.scope),{cache:'reload'}))));
+ await self.skipWaiting();
+})()));
 self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()));
 self.addEventListener('push',event=>{
  // Apple requires every delivered push to show a user-visible notification.
@@ -72,5 +77,5 @@ self.addEventListener('fetch',event=>{
   (u.pathname===APP_PATH||/\.(?:mjs|js|css|svg|png)$/.test(u.pathname));
  const sdk=u.origin==='https://www.gstatic.com'&&u.pathname.startsWith('/firebasejs/11.9.1/')&&u.pathname.endsWith('.js');
  if(!local&&!sdk)return;
- event.respondWith((async()=>{const c=await caches.open(SHELL_CACHE);try{const response=await fetch(req);if(response.ok&&response.type!=='opaque'){try{await c.put(req,response.clone())}catch{}}return response}catch{ return await c.match(req)||Response.error()}})());
+ event.respondWith((async()=>{const c=await caches.open(SHELL_CACHE);try{const response=await fetch(req);if(response.ok&&response.type!=='opaque'){try{await c.put(req,response.clone())}catch{}}return response}catch{ return await c.match(req)||(u.origin===self.location.origin&&u.pathname===APP_PATH?await c.match(new URL('workspace-v2.html',self.registration.scope)):null)||Response.error()}})());
 });
