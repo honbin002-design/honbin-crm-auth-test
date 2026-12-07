@@ -293,6 +293,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 <button class="float-refresh" id="refreshCloud" type="button" aria-label="重新整理共用記事、任務與通知" disabled>↻ 重新整理</button>
 <button class="back-top alt" id="backTop" type="button" aria-label="回到頁首">↑ 頁首</button>
 <script type="module">
+import {createReadCache} from "./crm-offline-read-cache.mjs";
 import {createRichEditor,parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261207-compact14';
 import {firebaseConfig,firestoreReadyForRealData} from './notes-preview-config.mjs';
 import {noteService} from './firebase-note-service.mjs?v=20261029-immutable-events-v1';
@@ -347,6 +348,7 @@ async function showNick(){
  $('nickname').value=name;$('who').textContent=name||'未設定暱稱';
 }
 async // Read-only offline indicator; server authorization remains unchanged.
+const crmReadCache=createReadCache({storage:localStorage,currentUid:()=>auth?.currentUser?.uid,maxAge:7*86400000});
 function updateConnectivityNotice(){
  const el=$('crmConnectivityNotice');if(!el)return;
  el.hidden=navigator.onLine;
@@ -659,12 +661,15 @@ function openEditor(item=null){
  });
 }
 async function loadNotes({reset=true}={}){
- if(!navigator.onLine){updateConnectivityNotice();return}
  if(cloudView?.kind==='note')closeCloudRecord();
  focusedNote=false;
  const s=session(),sc=scope();if(sc.mode==='SHARED'&&!selected){$('notesList').textContent='尚未加入共用記事簿。';return}
  if(reset){notePageIndex=0;noteCursors=[null]}
- const page=await notes.listPage({...sc,cursor:noteCursors[notePageIndex],size:10});check(s);
+ const cacheScope=['notes',sc.mode,sc.groupId||'',notePageIndex];
+ let page;
+ if(!navigator.onLine){const hit=crmReadCache.get(cacheScope);if(!hit){updateConnectivityNotice();return}page={items:hit.value.items,hasMore:false,cursor:null};$('crmConnectivityNotice').hidden=false;$('crmConnectivityNotice').textContent='離線記事｜最後讀取 '+new Date(hit.at).toLocaleString('zh-TW');}
+ else{page=await notes.listPage({...sc,cursor:noteCursors[notePageIndex],size:10});check(s);crmReadCache.put(cacheScope,{items:page.items});}
+ check(s);
  const all=page.items;noteHasMore=page.hasMore;noteCursors[notePageIndex+1]=page.cursor;
  $('notePrev').disabled=notePageIndex===0;$('noteNext').disabled=!noteHasMore;
  $('notePageStatus').textContent='第 '+(notePageIndex+1)+' 批｜每批最多 10 筆';
