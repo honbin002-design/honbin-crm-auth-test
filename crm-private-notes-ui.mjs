@@ -100,7 +100,7 @@ export function mountPrivateNotes({root,currentUid,connected,readLegacy,notify=(
   const before=(await db.list()).length;check(t);
   const total=(await db.importNotes(incoming)).length;check(t);await refresh();say('已匯入 '+(total-before)+' 筆；舊版 Drive 附件線索保留，原雲端資料未動。');
  });
- $('localNoteImport').onchange=e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;void run(async t=>{
+ $('localNoteImport').onchange=e=>{const f=Array.from(e.target.files||[]);e.target.value='';if(!f.length)return;void run(async t=>{
   const incoming=await readPrivateNotesBackup(f,t.uid);check(t);
   if(!confirm('匯入 '+incoming.length+' 筆本帳號備份？只新增未存在的記事。'))return;
   check(t);const old=(await db.list()).length;const all=await db.importNotes(incoming);check(t);await refresh();say('已匯入 '+(all.length-old)+' 筆私人記事。');

@@ -1,3 +1,4 @@
+import {attachmentLine} from './crm-drive-client.mjs?v=20261103-central-v1';
 // Imports only the signed-in member's private notes, never groups, tasks or orders.
 const ID=/^[A-Za-z0-9_-]{1,150}$/;
 const toTime=x=>{
@@ -43,15 +44,61 @@ export async function exportPrivateNotes(items,uid){
  for(const n of records){const attachments=[];for(const f of n.attachments)attachments.push({id:f.id,name:f.name,mime:f.mime,size:f.blob.size,sha256:await sha(f.blob),base64:await toB64(f.blob)});notes.push({...n,attachments});}
  return {format:'honbin-crm-private-notes-local',schema:1,ownerUid:uid,createdAt:new Date().toISOString(),noteCount:notes.length,notes};
 }
-export async function readPrivateNotesBackup(file,uid){
- if(!file||file.size>150*1024*1024)throw Error('備份檔無法讀取或超過安全上限');
- const raw=JSON.parse(await file.text());return readPrivateNotesArchive(raw,uid);
+export async function readPrivateNotesBackup(fileOrFiles,uid){
+ const selected=fileOrFiles&&typeof fileOrFiles.text==='function'?[fileOrFiles]:Array.from(fileOrFiles||[]);
+ if(!selected.length||selected.length>32||selected.some(f=>!f||f.size>150*1024*1024)||selected.reduce((a,f)=>a+f.size,0)>230*1024*1024)throw Error('備份檔無法讀取或超過安全上限');
+ const main=[],parts=new Map();
+ for(const f of selected){
+  const raw=JSON.parse(await f.text());
+  if(raw.format==='honbin-crm-attachment-part'){
+   if(raw.uid!==uid||!Number.isSafeInteger(raw.number)||raw.number<1||parts.has(raw.number))throw Error('附件分檔帳號或編號不符');
+   parts.set(raw.number,raw);
+  }else main.push(raw);
+ }
+ if(main.length!==1)throw Error('請選取一份主備份及其附件分檔。');
+ return readPrivateNotesArchive(main[0],uid,parts);
 }
-export async function readPrivateNotesArchive(raw,uid){
+async function readLegacyAttachments(raw,parts,notes,localIds,uid){
+ const referenced=new Map();
+ for(const note of notes){
+  if(localIds.has(note.id))continue; // newer local copy already wins, never overwrite
+  for(const line of String(note.content||'').split('\n')){
+   const f=attachmentLine(line);if(!f)continue;
+   if(!referenced.has(f.id))referenced.set(f.id,[]);
+   referenced.get(f.id).push({note,ref:f});
+  }
+ }
+ if(!referenced.size)return notes;
+ const collected=[...(Array.isArray(raw.attachments)?raw.attachments:[])];
+ for(const [number,part] of parts){
+  const expected=raw.attachmentParts?.find(x=>x.number===number);
+  if(part.uid!==uid||part.backupId!==raw.backupId||!expected||!Array.isArray(part.files)||!Array.isArray(expected.files)||part.files.length!==expected.files.length)throw Error('附件分檔不屬於這份主檔。');
+  for(const f of part.files){
+   const item=expected.files.find(x=>x.key===f.key);
+   if(!item||item.sha256!==f.sha256||item.size!==f.size)throw Error('附件分檔清單不符。');
+   collected.push(f);
+  }
+ }
+ const done=new Set();
+ for(const f of collected){
+  if(f?.scope?.mode!=='PRIVATE'||f.scope.groupId||!referenced.has(f.id))continue;
+  if(done.has(f.id))throw Error('私人附件分檔重複。');
+  done.add(f.id);
+  const matching=referenced.get(f.id);
+  if(matching.some(x=>x.ref.size!==f.size))throw Error('舊私人附件大小不符。');
+  const sample=matching[0].ref, blob=fromB64({base64:f.data,size:f.size,mime:sample.mime});
+  if(!/^[a-f0-9]{64}$/.test(f.sha256)||await sha(blob)!==f.sha256)throw Error('舊私人附件校驗失敗。');
+  for(const {note} of matching)if(!note.attachments.some(x=>x.id===f.id))note.attachments.push({id:f.id,name:sample.name,mime:sample.mime,blob});
+ }
+ return normalizePrivateNotes(notes,uid);
+}
+export async function readPrivateNotesArchive(raw,uid,parts=new Map()){
  if(raw?.format==='honbin-crm-migration-backup'&&raw.schema===1&&raw.uid===uid){
-  if(raw.localPrivateNotes)return readPrivateNotesArchive(raw.localPrivateNotes,uid);
   if(!Array.isArray(raw.privateNotes)||raw.counts?.privateNotes!==raw.privateNotes.length)throw Error('舊備份私人記事筆數不符');
-  return normalizePrivateNotes(raw.privateNotes,uid);
+  const local=raw.localPrivateNotes?await readPrivateNotesArchive(raw.localPrivateNotes,uid):[];
+  const old=normalizePrivateNotes(raw.privateNotes,uid);
+  const ids=new Set(local.map(x=>x.id));
+  return readLegacyAttachments(raw,parts,[...local,...old.filter(x=>!ids.has(x.id))],ids,uid);
  }
  if(raw?.format!=='honbin-crm-private-notes-local'||raw.schema!==1||raw.ownerUid!==uid||!Array.isArray(raw.notes)||raw.notes.length!==raw.noteCount||raw.notes.length>10000)throw Error('備份格式不支援、帳號不符或內容不完整');
  const notes=[];

@@ -6,5 +6,11 @@ export function createReadCache({storage,currentUid,now=Date.now,maxAge=86400000
  function put(scope,value){const uid=currentUid();if(!uid)return false;try{const raw=JSON.stringify({uid,at:now(),value});if(raw.length>maxChars)return false;prune(uid);const target=key(uid,scope);try{storage.setItem(target,raw)}catch(error){if(error?.name!=='QuotaExceededError')throw error;const candidates=[];const p=prefix+encodeURIComponent(uid)+':';for(let i=0;i<storage.length;i++){const k=storage.key(i);if(k?.startsWith(p)&&k!==target&&!k.endsWith(encodeURIComponent(JSON.stringify(['verified-session'])))){try{candidates.push({k,at:JSON.parse(storage.getItem(k)).at||0})}catch{}}}candidates.sort((a,b)=>a.at-b.at);let saved=false;for(const c of candidates){storage.removeItem(c.k);try{storage.setItem(target,raw);saved=true;break}catch(e){if(e?.name!=='QuotaExceededError')throw e}}if(!saved)return false;}return true}catch{return false}}
  function get(scope){const uid=currentUid();if(!uid)return null;try{const raw=storage.getItem(key(uid,scope));if(!raw)return null;const x=JSON.parse(raw);if(x.uid!==uid||!Number.isFinite(x.at)||now()-x.at>maxAge||x.at>now())return null;return x}catch{return null}}
  function clear(uid){if(!uid)return;const p=prefix+encodeURIComponent(uid)+':';for(let i=storage.length-1;i>=0;i--){const k=storage.key(i);if(k?.startsWith(p))storage.removeItem(k)}}
- return Object.freeze({put,get,clear});
+ function list(){
+  const uid=currentUid();if(!uid)return [];
+  const accountPrefix=prefix+encodeURIComponent(uid)+':',rows=[];
+  try{for(let i=0;i<storage.length;i++){const k=storage.key(i);if(!k?.startsWith(accountPrefix))continue;try{const scope=JSON.parse(decodeURIComponent(k.slice(accountPrefix.length)));if(!Array.isArray(scope))continue;const x=get(scope);if(x)rows.push({...x,scope});}catch{}}}catch{}
+  return currentUid()===uid?rows:[];
+ }
+ return Object.freeze({put,get,clear,list});
 }

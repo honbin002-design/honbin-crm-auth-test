@@ -2,6 +2,12 @@ import {createIndexedReadCache,migratingReadCache} from './crm-indexed-read-cach
 import {createReadCache} from './crm-offline-read-cache.mjs';
 import {orderService,orderStatusLabels,orderChangeSummary,orderLines,orderExtraLines} from './orders-v1-service.mjs?v=20261102-multi-v1';
 
+const taiwanToday=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});
+const arrivalOutstanding=d=>['ORDERED','PARTIAL'].includes(d?.status);
+export function visibleArrivalShortcut(item,mode,date=taiwanToday()){
+ const d=item?.details;if(!mode)return true;if(!arrivalOutstanding(d)||!/^\d{4}-\d{2}-\d{2}$/.test(String(d.dueDate||'')))return false;
+ return mode==='today'?d.dueDate===date:mode==='late'&&d.dueDate<date;
+}
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const stamp=value=>value?.toDate?.().toLocaleString('zh-TW',{hour12:false})||'待確認';
 export const matchesOrderFilter=(item,filter)=>filter==='all'||item?.details?.status===filter||(filter==='ORDERED'&&item?.details?.status==='PARTIAL');
@@ -16,16 +22,19 @@ const markup=`<style>
  .filters button{min-width:0}.search{width:100%}.status{margin:8px 0;color:#52657b;font-size:.9rem}.list{display:grid;gap:9px;margin:9px 0}
  .card,.detail{border:1px solid #d6e1ed;border-radius:12px;background:#fff;padding:12px}.card{width:100%;text-align:left;display:grid;gap:3px}
  .card strong{font-size:1rem}.card[aria-expanded="true"]{display:none}.detail.inline{border-radius:12px}.meta{color:#52657b;font-size:.88rem;overflow-wrap:anywhere}.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+ .order-quick{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.order-quick button{min-height:38px;padding:4px 7px;font-size:.85rem}.fields{column-gap:6px!important;row-gap:5px!important}
+ .fields label{font-size:12px}.fields input,.fields select{font-size:16px;min-height:38px;padding:4px 6px}.fields textarea{font-size:16px;padding:4px 6px}
  .pill{font-size:.8rem;padding:3px 8px;border-radius:20px;background:#e7eff9;white-space:nowrap}.detail h2{font-size:1.1rem;margin:0 0 8px}
  .detail p{margin:5px 0;overflow-wrap:anywhere}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
  .fields label{display:grid;gap:3px;min-width:0}.fields input,.fields select,.fields textarea{width:100%}.wide{grid-column:1/-1}
  .history{margin:7px 0 0;padding-left:19px;font-size:.88rem}.history li{padding:5px 0;border-bottom:1px solid #e7ecf2;overflow-wrap:anywhere}
  .statusChoices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.statusChoices label{display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid #bdccdc;border-radius:10px;cursor:pointer;text-align:center;padding:4px;font-size:.88rem}.statusChoices input{position:absolute;opacity:0;width:1px;height:1px}.statusChoices label:has(input:checked){background:#205a9a;color:white;border-color:#205a9a}.statusChoices label:has(input:focus-visible){outline:3px solid #8ab4e0}.identity{font-size:.85rem;color:#52657b;margin:4px 0 8px}
 .lineRow{border:1px solid #d6e1ed;border-radius:10px;padding:9px;margin:8px 0}.lineRow h3{margin:0 0 6px;font-size:.92rem}.lineFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.lineFields label{display:grid;gap:3px}.lineFields input{width:100%}.hint{font-size:.85rem;color:#52657b}.empty{padding:12px 0}.error{color:#a33225}.more{margin:7px 0}
- [hidden]{display:none!important}@media(max-width:520px){.toolbar{grid-template-columns:1fr 1fr}.toolbar label{grid-column:1/-1}.toolbar button{min-width:0}.fields,.lineFields{grid-template-columns:1fr}.filters{grid-template-columns:repeat(3,minmax(0,1fr))}.statusChoices{grid-template-columns:repeat(2,minmax(0,1fr))}}
+ [hidden]{display:none!important}@media(max-width:520px){.toolbar{grid-template-columns:1fr 1fr}.toolbar label{grid-column:1/-1}.toolbar button{min-width:0}.fields,.lineFields{grid-template-columns:repeat(2,minmax(0,1fr))}.filters{grid-template-columns:repeat(3,minmax(0,1fr))}.statusChoices{grid-template-columns:repeat(2,minmax(0,1fr))}}
  </style>
  <div class="toolbar"><label>共用群組<select id="group" aria-label="共用群組"></select></label><button id="refresh">重新整理</button><button id="new" class="primary">＋ 新增訂貨</button></div>
  <div class="filters" role="tablist" aria-label="訂貨狀態"><button role="tab" aria-selected="true" class="active" data-filter="all">全部</button><button role="tab" aria-selected="false" data-filter="PENDING">待訂貨</button><button role="tab" aria-selected="false" data-filter="ORDERED">已訂貨</button><button role="tab" aria-selected="false" data-filter="PARTIAL">部份到貨</button><button role="tab" aria-selected="false" data-filter="RECEIVED">已完成</button></div>
+ <div class="order-quick" role="group" aria-label="只篩選目前已讀取的訂貨"><button id="arrivalToday" type="button" aria-pressed="false">今日到貨</button><button id="arrivalLate" type="button" aria-pressed="false">逾期未到齊</button></div>
  <input id="search" class="search" aria-label="搜尋訂貨" placeholder="搜尋產品、供應商、訂貨人、備註">
  <p id="status" class="status" role="status"></p><div id="list" class="list"></div><button id="more" class="more" hidden>載入更多</button>
  <div id="detailHome"><section id="detail" class="detail" hidden></section></div>
@@ -48,20 +57,22 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  const readCacheOptions={storage:localStorage,currentUid:()=>auth.currentUser?.uid===owner?owner:null,maxAge:7*86400000};
  const readCache=migratingReadCache({primary:createIndexedReadCache({...readCacheOptions,indexedDB:globalThis.indexedDB}),legacy:createReadCache(readCacheOptions),currentUid:readCacheOptions.currentUid});
  let groupId='',items=[],cursor=null,hasMore=false,filter='all',epoch=0,loading=false,saving=false,editing=null,disposed=false;
- const names=new Map();
+ const names=new Map(),namesInFlight=new Map();let arrivalMode='';
  const live=check=>!disposed&&auth.currentUser?.uid===owner&&check===epoch;
  const showStatus=(text,error=false)=>{$('status').textContent=text;$('status').classList.toggle('error',error)};
  const nameFor=async id=>{
-  if(!id)return '—';if(names.has(id))return names.get(id);
-  let name=id===owner?(auth.currentUser?.displayName||auth.currentUser?.email||'本人'):'成員（'+id.slice(0,8)+'…）';
-  try{const snap=await sdk.getDocFromServer(sdk.doc(db,'profiles',id));if(snap.exists()&&snap.data().nickname)name=snap.data().nickname}catch{}
-  names.set(id,name);return name;
+  if(!id)return '—';if(names.has(id))return names.get(id);if(namesInFlight.has(id))return namesInFlight.get(id);
+  const work=(async()=>{
+   let name=id===owner?(auth.currentUser?.displayName||auth.currentUser?.email||'本人'):'成員（'+id.slice(0,8)+'…）';
+   try{const snap=await sdk.getDocFromServer(sdk.doc(db,'profiles',id));if(snap.exists()&&snap.data().nickname)name=snap.data().nickname}catch{}
+   if(!disposed&&auth.currentUser?.uid===owner)names.set(id,name);return name;
+  })().finally(()=>namesInFlight.delete(id));namesInFlight.set(id,work);return work;
  };
  const person=id=>id?(names.get(id)||(id===owner?(auth.currentUser?.displayName||auth.currentUser?.email||'本人'):'成員（'+id.slice(0,8)+'…）')):'—';
  const actorValue=(field,value)=>field==='requesterUid'||field==='orderedByUid'?person(value):field==='status'?(orderStatusLabels[value]||value):field==='lineItems'?(Array.isArray(value)&&value.length?value.map(line=>line.productName+' '+line.quantity+' '+line.unit).join('、'):'—'):String(value??'（空）');
  function render(){
   const term=$('search').value.trim().toLocaleLowerCase('zh-Hant');
-  const shown=items.filter(x=>[x.details.productName,x.details.specification,x.details.supplierName,x.details.note,...orderExtraLines(x.details).flatMap(line=>[line.productName,line.specification]),person(x.createdBy||x.details.requesterUid),person(x.details.orderedByUid),person(x.updatedBy)]
+  const shown=items.filter(x=>visibleArrivalShortcut(x,arrivalMode)&&[x.details.productName,x.details.specification,x.details.supplierName,x.details.note,...orderExtraLines(x.details).flatMap(line=>[line.productName,line.specification]),person(x.createdBy||x.details.requesterUid),person(x.details.orderedByUid),person(x.updatedBy)]
    .join(' ').toLocaleLowerCase('zh-Hant').includes(term));
   const detail=$('detail');$('detailHome').append(detail);
   $('list').innerHTML=shown.map(x=>`<button class="card" data-id="${escapeHtml(x.id)}"><span class="row"><strong>${escapeHtml(x.details.productName)}${orderExtraLines(x.details).length?' 等 '+(orderExtraLines(x.details).length+1)+' 項':''}</strong><span class="pill">${escapeHtml(orderStatusLabels[x.details.status]||x.details.status)}</span></span><span class="meta">供應商 ${escapeHtml(x.details.supplierName)} · 訂貨 ${escapeHtml(x.details.quantity)} ${escapeHtml(x.details.unit)} · 包裝 ${escapeHtml(x.details.specification||'—')}</span>${orderExtraLines(x.details).map(line=>`<span class="meta">${escapeHtml(line.productName)} · 訂貨 ${escapeHtml(line.quantity)} ${escapeHtml(line.unit)} · 包裝 ${escapeHtml(line.specification||'—')}</span>`).join('')}<span class="meta">建立人 ${escapeHtml(person(x.createdBy||x.details.requesterUid))} · 訂貨人 ${escapeHtml(person(x.details.orderedByUid))}</span><span class="meta">預計交期 ${escapeHtml(x.details.dueDate||'—')} · ${escapeHtml(stamp(x.updatedAt))}</span></button>`).join('');
@@ -69,6 +80,13 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   if(!detail.hidden&&editing){const card=[...$('list').querySelectorAll('button[data-id]')].find(x=>x.dataset.id===editing);if(card){card.setAttribute('aria-expanded','true');card.after(detail)}else clearView()}
   $('more').hidden=!hasMore;
  }
+ for(const [id,kind] of [['arrivalToday','today'],['arrivalLate','late']])$(id).onclick=()=>{
+  arrivalMode=arrivalMode===kind?'':kind;
+  $('arrivalToday').setAttribute('aria-pressed',String(arrivalMode==='today'));
+  $('arrivalLate').setAttribute('aria-pressed',String(arrivalMode==='late'));
+  clearView();render();
+  showStatus(arrivalMode?'僅篩選已讀取的訂貨，不增加雲端查詢。':'');
+ };
  function clearView(){root.querySelectorAll('button[data-id][aria-expanded="true"]').forEach(x=>x.setAttribute('aria-expanded','false'));const detail=$('detail');detail.hidden=true;detail.classList.remove('inline');$('detailHome').append(detail);editing=null;$('editor').hidden=true}
  async function load(reset=false){
   if(!groupId||disposed)return;
@@ -95,11 +113,13 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  async function showDetail(id){
   const item=items.find(x=>x.id===id);if(!item)return;
   clearView();editing=id;const check=epoch,group=groupId,d=item.details;
-  $('detail').innerHTML=`<h2>${escapeHtml(d.productName)}</h2>${orderLines(d).map((line,index)=>`<p>品號 ${index+1}：${escapeHtml(line.productName)} · 訂貨 ${escapeHtml(line.quantity)} ${escapeHtml(line.unit)} · 包裝 ${escapeHtml(line.specification||'—')} · 已到貨 ${escapeHtml(line.arrivedQuantity)} ${escapeHtml(line.unit)}</p>`).join('')}<p>供應商：${escapeHtml(d.supplierName)} · ${escapeHtml(orderStatusLabels[d.status])}</p><p>建立人：${escapeHtml(person(item.createdBy||d.requesterUid))} · 訂貨人：${escapeHtml(person(d.orderedByUid))}</p><p>訂貨日期：${escapeHtml(d.orderDate||'—')} · 預計交期：${escapeHtml(d.dueDate||'—')}</p><p>備註：${escapeHtml(d.note||'—')}</p><div class="actions"><button id="edit" class="primary">編輯</button><button id="closeDetail">收合</button></div><h3>異動紀錄</h3><ol id="history" class="history"><li>讀取中……</li></ol>`;
+  $('detail').innerHTML=`<h2>${escapeHtml(d.productName)}</h2>${orderLines(d).map((line,index)=>`<p>品號 ${index+1}：${escapeHtml(line.productName)} · 訂貨 ${escapeHtml(line.quantity)} ${escapeHtml(line.unit)} · 包裝 ${escapeHtml(line.specification||'—')} · 已到貨 ${escapeHtml(line.arrivedQuantity)} ${escapeHtml(line.unit)}</p>`).join('')}<p>供應商：${escapeHtml(d.supplierName)} · ${escapeHtml(orderStatusLabels[d.status])}</p><p>建立人：${escapeHtml(person(item.createdBy||d.requesterUid))} · 訂貨人：${escapeHtml(person(d.orderedByUid))}</p><p>訂貨日期：${escapeHtml(d.orderDate||'—')} · 預計交期：${escapeHtml(d.dueDate||'—')}</p><p>備註：${escapeHtml(d.note||'—')}</p><div class="actions"><button id="edit" class="primary">編輯</button><button id="arrivalQuick" type="button" ${arrivalOutstanding(d)?'':'hidden'}>登錄到貨</button><button id="copyOrder" type="button">複製為新草稿</button><button id="closeDetail">收合</button></div><h3>異動紀錄</h3><ol id="history" class="history"><li>讀取中……</li></ol>`;
   const card=[...$('list').querySelectorAll('button[data-id]')].find(x=>x.dataset.id===id);
   if(card){card.setAttribute('aria-expanded','true');card.after($('detail'))}
   $('detail').classList.add('inline');$('detail').hidden=false;
   $('edit').onclick=()=>openEditor(id);$('closeDetail').onclick=clearView;
+  $('arrivalQuick').onclick=()=>{openEditor(id);const f=$('form').elements.namedItem('arrivedQuantity');f.focus({preventScroll:true});revealField(f);};
+  $('copyOrder').onclick=()=>{openEditor(null,item);showStatus('已複製到新草稿，日期、到貨與狀態需重新確認。尚未送出。');};
   try{
    const history=await svc.listHistory(group,id);if(!live(check)||editing!==id||group!==groupId)return;
    await Promise.all([...new Set(history.flatMap(entry=>(entry.changes||orderChangeSummary(entry.before,entry.after)).filter(c=>c.field==='requesterUid'||c.field==='orderedByUid').flatMap(c=>[c.before,c.after])).filter(Boolean))].map(nameFor));
@@ -129,12 +149,14 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
    ['quantity','arrivedQuantity'].includes(field.dataset.field)?Number(field.value):field.value.trim()])))}
  function allLines(){const form=$('form');return [{quantity:Number(form.elements.namedItem('quantity').value),
   arrivedQuantity:Number(form.elements.namedItem('arrivedQuantity').value)},...extraData()]}
- function openEditor(id=null){
+ function openEditor(id=null,copy=null){
   const item=items.find(x=>x.id===id);if(id&&!item)return;
   clearView();editing=id;const form=$('form');form.reset();$('extraLines').replaceChildren();$('addLine').hidden=false;
-  for(const [key,value] of Object.entries(item?.details||{})){const field=form.elements.namedItem(key);if(field)field.value=value}
-  for(const line of orderExtraLines(item?.details))addLine(line);
-  if(!item){form.elements.namedItem('unit').value='KG';form.elements.namedItem('arrivedQuantity').value='0'}
+  const skip=new Set(['arrivedQuantity','orderDate','dueDate','status','requesterUid','orderedByUid']);
+  const data=item?.details||copy?.details||{};
+  for(const [key,value] of Object.entries(data)){const field=form.elements.namedItem(key);if(field&&(!copy||!skip.has(key)))field.value=value}
+  for(const line of orderExtraLines(data))addLine(copy?{...line,arrivedQuantity:0}:line);
+  if(!item){if(!copy)form.elements.namedItem('unit').value='KG';form.elements.namedItem('arrivedQuantity').value='0'}
   $('editIdentity').textContent='建立人：'+person(item?.createdBy||item?.details.requesterUid||owner)+'　訂貨人：'+person(item?.details.orderedByUid);
   $('editTitle').textContent=item?'修改訂貨':'新增訂貨';$('detail').hidden=true;$('editor').hidden=false;
   const first=form.elements.namedItem('productName');

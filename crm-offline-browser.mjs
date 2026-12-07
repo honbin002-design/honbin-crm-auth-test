@@ -1,0 +1,99 @@
+import {parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261207-opt-stock1';
+import {attachmentLine} from './crm-drive-client.mjs?v=20261103-central-v1';
+import {photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
+const attached=line=>Boolean(attachmentLine(line)||photoLine(line));
+const val=o=>o&&typeof o==='object'&&!Array.isArray(o)?o:null;
+export function cachedWorkspaceIndex(snapshots,verifiedGroups){
+ const groups=new Map((Array.isArray(verifiedGroups)?verifiedGroups:[]).map(g=>[String(g.id),String(g.name||g.id)]));const records=new Map(),seen=new Set();
+ for(const row of [...(snapshots||[])].sort((a,b)=>b.at-a.at)){
+  const [kind,groupOrVisibility,maybeGroup]=row.scope||[];
+  const group=kind==='notes'&&groupOrVisibility==='SHARED'?maybeGroup:['tasks','orders'].includes(kind)?groupOrVisibility:'';
+  if(!groups.has(group)||!Number.isFinite(row.at)||!Array.isArray(row.value?.items))continue;
+  for(const item of row.value.items){
+   if(!val(item)||typeof item.id!=='string'||!item.id)continue;
+   if(item.groupId&&item.groupId!==group)continue;
+   const id=JSON.stringify([kind,group,item.id]);if(seen.has(id))continue;seen.add(id);if(item.deleted)continue;
+   const data=kind==='orders'?val(item.details)||{}:item;
+   const lines=kind==='orders'?[data,...(Array.isArray(data.lineItems)?data.lineItems:[])]:[];
+   const title=String(item.title||data.productName||data.supplierName||item.id);
+   const info=kind==='notes'?richNotePlainText(String(item.content||''),attached):kind==='tasks'?[item.description,item.completionReply,item.status,item.dueDate].join(' '):[data.supplierName,data.note,data.status,...lines.flatMap(l=>[l.productName,l.specification,l.quantity,l.arrivedQuantity,l.unit])].join(' ');
+   records.set(id,{kind,group,groupName:groups.get(group),id:item.id,title,info,at:row.at,item});
+  }
+ }
+ return [...records.values()];
+}
+const str=x=>typeof x==='string'||typeof x==='number'?String(x):typeof x?.seconds==='number'?new Date(x.seconds*1000).toLocaleString('zh-TW'):'';
+const term=x=>String(x??'').normalize('NFKC').toLocaleLowerCase('zh-TW');
+const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e};
+const idFor=r=>JSON.stringify([r.group,r.id]);
+export function cachedWorkOverview(rows,account,today){
+ let overdueTasks=0,dueToday=0,lateOrders=0;
+ for(const r of rows){
+  if(r.kind==='tasks'&&r.item.status==='OPEN'&&r.item.assignedUid===account&&r.item.dueDate&&r.item.dueDate<today)overdueTasks++;
+  const d=r.item.details;if(r.kind==='orders'&&['ORDERED','PARTIAL'].includes(d?.status)&&d.dueDate){if(d.dueDate===today)dueToday++;else if(d.dueDate<today)lateOrders++;}
+ }
+ return {overdueTasks,dueToday,lateOrders};
+}
+export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt,stillAllowed=()=>true,readCachedAttachment,preferences=null,account='',today=''}){
+ const rows=cachedWorkspaceIndex(snapshots,verifiedGroups);
+ const select=node('select'),search=node('input'),out=node('div'),view=node('select');
+ search.type='search';search.placeholder='搜尋已讀記事、任務、訂貨';search.setAttribute('aria-label',search.placeholder);
+ select.setAttribute('aria-label','離線資料類型');
+ const kinds={all:'全部',notes:'共用記事',tasks:'任務',orders:'訂貨'};
+ for(const [k,t] of Object.entries(kinds)){const o=node('option',t);o.value=k;select.append(o);}
+ root.replaceChildren(node('h3',preferences?'已讀工作總覽與快搜':'離線資料快取'),node('p','最後核對權限：'+new Date(verifiedAt).toLocaleString('zh-TW')+'。只顯示這台裝置曾讀過的內容，不代表伺服器最新資料。'));
+ if(preferences){
+  const totals=cachedWorkOverview(rows,account,today);
+  root.append(node('p','我的逾期任務 '+totals.overdueTasks+'｜今日到貨 '+totals.dueToday+'｜逾期未到齊 '+totals.lateOrders));
+  view.setAttribute('aria-label','快捷檢視');
+  for(const [k,t] of [['all','全部已讀'],['recent','最近查看'],['pins','我的置頂']]){const o=node('option',t);o.value=k;view.append(o);}
+  root.append(view);
+ }
+ root.append(select,search,out);
+ function safe(){if(stillAllowed())return true;root.replaceChildren();return false;}
+ function recordView(r){
+  if(!safe())return;
+  const area=node('section');area.append(node('h4',r.title),node('small',r.groupName+'｜已快取於 '+new Date(r.at).toLocaleString('zh-TW')));
+  if(preferences){const pin=node('button');pin.type='button';pin.className='alt';const key=JSON.stringify([r.kind,idFor(r)]);
+   const label=()=>pin.textContent=(preferences.read().pins||[]).includes(key)?'取消置頂':'置頂';label();pin.onclick=()=>{if(safe()&&preferences.pin(r.kind,idFor(r)))label();};area.append(pin);}
+
+  const info=(label,v)=>{const s=str(v);if(s)area.append(node('p',label+'：'+s));};
+  if(r.kind==='notes'){
+   for(const block of parseNote(String(r.item.content||''),attached)){
+    if(block.type!=='attachment'){renderRichBlock(area,block);continue;}
+    const file=attachmentLine(block.line);const p=node('p',(file?.name||'舊 Drive 照片')+'：尚未確認離線副本。');area.append(p);
+    if(file&&readCachedAttachment){
+     const button=node('button','查看已快取附件');button.type='button';button.className='alt';p.append(' ',button);
+     button.onclick=async()=>{button.disabled=true;try{
+      if(!safe())return;const data=await readCachedAttachment(r,file);if(!safe()||!p.isConnected)return;
+      if(!data){p.textContent=file.name+'：本機沒有已下載的附件。';return}
+      if(data.thumbnail){const img=node('img');img.alt=file.name;const u=URL.createObjectURL(data.blob);img.onload=img.onerror=()=>URL.revokeObjectURL(u);img.src=u;p.replaceChildren(node('span','僅快取縮圖'),img);}
+      else{const u=URL.createObjectURL(data.blob),a=node('a','開啟已快取附件');a.href=u;a.download=file.name;a.rel='noopener';p.replaceChildren(a);setTimeout(()=>URL.revokeObjectURL(u),60_000);}
+     }finally{button.disabled=false;}};
+    }
+   }
+  }else if(r.kind==='tasks'){
+   for(const [key,label] of [['description','說明'],['status','狀態'],['dueDate','期限'],['executeDate','執行日'],['completionReply','完成回覆'],['extensionReason','延期原因'],['completedAt','完成時間']])info(label,r.item[key]);
+  }else{
+   const d=r.item.details||r.item;
+   for(const [key,label] of [['supplierName','供應商'],['status','狀態'],['orderDate','訂貨日'],['dueDate','預計交期'],['note','備註']])info(label,d[key]);
+   for(const [i,l] of [d,...(Array.isArray(d.lineItems)?d.lineItems:[])].entries()){
+    area.append(node('h5','品項 '+(i+1)));for(const [key,label] of [['productName','品號'],['specification','包裝'],['quantity','數量'],['arrivedQuantity','已到貨'],['unit','單位']])info(label,l[key]);
+   }
+  }
+  return area;
+ }
+ function draw(){
+  if(!safe())return;
+  const q=term(search.value).trim();
+  const prefs=preferences?.read()||{},pins=Array.isArray(prefs.pins)?prefs.pins:[],recent=new Map((Array.isArray(prefs.recent)?prefs.recent:[]).map((x,i)=>[JSON.stringify([x.kind,x.id]),i]));
+  const key=x=>JSON.stringify([x.kind,idFor(x)]);
+  const hits=rows.filter(x=>(select.value==='all'||select.value===x.kind)&&(!q||term(x.title+' '+x.info+' '+x.groupName).includes(q))&&(view.value==='recent'?recent.has(key(x)):view.value==='pins'?pins.includes(key(x)):true));
+  if(view.value==='recent')hits.sort((a,b)=>recent.get(key(a))-recent.get(key(b)));else hits.sort((a,b)=>Number(pins.includes(key(b)))-Number(pins.includes(key(a)))||b.at-a.at);
+  out.replaceChildren();
+  if(!hits.length){out.append(node('p','沒有符合的已讀快取。'));return;}
+  for(const r of hits.slice(0,240)){const d=node('details'),s=node('summary',kinds[r.kind]+'｜'+r.title);d.append(s);d.addEventListener('toggle',()=>{if(d.open&&d.childElementCount===1){const body=recordView(r);if(body){preferences?.recent(r.kind,idFor(r),r.title);d.append(body);}}});out.append(d);}
+  if(hits.length>240)out.append(node('p','符合 '+hits.length+' 筆。請用搜尋縮小範圍。'));
+ }
+ select.onchange=draw;view.onchange=draw;search.oninput=draw;draw();
+}
