@@ -168,7 +168,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
    <button type="button" id="openPendingInvites" class="alt">查看並接受邀請</button>
   </div>
   <div class="panel compact-note-scope"><h2>記事範圍</h2><div class="nav" style="grid-template-columns:1fr 1fr">
-   <button type="button" id="privateNotes" class="active">私人記事</button><button type="button" id="sharedNotes">共用記事</button></div>
+   <button type="button" id="privateNotes" class="active">私人記事</button><button type="button" class="alt" id="fullCRMBackup">一鍵移轉備份</button><button type="button" id="sharedNotes">共用記事</button></div>
    <div id="groupWrap" hidden>
   <div class="compact-group-row"><select id="group" aria-label="共用記事簿"></select><button class="alt" id="toggleNotebookCreate" type="button">＋記事簿</button><button class="alt" id="retireNotebook" type="button" aria-label="刪除這本記事簿" title="刪除這本記事簿" hidden>🗑</button></div><p class="hint" id="role"></p>
   <form id="notebookCreateForm" hidden><label for="newNotebookName">記事簿名稱</label><input id="newNotebookName" maxlength="120" required placeholder="記事簿名稱"><div class="row"><button id="createNotebook" type="submit">建立記事簿</button><button id="cancelNotebookCreate" class="alt" type="button">取消</button></div></form>
@@ -1502,6 +1502,25 @@ $('ownerGroup').onchange=()=>run(async()=>{
 $('ownerRefresh').onclick=()=>run(loadOwnerManagement);
 async function reload(){const s=session();if($('mode').value==='SHARED')await loadGroups();check(s);clearEditor();await loadNotes();check(s);await restoreDraft();check(s)}
 async function run(action){if(busy)return;busy=true;try{await action()}catch(e){say('操作未完成：'+String(e?.code||e?.message||e))}finally{busy=false}}
+async function exportCRMArchive(){
+ const checkpoint=session(),button=$('fullCRMBackup');
+ if(!confirm('匯出本人私人記事及有權讀取的共用記事、訂貨、任務與本機文字資料？本次會使用必要免費讀取額度。附件原檔及完整歷史不包含在此檔。'))return;
+ button.disabled=true;
+ try{
+ const archive={format:'honbin-crm-migration-backup',schema:1,exportedAt:new Date().toISOString(),uid:checkpoint.uid,local:{},privateNotes:[],groups:[],limitations:['附件原檔、IndexedDB 草稿、完整異動歷史未包含','匯出期間若其他成員修改資料，並非同一時間點快照']};
+ for(const k of Object.keys(localStorage))if(k.startsWith('hongbin_')||k.startsWith('honbin_calendar_'))archive.local[k]=localStorage.getItem(k);
+ async function collect(fetch){let cursor=null,all=[],pages=0;do{check(checkpoint);if(++pages>400)throw Error('備份頁數超過安全上限');const p=await fetch(cursor);check(checkpoint);all.push(...p.items);if(!p.hasMore)return all;if(!p.cursor||p.cursor===cursor)throw Error('備份分頁異常');cursor=p.cursor;}while(true)}
+ button.textContent='備份私人記事…';
+ archive.privateNotes=await collect(cursor=>notes.listPage({mode:'PRIVATE',cursor,size:25}));
+ const allowed=await verifiedOrderGroups();check(checkpoint);
+ const {orderService}=await import('./orders-v1-service.mjs?v=20261102-multi-v1');
+ const orders=orderService({db,sdk,currentUid:()=>auth.currentUser?.uid});
+ for(const g of allowed){button.textContent='備份 '+g.name+'…';const entry={id:g.id,name:g.name,notes:await collect(cursor=>notes.listPage({mode:'SHARED',groupId:g.id,cursor,size:25})),orders:await collect(cursor=>orders.listPage(g.id,{cursor,size:30,tab:'all'})),tasks:[]};for(const status of ['OPEN','DONE'])entry.tasks.push(...await collect(cursor=>tasks.listPage(g.id,{status,cursor,size:25})));archive.groups.push(entry)}
+ check(checkpoint);archive.counts={privateNotes:archive.privateNotes.length,groups:archive.groups.map(g=>({id:g.id,notes:g.notes.length,orders:g.orders.length,tasks:g.tasks.length})),local:Object.keys(archive.local).length};
+ const json=JSON.stringify(archive,null,2);const blob=new Blob([json],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='鴻繽CRM移轉備份_'+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);say('備份已產生，請確認檔案已下載。私人記事 '+archive.privateNotes.length+' 筆；附件原檔及完整歷史需另備份。');
+ }catch(e){say('備份未完成，未產生完整檔：'+String(e?.code||e?.message||e));alert('備份未完成：'+String(e?.code||e?.message||e))}finally{button.disabled=false;button.textContent='一鍵移轉備份'}
+}
+$('fullCRMBackup').onclick=exportCRMArchive;
 $('tabNotes').onclick=()=>tab('Notes');$('tabTasks').onclick=()=>tab('Tasks');$('tabOrders').onclick=()=>tab('Orders');
 $('tabNotifications').onclick=()=>tab('Notifications');$('tabSettings').onclick=()=>tab('Settings');
 $('backTop').onclick=()=>window.scrollTo({top:0,behavior:'smooth'});
