@@ -123,7 +123,7 @@ function tableNode(block,makeCell){
   const tr=element('tr');row.forEach((value,c)=>{
    const td=element('td');td.append(makeCell(value,r,c));tr.append(td);
   });tbody.append(tr);
- });table.append(tbody);wrap.append(table);if(isStockTable(block)){wrap.style.cssText='width:100%;max-width:100%;min-width:0;overflow:visible';table.style.cssText='width:100%;min-width:0;table-layout:fixed;font-size:11px';const widths=[26,21,21,16,16];table.querySelectorAll('td').forEach((td,i)=>{td.style.cssText='min-width:0;width:'+widths[i%5]+'%;padding:2px;overflow-wrap:anywhere';td.querySelectorAll('textarea,.rn-field,.rn-value').forEach(n=>n.style.cssText='width:100%;min-width:0;max-width:100%;box-sizing:border-box;padding:2px;font-size:16px;line-height:1.2;overflow-wrap:anywhere')});}if(isStockTable(block)||isLegacyStock(block))wrap.append(stockSummary(block));if(isStockTable(block))wrap.prepend(stockTop(block));return wrap;
+ });table.append(tbody);wrap.append(table);if(isStockTable(block)){wrap.style.cssText='width:100%;max-width:100%;min-width:0;overflow:visible';table.style.cssText='width:100%;min-width:0;table-layout:fixed;font-size:11px';const widths=[26,21,21,16,16];table.querySelectorAll('td').forEach((td,i)=>{td.style.cssText='min-width:0;width:'+widths[i%5]+'%;padding:2px;overflow-wrap:anywhere';td.querySelectorAll('textarea,.rn-field,.rn-value').forEach(n=>n.style.cssText='width:100%;min-width:0;max-width:100%;box-sizing:border-box;padding:1px;font-size:16px;line-height:1.2;min-height:0;overflow-wrap:anywhere')});}if(isStockTable(block)||isLegacyStock(block))wrap.append(stockSummary(block));if(isStockTable(block))wrap.prepend(stockTop(block));return wrap;
 }
 export function renderRichBlock(body,block){
  if(block.type==='table'){
@@ -211,7 +211,7 @@ export function createRichEditor({root,source,onChange,isAttachment,attachmentLa
  function resize(input){
   if(!input.isConnected)return;
   input.style.height='0px';
-  input.style.height=Math.max(input.scrollHeight,38)+'px';
+  input.style.height=Math.max(input.scrollHeight,input.closest('.rn-table-wrap')?22:38)+'px';
  }
  function inputFor(block,value,r=0,c=0){
   const field=element('div','rn-field');
