@@ -1,3 +1,4 @@
+import {durableDrafts} from './crm-durable-drafts.mjs?v=20261208-idb2';
 import {orderDrafts,orderDraftFields} from './crm-order-drafts.mjs?v=20261208-refine1';
 import {createIndexedReadCache,migratingReadCache} from './crm-indexed-read-cache.mjs';
 import {localPreferences} from './crm-local-preferences.mjs';
@@ -76,7 +77,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  const prefs=localPreferences({storage:localStorage,currentUid:readCacheOptions.currentUid});
  const readCache=migratingReadCache({primary:createIndexedReadCache({...readCacheOptions,indexedDB:globalThis.indexedDB}),legacy:createReadCache(readCacheOptions),currentUid:readCacheOptions.currentUid});
  let quickContext=null,quickDone=null,arrivalEdit=null,verifiedGroups=[],groupId='',items=[],cursor=null,hasMore=false,filter='all',epoch=0,loading=false,saving=false,editing=null,disposed=false;
- const drafts=orderDrafts({storage:localStorage,currentUid:readCacheOptions.currentUid});
+ const drafts=durableDrafts({kind:'order',account:readCacheOptions.currentUid,factory:orderDrafts});
  function draftData(){
   const fields=Object.fromEntries(new FormData($('form')));
   return orderDraftFields(fields,[...$('extraLines').children].map(row=>Object.fromEntries(
@@ -88,9 +89,10 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   $('discardDraft').hidden=!exists||!!exists.pending||!$('editor').hidden;
   $('resumeDraft').textContent=exists?.pending?'核對上次未確認訂貨':'繼續本機草稿';
  }
- function preserveOrderDraft(){
-  if(disposed||saving||!groupId||editing||$('editor').hidden||drafts.read(groupId)?.pending)return;
-  if(!drafts.save(groupId,draftData()))showStatus('草稿無法存入本機，請先保留畫面。',true);
+ async function preserveOrderDraft(){
+  if(disposed||saving||!groupId||editing||$('editor').hidden||drafts.read(groupId)?.pending)return true;
+  if(await drafts.save(groupId,draftData()))return true;
+  showStatus('草稿無法存入本機，請先保留畫面。',true);return false;
  }
  function dataForQuickOptions(){
   if(!quickContext)return;
@@ -128,6 +130,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  async function openQuick(context,onDone){
   await ready;
   if(!groupId||disposed||auth.currentUser?.uid!==owner||saving||!verifiedGroups.some(g=>g.id===groupId&&['ADMIN','EDITOR'].includes(g.role)))return false;
+  try{await drafts.refresh()}catch{showStatus('本機訂貨草稿無法安全開啟。',true);return false;}
   quickContext=context;quickDone=onDone;container.classList.add('show-order-quick');
   if(drafts.read(groupId))reopenDraft();
   else{
@@ -155,10 +158,10 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   if($('form').elements.namedItem('productName').value&&!confirm('以這筆訂貨帶入目前草稿？不會直接送出。'))return;
   openEditor(null,item);$('editTitle').textContent='快速訂貨';applyQuickOrderUI();preserveOrderDraft();
  };
- $('saveDraftQuick').onclick=()=>{
+ $('saveDraftQuick').onclick=async()=>{
   if(!quickContext)return;
   const pending=drafts.read(groupId)?.pending;
-  if(!pending&&!drafts.save(groupId,draftData())){showStatus('本機草稿未能保存，請先保留畫面。',true);return;}
+  if(!pending&&!await drafts.save(groupId,draftData())){showStatus('本機草稿未能保存，請先保留畫面。',true);return;}
   const done=quickDone;closeQuick();done?.('draft');
  };
  function reopenDraft(){
@@ -323,7 +326,9 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   $('group').replaceChildren();
   for(const group of list){const option=document.createElement('option');option.value=group.id;option.textContent=group.name;$('group').append(option)}
   groupId=list.find(group=>group.id===defaultGroupId)?.id||list[0]?.id||'';
-  $('group').value=groupId;showDraftChoice();
+  $('group').value=groupId;
+  try{await drafts.refresh()}catch{showStatus('本機訂貨草稿無法安全開啟。',true);}
+  showDraftChoice();
   applyStatusFilter();
   if(!groupId){showStatus('目前沒有已加入的群組。');onGroupReady?.();return}
   onGroupReady?.();await load(true);
@@ -333,28 +338,31 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   if(quickContext&&!verifiedGroups.some(g=>g.id===$('group').value&&['ADMIN','EDITOR'].includes(g.role))){
    $('group').value=groupId;showStatus('此群組為唯讀，請選可編輯的群組。',true);return;
   }
-  preserveOrderDraft();groupId=$('group').value;
+  const next=$('group').value;
+  if(!await preserveOrderDraft()){$('group').value=groupId;return;}
+  groupId=next;
   if(quickContext){const context=quickContext,done=quickDone;await load(true);if(quickContext===context)void openQuick(context,done);return;}
   await load(true);
  };
  $('refresh').hidden=embedded;root.querySelector('.toolbar').classList.toggle('embedded-toolbar',embedded);
  const refresh=()=>{if(saving||!$('editor').hidden){showStatus('保留未送出的訂貨，請先儲存或取消，再重新整理。');return;}return load(true)};
- $('refresh').onclick=refresh;$('new').onclick=()=>{
+ $('refresh').onclick=refresh;$('new').onclick=async()=>{
+  try{await drafts.refresh()}catch{showStatus('本機訂貨草稿無法安全開啟。',true);return;}
   const old=drafts.read(groupId);
   if(old?.pending){reopenDraft();return;}
   if(old&&!confirm('本機已有未送出的訂貨。開始空白訂貨會取代它，確定？'))return;
-  if(old&&!drafts.remove(groupId))return;
+  if(old&&!await drafts.remove(groupId))return;
   openEditor();
  };
  $('resumeDraft').onclick=reopenDraft;
- $('discardDraft').onclick=()=>{if(confirm('捨棄這個本機草稿？不會改動共用訂貨。')&&drafts.remove(groupId))showDraftChoice();};$('more').onclick=()=>load();$('search').oninput=render;
+ $('discardDraft').onclick=async()=>{if(confirm('捨棄這個本機草稿？不會改動共用訂貨。')&&await drafts.remove(groupId))showDraftChoice();};$('more').onclick=()=>load();$('search').oninput=render;
  function applyStatusFilter(){root.querySelectorAll('[data-filter]').forEach(x=>{const active=x.dataset.filter===filter;x.classList.toggle('active',active);x.setAttribute('aria-selected',String(active));});}
  root.querySelectorAll('[data-filter]').forEach(button=>button.onclick=()=>{
   if(saving||!$('editor').hidden){showStatus('請先儲存或返回草稿，再切換訂貨狀態。');return;}
   filter=button.dataset.filter;applyStatusFilter();prefs.view('Orders',{filter});load(true);
  });
  $('list').onclick=event=>{const arrival=event.target.closest('button[data-arrive]');if(arrival){openArrival(arrival.dataset.arrive);return;}const button=event.target.closest('button[data-id]');if(button)void showDetail(button.dataset.id)};
- $('cancel').onclick=()=>{if(quickContext){const done=quickDone;closeQuick();done?.('cancelled');return;}preserveOrderDraft();clearView();};
+ $('cancel').onclick=async()=>{if(!await preserveOrderDraft())return;if(quickContext){const done=quickDone;closeQuick();done?.('cancelled');return;}preserveOrderDraft();clearView();};
  $('saveOrderTemplate').onclick=()=>{
   if(disposed||auth.currentUser?.uid!==owner||$('editor').hidden)return;
   const values=new FormData($('form'));
@@ -426,6 +434,8 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
    else{
     const newOrder=async()=>{
     if(!live(check)||group!==groupId)throw Error('ACCOUNT_CHANGED');
+    await drafts.refresh();
+    if(!live(check)||group!==groupId)throw Error('ACCOUNT_CHANGED');
     const existing=drafts.read(group);let pending=existing?.pending;
     if(pending&&JSON.stringify(orderDraftFields(existing.fields,existing.lines))!==JSON.stringify(draft))throw Error('上次建單結果未知。請回到原本草稿，用同樣內容重試。');
     if(!pending){
@@ -433,12 +443,13 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
      const duplicates=items.some(order=>order.details.status!=='RECEIVED'&&term(order.details.productName)===term(d.productName)&&term(order.details.supplierName)===term(d.supplierName)&&Number(order.details.quantity)===d.quantity);
      if(duplicates&&!confirm('已讀資料有一筆同品號、供應商與數量的未完成訂貨。仍建立新單？'))return;
      pending={id:svc.newId(group),payload:normalizeOrder(data)};
-     if(!drafts.save(group,draft,pending))throw Error('無法先保留防重紀錄，尚未送出。');
+     if(!await drafts.save(group,draft,pending))throw Error('無法先保留防重紀錄，尚未送出。');
     }
-    try{await svc.create(group,pending.payload,{createId:pending.id,retry:!!existing?.pending});if(auth.currentUser?.uid===owner)drafts.remove(group,{confirmed:true,expectedId:pending.id});}
+    if(!live(check)||group!==groupId)throw Error('ACCOUNT_CHANGED');
+    try{await svc.create(group,pending.payload,{createId:pending.id,retry:!!existing?.pending});if(auth.currentUser?.uid===owner)await drafts.remove(group,{confirmed:true,expectedId:pending.id});}
     catch(error){
      if(!existing?.pending&&['permission-denied','invalid-argument','unauthenticated','failed-precondition'].includes(error.code)){
-      if(auth.currentUser?.uid===owner&&drafts.remove(group,{confirmed:true,expectedId:pending.id}))drafts.save(group,draft);
+      if(auth.currentUser?.uid===owner&&await drafts.remove(group,{confirmed:true,expectedId:pending.id}))await drafts.save(group,draft);
      }
      throw error;
     }
