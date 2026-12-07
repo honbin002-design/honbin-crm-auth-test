@@ -1537,6 +1537,12 @@ async function exportCRMArchive(){
  for(const g of archive.groups)for(const order of g.orders){button.textContent='備份訂貨歷史…';const history=await orders.listHistory(g.id,order.id);check(checkpoint);archive.orderHistory.push({groupId:g.id,orderId:order.id,history,possiblyTruncated:history.length===100})}
  archive.limitations=['舊式 Drive 照片僅保存連結；共用記事及任務完整歷史未包含','訂貨歷史每筆最多100項','匯出期間若其他成員修改資料，並非同一時間點快照'];
  check(checkpoint);archive.counts={privateNotes:archive.privateNotes.length,groups:archive.groups.map(g=>({id:g.id,notes:g.notes.length,orders:g.orders.length,tasks:g.tasks.length})),local:Object.keys(archive.local).length};
+ archive.counts.attachments=archive.attachments.length;archive.counts.drafts=archive.drafts.length;
+ const verification=JSON.parse(JSON.stringify(archive));
+ if(verification.uid!==checkpoint.uid||verification.privateNotes.length!==archive.counts.privateNotes||verification.groups.length!==archive.groups.length)throw Error('備份回讀核對失敗');
+ for(const g of verification.groups){const c=archive.counts.groups.find(x=>x.id===g.id);if(!c||g.notes.length!==c.notes||g.orders.length!==c.orders||g.tasks.length!==c.tasks)throw Error('群組筆數核對失敗')}
+ for(const f of verification.attachments){const bytes=Uint8Array.from(atob(f.data),c=>c.charCodeAt(0));const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');if(bytes.length!==f.size||hash!==f.sha256)throw Error('附件回讀核對失敗')}
+ check(checkpoint);archive.verification={checkedAt:new Date().toISOString(),counts:true,attachmentHashes:true,restoreTested:false};
  const json=JSON.stringify(archive,null,2);const blob=new Blob([json],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='鴻繽CRM移轉備份_'+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);say('備份已產生，請確認檔案已下載。私人記事 '+archive.privateNotes.length+' 筆；舊式照片及部分歷史需另備份。');
  }catch(e){say('備份未完成，未產生完整檔：'+String(e?.code||e?.message||e));alert('備份未完成：'+String(e?.code||e?.message||e))}finally{button.disabled=false;button.textContent='一鍵移轉備份'}
 }
