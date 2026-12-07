@@ -168,7 +168,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
    <button type="button" id="openPendingInvites" class="alt">查看並接受邀請</button>
   </div>
   <div class="panel compact-note-scope"><h2>記事範圍</h2><div class="nav" style="grid-template-columns:1fr 1fr">
-   <button type="button" id="privateNotes" class="active">私人記事</button><button type="button" class="alt" id="fullCRMBackup">一鍵移轉備份</button><button type="button" id="sharedNotes">共用記事</button></div>
+   <button type="button" id="privateNotes" class="active">私人記事</button><button type="button" class="alt" id="fullCRMBackup">一鍵移轉備份</button><label class="alt">驗證備份檔<input id="verifyCRMBackup" type="file" accept=".json,application/json" multiple></label><button type="button" id="sharedNotes">共用記事</button></div>
    <div id="groupWrap" hidden>
   <div class="compact-group-row"><select id="group" aria-label="共用記事簿"></select><button class="alt" id="toggleNotebookCreate" type="button">＋記事簿</button><button class="alt" id="retireNotebook" type="button" aria-label="刪除這本記事簿" title="刪除這本記事簿" hidden>🗑</button></div><p class="hint" id="role"></p>
   <form id="notebookCreateForm" hidden><label for="newNotebookName">記事簿名稱</label><input id="newNotebookName" maxlength="120" required placeholder="記事簿名稱"><div class="row"><button id="createNotebook" type="submit">建立記事簿</button><button id="cancelNotebookCreate" class="alt" type="button">取消</button></div></form>
@@ -1566,6 +1566,24 @@ async function exportCRMArchive(){
  }catch(e){say('備份未完成，未產生完整檔：'+String(e?.code||e?.message||e));alert('備份未完成：'+String(e?.code||e?.message||e))}finally{busy=false;button.disabled=false;button.textContent='一鍵移轉備份'}
 }
 $('fullCRMBackup').onclick=exportCRMArchive;
+async function verifyCRMBackup(files){
+ const all=Array.from(files),main=[],parts=new Map();
+ for(const file of all){const x=JSON.parse(await file.text());if(x.format==='honbin-crm-migration-backup')main.push(x);else if(x.format==='honbin-crm-attachment-part'){if(parts.has(x.number))throw Error('重複分檔');parts.set(x.number,x)}else throw Error('不支援的備份格式')}
+ if(main.length!==1)throw Error('請選取一份主備份及所有附件分檔');
+ const m=main[0];if(m.uid!==session().uid)throw Error('備份帳號不符');
+ if(m.privateNotes.length!==m.counts.privateNotes||Object.keys(m.local).length!==m.counts.local||m.groups.length!==m.counts.groups.length)throw Error('主檔筆數不符');
+ for(const g of m.groups){const c=m.counts.groups.find(x=>x.id===g.id);if(!c||g.notes.length!==c.notes||g.orders.length!==c.orders||g.tasks.length!==c.tasks)throw Error('群組筆數不符')}
+ const keys=new Set();let count=0;
+ async function verifyFile(f){if(keys.has(f.key))throw Error('重複附件');keys.add(f.key);const b=Uint8Array.from(atob(f.data),c=>c.charCodeAt(0));const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),x=>x.toString(16).padStart(2,'0')).join('');if(b.length!==f.size||hash!==f.sha256)throw Error('附件校驗失敗');count++}
+ for(const f of m.attachments||[])await verifyFile(f);
+ if(parts.size!==(m.attachmentParts||[]).length)throw Error('附件分檔數量不符');
+ for(const p of m.attachmentParts||[]){const x=parts.get(p.number);if(!x||x.uid!==m.uid||x.backupId!==m.backupId||x.files.length!==p.files.length)throw Error('分檔識別不符');for(const f of x.files){const expected=p.files.find(y=>y.key===f.key);if(!expected||expected.size!==f.size||expected.sha256!==f.sha256)throw Error('分檔清單不符');await verifyFile(f)}}
+ if(count!==m.counts.attachments)throw Error('附件總數不符');
+ const missing=(m.historyErrors||[]).length+(m.attachmentErrors||[]).length+(m.attachmentReferences||[]).length;
+ return {count,missing};
+}
+$('verifyCRMBackup').onchange=async e=>{const checkpoint=session();try{const result=await verifyCRMBackup(e.target.files);check(checkpoint);alert('備份檔回讀通過：附件 '+result.count+' 筆；已知缺項 '+result.missing+'。此為檔案校驗，並非正式還原測試。')}catch(err){alert('備份驗證未通過：'+String(err.message||err))}finally{e.target.value=''}};
+
 $('tabNotes').onclick=()=>tab('Notes');$('tabTasks').onclick=()=>tab('Tasks');$('tabOrders').onclick=()=>tab('Orders');
 $('tabNotifications').onclick=()=>tab('Notifications');$('tabSettings').onclick=()=>tab('Settings');
 $('backTop').onclick=()=>window.scrollTo({top:0,behavior:'smooth'});
