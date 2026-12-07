@@ -123,7 +123,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 #ordersPanel{margin:0;min-width:0}#ordersFrame{display:block;width:100%;min-width:0;min-height:160px;height:160px;border:0;overflow:hidden;background:transparent}#ordersLoading{margin:8px 0;padding:9px 12px;background:#eaf2fb;border-radius:9px}
 #tasksPanel>.panel{padding-top:10px}.task-scope{margin:3px 0 7px;padding:3px 0 7px}.task-scope .hint{font-size:.78rem}.list-tabs{margin:6px 0}.list-controls label{font-size:.86rem}.pager{margin:8px 0}.pager span{font-size:.86rem}
 @media(max-width:520px){#tasksPanel>.panel{padding:9px}.task-scope{gap:4px 7px}.task-scope label{font-size:.9rem}.task-scope select{min-height:43px}.task-section{margin-top:8px}.list-tabs button{min-height:43px}.task-summary{gap:3px 7px}}
-</style><script>if(new URLSearchParams(location.search).get('embedded')==='1'&&window.self!==window.top)document.documentElement.classList.add('embedded')</script></head><body>
+</style><script>if(new URLSearchParams(location.search).get('embedded')==='1'&&window.self!==window.top)document.documentElement.classList.add('embedded')</script><style>#richNoteEditor textarea,#richNoteEditor input,#richNoteEditor select{font-size:16px!important}#richNoteEditor .rn-table-wrap textarea{min-height:0!important;padding:1px!important;line-height:1.2!important}</style></head><body>
 <header><div><h1>鴻繽記事與任務</h1></div><span class="pill" id="who">未登入</span></header>
 <a class="crm-return" href="/-hongbin-personal-crm-beta/">← 返回鴻繽 CRM</a>
 <div id="message" class="status" role="status" aria-live="polite">準備中……</div>
@@ -289,7 +289,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 <button class="float-refresh" id="refreshCloud" type="button" aria-label="重新整理共用記事、任務與通知" disabled>↻ 重新整理</button>
 <button class="back-top alt" id="backTop" type="button" aria-label="回到頁首">↑ 頁首</button>
 <script type="module">
-import {createRichEditor,parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261207-stock-compact3';
+import {createRichEditor,parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261207-stock-opening4';
 import {firebaseConfig,firestoreReadyForRealData} from './notes-preview-config.mjs';
 import {noteService} from './firebase-note-service.mjs?v=20261029-immutable-events-v1';
 import {addDrivePhoto,photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
