@@ -123,7 +123,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 #ordersPanel{margin:0;min-width:0}#ordersFrame{display:block;width:100%;min-width:0;min-height:160px;height:160px;border:0;overflow:hidden;background:transparent}#ordersLoading{margin:8px 0;padding:9px 12px;background:#eaf2fb;border-radius:9px}
 #tasksPanel>.panel{padding-top:10px}.task-scope{margin:3px 0 7px;padding:3px 0 7px}.task-scope .hint{font-size:.78rem}.list-tabs{margin:6px 0}.list-controls label{font-size:.86rem}.pager{margin:8px 0}.pager span{font-size:.86rem}
 @media(max-width:520px){#tasksPanel>.panel{padding:9px}.task-scope{gap:4px 7px}.task-scope label{font-size:.9rem}.task-scope select{min-height:43px}.task-section{margin-top:8px}.list-tabs button{min-height:43px}.task-summary{gap:3px 7px}}
-</style><script>if(new URLSearchParams(location.search).get('embedded')==='1'&&window.self!==window.top)document.documentElement.classList.add('embedded')</script><style>#richNoteEditor textarea,#richNoteEditor input,#richNoteEditor select{font-size:16px!important}#richNoteEditor .rn-table-wrap textarea{min-height:0!important;padding:1px!important;line-height:1.2!important}</style></head><body>
+</style><script>if(new URLSearchParams(location.search).get('embedded')==='1'&&window.self!==window.top)document.documentElement.classList.add('embedded')</script><style>#richNoteEditor textarea,#richNoteEditor input,#richNoteEditor select{font-size:16px!important}#richNoteEditor .rn-table-wrap textarea{min-height:0!important;padding:1px!important;line-height:1.2!important}#richNoteEditor .rn-orders,#richNoteEditor .rn-stock-summary,.rn-orders,.rn-stock-summary{width:100%;max-width:100%;min-width:0;box-sizing:border-box}.rn-orders table.rn-table,.rn-stock-summary table.rn-table{width:100%!important;min-width:0!important;max-width:100%!important;table-layout:fixed!important}.rn-orders table.rn-table td,.rn-stock-summary table.rn-table td{width:auto!important;min-width:0!important;max-width:none!important;padding:2px!important;white-space:normal!important;overflow-wrap:anywhere!important;box-sizing:border-box;font-size:12px!important}.rn-orders input{width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box;font-size:16px!important}.rn-orders td button{min-width:0!important;width:100%;padding:2px!important}</style></head><body>
 <header><div><h1>鴻繽記事與任務</h1></div><span class="pill" id="who">未登入</span></header>
 <a class="crm-return" href="/-hongbin-personal-crm-beta/">← 返回鴻繽 CRM</a>
 <div id="message" class="status" role="status" aria-live="polite">準備中……</div>
@@ -172,7 +172,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
   <p id="notebookActionStatus" class="hint" role="status" aria-live="polite"></p>
  </div>
   </div>
-  <div class="panel"><div class="row" style="justify-content:space-between"><h2>記事列表</h2><button class="alt" id="newNote">＋ 新記事</button><button class="alt" id="resumeNoteDraft" type="button" hidden>繼續編輯草稿</button></div>
+  <div class="panel"><div class="row" style="justify-content:space-between"><h2>記事列表</h2><button class="alt" id="newNote">＋ 新記事</button><button class="alt" id="resumeNoteDraft" type="button" hidden>繼續編輯草稿</button><button class="alt" id="deleteNoteDraft" type="button" hidden>刪除草稿</button></div>
   <label for="search">搜尋記事</label><input id="search" type="search" placeholder="搜尋標題或內容">
   <details class="compact-help"><summary>使用說明</summary><p class="hint">每批最多 10 筆；搜尋目前批次。按「下一批」可查找更舊記事。</p></details>
   <div id="notesList"></div><div class="pager"><button class="alt" id="notePrev" type="button">上一批</button><span id="notePageStatus" role="status">第 1 批</span><button class="alt" id="noteNext" type="button">下一批</button></div></div>
@@ -180,7 +180,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
    <label for="noteTitle">標題</label><input id="noteTitle" maxlength="120">
    <label>內容</label><p class="hint">可從手機備忘錄或電腦複製後，直接貼入內容或表格。</p><div id="richNoteEditor"></div><textarea id="noteContent" maxlength="30000" hidden></textarea>
    <div id="noteAttachmentPanel" class="drive-photo-input"><label for="noteAttachmentFiles">從手機上傳照片／檔案</label><input id="noteAttachmentFiles" type="file" multiple><button id="uploadNoteAttachments" type="button">上傳選取檔案／重試</button><button class="alt" id="discardClipboardImages" type="button" hidden>捨棄未上傳的貼上圖片</button><p id="noteAttachmentStatus" class="hint" role="status" aria-live="polite"></p><p class="hint">選取後自動上傳，照片與檔案集中保存在公司 Drive 的「CRM」資料夾；每個檔案最多 20 MB。私人內容僅本人可在 CRM 查看，共用內容依記事簿權限查看。</p><div id="noteAttachmentResults"></div></div><details><summary>已有 Google Drive 照片連結</summary><div id="notePhotoPanel" class="drive-photo-input" hidden><label for="notePhotoUrl">Google Drive 照片連結</label><input id="notePhotoUrl" type="url" inputmode="url" placeholder="貼上照片的 Google Drive 分享連結" autocomplete="off"><button type="button" id="addNotePhoto" class="alt">＋ 加入照片連結</button><p class="hint">先用 Google Drive 上傳照片，僅分享給需要查看的記事簿成員；不要設定「知道連結的任何人」。記事只保存連結，照片仍由 Drive 管理。</p></div></details>
-   <div class="row" style="margin-top:12px"><button id="saveNote">儲存</button><button id="closeNote" class="alt">返回</button></div>
+   <div class="row" style="margin-top:12px"><button id="saveNote">儲存</button><button id="closeNote" class="alt">返回</button><button id="discardNoteDraft" class="alt" type="button">捨棄草稿</button></div>
    <p id="noteTiming" class="hint">記事文字先保存在本機；附件選取後上傳 Drive，按「儲存」完成雲端記事。</p>
   </div>
  </section>
@@ -289,7 +289,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 <button class="float-refresh" id="refreshCloud" type="button" aria-label="重新整理共用記事、任務與通知" disabled>↻ 重新整理</button>
 <button class="back-top alt" id="backTop" type="button" aria-label="回到頁首">↑ 頁首</button>
 <script type="module">
-import {createRichEditor,parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261207-order-balance1';
+import {createRichEditor,parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261207-order-fit-draft2';
 import {firebaseConfig,firestoreReadyForRealData} from './notes-preview-config.mjs';
 import {noteService} from './firebase-note-service.mjs?v=20261029-immutable-events-v1';
 import {addDrivePhoto,photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
@@ -565,11 +565,11 @@ function backCloudRecord(){
 function taskEditAllowed(item){return cloudView?.kind==='task'&&cloudView.item.id===item.id&&cloudView.editing===true}
 function taskEditControls(...nodes){const box=mk('div');box.dataset.taskEdit='';box.append(...nodes);if(cloudView?.editing)for(const el of box.querySelectorAll('input,textarea,select'))cloudView.inputSnapshot.push([el,el.value,el.checked]);return box}
 async function restoreDraft(){
- const c=context();availableNoteDraft=null;$('resumeNoteDraft').hidden=true;
+ const c=context();availableNoteDraft=null;$('resumeNoteDraft').hidden=true;$('deleteNoteDraft').hidden=true;
  if(!c||!drafts||!mayWrite())return;
  const ss=session(),draft=await drafts.read(c);check(ss);
  if(!draft||(!draft.title&&!draft.content))return;
- availableNoteDraft=draft;$('resumeNoteDraft').hidden=false;
+ availableNoteDraft=draft;$('resumeNoteDraft').hidden=false;$('deleteNoteDraft').hidden=false;
 }
 function resumeNoteDraft(){
  if(!availableNoteDraft||!mayWrite())return;
@@ -1561,6 +1561,8 @@ $('taskSearchButton').onclick=()=>run(()=>loadTasks({reset:false,reuse:true}));
 $('taskSearch').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('taskSearchButton').click()}};
 $('newNote').onclick=()=>openEditor();
 $('resumeNoteDraft').onclick=resumeNoteDraft;
+async function discardLocalNoteDraft(){if(busy||attachmentUploadBusy||!mayWrite()||!drafts||!context())return;if(!confirm('確定捨棄本機草稿？未儲存內容將清除，已儲存的雲端記事不會刪除。'))return;await run(async()=>{const c=context(),ss=session(),origin=noteEditOrigin;await drafts.remove(c);check(ss);availableNoteDraft=null;$('resumeNoteDraft').hidden=true;$('deleteNoteDraft').hidden=true;clearEditor();if(origin)openNoteView(origin);say('本機草稿已刪除。')})}
+$('deleteNoteDraft').onclick=discardLocalNoteDraft;$('discardNoteDraft').onclick=discardLocalNoteDraft;
 $('cloudRecordEdit').onclick=editCloudRecord;
 $('cloudRecordBack').onclick=backCloudRecord;
 $('noteTitle').oninput=saveDraft;$('noteContent').oninput=saveDraft;
@@ -1618,7 +1620,7 @@ $('saveNote').onclick=()=>run(async()=>{
     await notes.create({...sc,noteId:pendingId,title,content});
   check(s);const cloud=Date.now()-t-local;
   await drafts.remove(context());check(s);
-  availableNoteDraft=null;$('resumeNoteDraft').hidden=true;clearEditor();await loadNotes();check(s);
+  availableNoteDraft=null;$('resumeNoteDraft').hidden=true;$('deleteNoteDraft').hidden=true;clearEditor();await loadNotes();check(s);
   const saved=items.find(x=>x.id===savedId);if(saved)openNoteView(saved);
   say('儲存成功，版本 '+result.version+'。');
   $('noteTiming').textContent='本機 '+(local/1000).toFixed(1)+' 秒｜雲端 '+(cloud/1000).toFixed(1)+' 秒｜總計 '+((Date.now()-t)/1000).toFixed(1)+' 秒';
@@ -1814,7 +1816,7 @@ async function start(){
   $('ownerManagement').hidden=true;$('ownerMembers').replaceChildren();$('rulesOwnerLink').hidden=true;
   // Device/notification ACL probes are owner-only diagnostics, never public settings.
   $('liveRulesReadOnly').hidden=true;$('liveDenialReadOnly').hidden=true;$('pushWriteProbe').hidden=true;
-  closeCloudRecord(false);availableNoteDraft=null;$('resumeNoteDraft').hidden=true;
+  closeCloudRecord(false);availableNoteDraft=null;$('resumeNoteDraft').hidden=true;$('deleteNoteDraft').hidden=true;
   $('notesList').replaceChildren();$('tasksList').replaceChildren();
   $('defaultNotebookPanel').hidden=true;
   items=[];selected=null;taskSelected=null;groupItems=[];clearEditor();
