@@ -13,7 +13,21 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
  const ownsControl=b=>refreshControlOwners.get(b)===refreshOwner;
  const resetButton=b=>{b.removeAttribute('aria-busy');b.textContent='↻';};
  let entries=[],last=0,refreshFlight=null,manualRefresh=false,stopped=false,started=false,timer=null,onlyUnread=false;
- let renderedKey=null;
+ let renderedKey=null,chosenGroup='',groupChoiceKey='';
+ const visibleGroups=()=>chosenGroup?entries.filter(item=>item.groupId===chosenGroup):entries;
+ function setGroupChoices(groups){
+  const select=$('notificationGroupScope');if(!select)return;
+  const available=groups.filter(g=>g&&typeof g.id==='string');
+  if(!available.some(g=>g.id===chosenGroup))chosenGroup='';
+  const key=JSON.stringify(available.map(g=>[g.id,g.name]));
+  if(groupChoiceKey!==key){
+   groupChoiceKey=key;const all=document.createElement('option');all.value='';all.textContent='全部群組';
+   select.replaceChildren(all);
+   for(const g of available){const opt=document.createElement('option');opt.value=g.id;opt.textContent=safeText(g.name)||g.id;select.append(opt);}
+  }
+  select.value=chosenGroup;
+  $('markNotificationsRead').textContent=chosenGroup?'本群組全標已讀':'全部標示已讀';
+ }
  let returnContext=null,returnElement=null;
  const scroller=()=>{
   if(typeof window==='undefined')return null;
@@ -74,8 +88,8 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
   const badge=$('notificationCount'),count=String(unread);
   if(badge.hidden!==(unread===0))badge.hidden=unread===0;
   if(badge.textContent!==count)badge.textContent=count;
-  const shown=onlyUnread?entries.filter(item=>!markers.isRead(item.id)):entries;
-  const key=JSON.stringify([onlyUnread,shown.map(item=>[item.id,item.kind,item.groupId,item.groupName,item.itemId,item.at,item.tab,markers.isRead(item.id)])]);
+  const scoped=visibleGroups(),shown=onlyUnread?scoped.filter(item=>!markers.isRead(item.id)):scoped;
+  const key=JSON.stringify([chosenGroup,onlyUnread,shown.map(item=>[item.id,item.kind,item.groupId,item.groupName,item.itemId,item.at,item.tab,markers.isRead(item.id)])]);
   if(renderedKey===key)return;renderedKey=key;
   const root=$('notificationList');root.replaceChildren();
   if(!shown.length){root.append(document.createTextNode(onlyUnread?'目前沒有未讀通知。':'最近沒有新記事、任務或訂貨通知。'));return}
@@ -136,7 +150,7 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
  }
  let membershipGeneration=0,verifiedGroupIds=null;
  function applyVerifiedGroups(groups){
-  membershipGeneration++;source.invalidate();verifiedGroupIds=new Set(groups.map(g=>g.id));
+  membershipGeneration++;source.invalidate();verifiedGroupIds=new Set(groups.map(g=>g.id));setGroupChoices(groups);
   clearReturn();entries=entries.filter(item=>verifiedGroupIds.has(item.groupId));render();
  }
  function refresh({groups=null,quiet=false,full=false}={}){
@@ -151,7 +165,7 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
    if(!identity())return;
    if(generation!==membershipGeneration)return;
    const allowedNow=new Set(allowed.map(g=>g.id));
-   entries=result.items.filter(item=>allowedNow.has(item.groupId));last=Date.now();render();
+   entries=result.items.filter(item=>allowedNow.has(item.groupId));setGroupChoices(allowed);last=Date.now();render();
    setStatus(result.partial
     ?'部分群組通知無法從伺服器讀取（'+result.failedQueries+' 項）。請按重新整理重試。'
     :'已於 '+new Date(last).toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',
@@ -179,7 +193,7 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
    const inbox=await refresh({groups,quiet:true,full:true});if(!identity()||!ownsControl(b))return;
    const notice=inbox?inbox.partial?'部分通知未更新。':inbox.limited?'已更新前 10 個群組的通知。':'通知已更新。':'本次未更新通知，請稍後再試。';
    const view=page?.state==='updated'?'已更新'+safeText(page.view)+'。':page?.state==='preserved'?'保留目前的畫面與輸入，未重新載入這頁。':page?.state==='failed'?'目前頁面未能重新整理，請稍後再試。':'本次未重新載入目前頁面。';
-   onStatus(notice+view);
+   onStatus(notice+view,{transient:!!inbox&&!inbox.partial&&!inbox.limited&&page?.state!=='failed'});
   }catch(error){if(identity()&&ownsControl(b))onStatus('重新整理失敗：'+safeText(error?.code||error?.message||error))}
   finally{
    manualRefresh=false;
@@ -214,10 +228,16 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
   function filter(unread){if(!identity())return;onlyUnread=unread;for(const [id,on] of [['showAllNotifications',!unread],['showUnreadNotifications',unread]])$(id)?.setAttribute('aria-pressed',String(on));render();}
   if($('showAllNotifications'))$('showAllNotifications').onclick=()=>filter(false);
   if($('showUnreadNotifications'))$('showUnreadNotifications').onclick=()=>filter(true);
+  const groupPick=$('notificationGroupScope');
+  if(groupPick)groupPick.onchange=()=>{
+   if(!identity())return;
+   chosenGroup=[...groupPick.options].some(o=>o.value===groupPick.value)?groupPick.value:'';
+   $('markNotificationsRead').textContent=chosenGroup?'本群組全標已讀':'全部標示已讀';render();
+  };
   $('markNotificationsRead').onclick=()=>{
    if(!identity())return;
-   const saved=markers.markAll(entries.map(x=>x.id));
-   render();setStatus(saved?'已將目前通知全部標示已讀。':
+   const saved=markers.markAll(visibleGroups().map(x=>x.id));
+   render();setStatus(saved?(chosenGroup?'已將本群組目前通知全部標示已讀。':'已將目前通知全部標示已讀。'):
     '目前已標示已讀，但本機儲存不可用，重新開啟後可能重置。');
   };
   document.addEventListener('visibilitychange',syncVisibleTimer);
@@ -236,6 +256,8 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
   for(const id of ['toggleNotifications','showAllNotifications','showUnreadNotifications','markNotificationsRead']){
    const control=$(id);if(control)control.onclick=null;
   }
+  const groupPick=$('notificationGroupScope');if(groupPick)groupPick.onchange=null;
+  chosenGroup='';groupChoiceKey='';setGroupChoices([]);
   entries=[];renderedKey=null;
   $('notificationOverview').hidden=true;
   $('notificationList').replaceChildren();

@@ -91,8 +91,12 @@ const markup=`<style>
  #quickStatusHint{margin:2px 0 0}
  .order-advanced summary{min-height:40px;align-content:center}
  :host(.show-order-quick) #editIdentity,:host(.show-order-quick) #editTitle{display:none}
+  .toolbar,.toolbar.embedded-toolbar{display:flex;flex-wrap:wrap;gap:5px 7px;align-items:center;justify-content:flex-start}
+ .toolbar label{display:flex;align-items:center;gap:6px;min-width:0; max-width:100%;margin:0}
+ .toolbar label>span,.toolbar.embedded-toolbar label>span{position:static;width:auto;height:auto;overflow:visible;clip-path:none;white-space:nowrap;color:#52657b;font-size:.81rem}
+ .toolbar #group{width:clamp(106px,38vw,172px);max-width:100%;min-width:0;min-height:44px;padding:4px 7px}
  </style>
- <div class="toolbar"><label><span>共用群組</span><select id="group" aria-label="共用群組"></select></label><button id="refresh">重新整理</button><button id="new" class="primary">＋ 新增訂貨</button></div><div class="order-quick"><button id="resumeDraft" type="button" hidden>繼續本機草稿</button><button id="discardDraft" type="button" hidden>捨棄本機草稿</button></div>
+ <div class="toolbar"><label><span>群組</span><select id="group" aria-label="共用群組"></select></label><button id="refresh">重新整理</button><button id="new" class="primary">＋ 新增訂貨</button></div><div class="order-quick"><button id="resumeDraft" type="button" hidden>繼續本機草稿</button><button id="discardDraft" type="button" hidden>捨棄本機草稿</button></div>
  <div class="filters" role="tablist" aria-label="訂貨狀態"><button role="tab" aria-selected="true" class="active" data-filter="all">全部</button><button role="tab" aria-selected="false" data-filter="PENDING">待訂貨</button><button role="tab" aria-selected="false" data-filter="ORDERED">已訂貨</button><button role="tab" aria-selected="false" data-filter="PARTIAL">部份到貨</button><button role="tab" aria-selected="false" data-filter="RECEIVED">已完成</button></div>
  <div class="order-search"><input id="search" class="search" aria-label="搜尋訂貨" placeholder="搜尋訂貨"><div class="order-quick" role="group" aria-label="只篩選目前已讀取的訂貨"><button id="arrivalToday" type="button" aria-pressed="false">今日到貨</button><button id="arrivalLate" type="button" aria-pressed="false">逾期未到齊</button></div></div>
  <p id="dueSortNote" class="hint" hidden>已載入的待到貨按需求日排列，最早在前；未填日期放最後。</p><p id="status" class="status" role="status"></p><div id="list" class="list"></div><button id="more" class="more" hidden>載入更多</button>
