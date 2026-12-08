@@ -50,3 +50,12 @@ export function changedObservedTaskScopes(previous,current){
  return [...current.values()].filter(e=>previous.has(e.id)&&previous.get(e.id).state!==e.state)
   .map(({id,tab,groupId,itemId})=>({id,tab,groupId,itemId}));
 }
+
+// A fallback for task changes that do not have a change-log entry or updatedAt.
+// This runs only on a real return to a stale, foreground task list. It never
+// starts its own interval, and never refreshes a form, detail, or finished list.
+export function shouldRevalidateReturnedTasks({hiddenSince=0,pageAt=0,now=Date.now(),eligible=false}={}){
+ const stale=5*60*1000;
+ return eligible&&Number.isFinite(now)&&Number.isFinite(hiddenSince)&&Number.isFinite(pageAt)&&
+   hiddenSince>0&&pageAt>0&&now-hiddenSince>=stale&&now-pageAt>=stale;
+}

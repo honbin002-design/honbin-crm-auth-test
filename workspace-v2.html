@@ -662,7 +662,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button data-settings-section="backup" type="button">備份與還原 ＞</button>
  </nav>
  <button id="backSettingsMenu" type="button" class="alt" hidden>〈 返回共用雲端設定</button>
- <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/09 · lotDeltaCandidate1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
+ <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/09 · taskReturnCandidate1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
  <div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="quickNotePreference" hidden><summary>快速記事偏好</summary><label>預設儲存位置<select id="defaultQuickNoteLocation"></select></label></details><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
@@ -775,7 +775,7 @@ import {ownerMemberService,isRootOwnerIdentity,ROOT_OWNER_EMAIL} from './firebas
 import {getRecordLinks,withRecordLinks} from './crm-record-links.mjs?v=20261208-recordLinks1';
 import {appendTaskAttachment,taskAttachments,validateTaskFiles} from './crm-task-attachments.mjs?v=20261208-taskFiles1';
 import {cloudNotificationController} from './firebase-cloud-notification-ui.mjs?v=20261209-lotDeltaCandidate1';
-import {matchesVisibleWorkspaceChange} from './crm-visible-sync-policy.mjs?v=20261209-lotDeltaCandidate1';
+import {matchesVisibleWorkspaceChange,shouldRevalidateReturnedTasks} from './crm-visible-sync-policy.mjs?v=20261209-taskReturnCandidate1';
 import {attachInstalledCRMPushBridge} from './firebase-installed-crm-push-bridge.mjs';
 import {verifyLiveReadDenials} from './firestore-live-denial-probes.mjs';
 import {verifyOwnerSubscriptionWrite} from './firestore-push-write-probe.mjs';
@@ -978,7 +978,7 @@ function resumeCRM(){
  if(!crmHiddenAt||Date.now()-crmHiddenAt<60000||Date.now()<crmResumeRetryAt)return;
  // An online event may have just started a server permission recheck; keep its in-flight proof.
  if(!sharedRecheck||sharedRecheck.uid!==uid||sharedRecheck.epoch!==epoch)membershipProof=null;
- const checkpoint=session(),user=auth.currentUser;
+ const checkpoint=session(),user=auth.currentUser,hiddenSince=crmHiddenAt;
  let timeout,cancel;
  const limit=new Promise((_,reject)=>{
   cancel=()=>{clearTimeout(timeout);reject(Error('RESUME_CANCELLED'));};
@@ -990,7 +990,10 @@ function resumeCRM(){
  .then(()=>{
   if(!current()||!navigator.onLine||document.hidden)return;
   crmHiddenAt=0;crmResumeRetryAt=0;
-  if(!document.documentElement.classList.contains('crm-rechecking'))say('已恢復連線，保留目前畫面及草稿。');
+  if(!document.documentElement.classList.contains('crm-rechecking')){
+   say('已恢復連線，保留目前畫面及草稿。');
+   void revalidateReturnedTaskList(hiddenSince,current);
+  }
  })
  .catch(()=>{
   if(!current()||!navigator.onLine||document.hidden)return;
@@ -1092,6 +1095,33 @@ function noteViewActive(){
 }
 function taskPlainListActive(){
  return lastAppTab==='Tasks'&&!localPrivateMode&&!$('tasksPanel').hidden&&$('taskForm').hidden&&cloudView?.kind!=='task'&&!taskFocused;
+}
+function taskReturnSurfaceVisible(){
+ if(document.hidden)return false;
+ try{
+  const frame=window.frameElement;
+  return !frame||frame.getClientRects().length>0;
+ }catch{return false;}
+}
+async function revalidateReturnedTaskList(hiddenSince,resumeCurrent){
+ const ready=taskPageData, scope=groupDirectoryCheckpoint();
+ const valid=()=>!busy&&taskReturnSurfaceVisible()&&navigator.onLine&&authenticated&&auth?.currentUser?.uid===scope.uid&&taskPlainListActive()&&
+  !sharedRecheck&&!document.documentElement.classList.contains('crm-rechecking')&&uid===scope.uid&&epoch===scope.epoch&&
+  sharedNetworkEpoch===scope.network&&groupDirectoryRevision===scope.revision&&taskPageData===ready&&
+  ready?.uid===uid&&ready?.epoch===epoch&&ready?.network===scope.network&&ready?.groupId===taskSelected?.id&&
+  ready?.role===taskSelected?.role&&taskStatus==='OPEN'&&ready?.status===taskStatus&&ready?.index===taskPageIndex;
+ if(!shouldRevalidateReturnedTasks({hiddenSince,pageAt:ready?.at,eligible:resumeCurrent()&&valid()}))return false;
+ if(taskPageIndex>0&&!taskCursors[taskStatus][taskPageIndex])return false;
+ try{
+  // Reuse the one visible page, its cursor, and the existing in-flight and scope checks.
+  return !!await loadTasks({reset:false,listOnly:true,foregroundOnly:true});
+ }catch(error){
+  // A rejected server read never refreshes the page with stale or new data.
+  // An actual permission error uses the existing group recheck path.
+  if(valid()&&/permission-denied|unauthenticated/.test(String(error?.code||'')))
+   await recheckSharedMembership({fresh:true});
+  return false;
+ }
 }
 function resumeNoteTabRead(){
  if(busy||!pendingNoteTabRead||document.documentElement.classList.contains('crm-rechecking'))return;
@@ -2604,11 +2634,11 @@ function taskCategory(item){
  if(days!==null&&days<=3)return 'soon';
  return 'open';
 }
-async function loadTasks({reset=true,reuse=false,focusItem=null,listOnly=false,reuseStatus=false}={}){
+async function loadTasks({reset=true,reuse=false,focusItem=null,listOnly=false,reuseStatus=false,foregroundOnly=false}={}){
  if(reset||!navigator.onLine||(!reuseStatus&&!reuse&&!listOnly))clearRecentTaskStatusPages();
  // Leaving the Tasks page does not cancel a server write, but it stops
  // gathering names and extension details for an invisible list.
- const taskListVisible=()=>lastAppTab==='Tasks'&&!localPrivateMode&&(!listOnly||taskPlainListActive());
+ const taskListVisible=()=>lastAppTab==='Tasks'&&!localPrivateMode&&(!listOnly||taskPlainListActive())&&(!foregroundOnly||taskReturnSurfaceVisible());
  if(!taskListVisible())return;
  const offlineTicket=++taskOfflineTicket;
  if(!navigator.onLine){
