@@ -37,10 +37,13 @@ export function rememberReadRemoval(previous,id,now=Date.now()){
  return {removed:[{id,at:now},...before.filter(row=>row?.id!==id&&recent(row?.at,now))].slice(0,220)};
 }
 function workspaceSearchInfo(kind,item){
- if(kind==='notes')return richNotePlainText(String(item.content||''),attached);
- if(kind==='tasks')return [String(item.description||'').split('\n').map(line=>attachmentLine(line)?.name||line).join(' '),item.completionReply,item.status,item.dueDate].join(' ');
+ if(kind==='notes'){const p=getRecordLinks(item.content);
+  return [richNotePlainText(p.body,attached),p.links?.customer?.name,p.links?.product?.code].filter(Boolean).join(' ');}
+ if(kind==='tasks'){const p=getRecordLinks(item.description);
+  return [p.body.split('\n').map(line=>attachmentLine(line)?.name||line).join(' '),p.links?.customer?.name,item.completionReply,item.status,item.dueDate].join(' ');}
  const data=val(item.details)||{},lines=[data,...(Array.isArray(data.lineItems)?data.lineItems:[])];
- return [data.supplierName,shortBusinessName(data.supplierName),data.note,data.status,...lines.flatMap(l=>[l?.productName,l?.specification,l?.quantity,l?.arrivedQuantity,l?.unit])].join(' ');
+ const p=getRecordLinks(data.note);
+ return [data.supplierName,shortBusinessName(data.supplierName),p.body,p.links?.customer?.name,shortBusinessName(p.links?.customer?.name),data.status,...lines.flatMap(l=>[l?.productName,l?.specification,l?.quantity,l?.arrivedQuantity,l?.unit])].join(' ');
 }
 export function cachedWorkspaceIndex(snapshots,verifiedGroups,{kinds=null,includeInfo=true,includeRetained=false}={}){
  const groups=new Map((Array.isArray(verifiedGroups)?verifiedGroups:[]).map(g=>[String(g.id),String(g.name||g.id)]));const records=new Map(),seen=new Set();
@@ -160,8 +163,8 @@ export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt
    const linked=getRecordLinks(r.item.description);showOfflineLink(linked.links);
    for(const line of linked.body.split('\n')){const file=attachmentLine(line);if(file)showAttachment(file);else info('說明',line);}
   }else{
-   const d=r.item.details||r.item;
-   for(const [key,label] of [['supplierName','供應商'],['status','狀態'],['orderDate','訂貨日'],['dueDate','預計交期'],['note','備註']])info(label,key==='supplierName'?shortBusinessName(d[key]):d[key]);
+   const d=r.item.details||r.item,linked=getRecordLinks(d.note);showOfflineLink(linked.links);
+   for(const [key,label] of [['supplierName','供應商'],['status','狀態'],['orderDate','訂貨日'],['dueDate','預計交期'],['note','備註']])info(label,key==='supplierName'?shortBusinessName(d[key]):key==='note'?linked.body:d[key]);
    for(const [i,l] of [d,...(Array.isArray(d.lineItems)?d.lineItems:[])].entries()){
     area.append(node('h5','品項 '+(i+1)));for(const [key,label] of [['productName','品號'],['specification','包裝'],['quantity','數量'],['arrivedQuantity','已到貨'],['unit','單位']])info(label,l[key]);
    }

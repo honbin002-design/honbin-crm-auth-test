@@ -1,7 +1,7 @@
 // The draft and ambiguous creation receipt share one account and group key.
 // These local operations never contact the server.
 const safeId=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,150}$/.test(x);
-const allowed={productName:120,specification:200,quantity:32,unit:20,supplierName:120,note:3000,status:16,orderDate:10,dueDate:10,arrivedQuantity:32};
+const allowed={productName:120,specification:200,quantity:32,unit:20,supplierName:120,note:3000,customerInput:130,linkedNote:3500,status:16,orderDate:10,dueDate:10,arrivedQuantity:32};
 const clean=(src,fields)=>Object.fromEntries(Object.entries(fields).flatMap(([name,size])=>typeof src?.[name]==='string'?[[name,src[name].slice(0,size)]]:[]));
 const lineFields=Object.fromEntries(Object.entries(allowed).filter(([n])=>['productName','specification','quantity','unit','arrivedQuantity'].includes(n)));
 export function orderDraftFields(fields,lines){
