@@ -171,8 +171,9 @@ body{padding-top:10px}.panel h2{margin-bottom:8px}.task-card,.note-card{padding:
 #app .list-controls>*{min-width:0}
 #app .list-controls input,#app .list-controls select,#app #search,#app #taskGroup{width:100%;height:var(--crm-control);font-size:16px}
 #app .list-tabs{gap:var(--crm-gap)}
-#app .pager{display:grid;grid-template-columns:1fr minmax(0,auto) 1fr;text-align:center}
-#app .pager button{width:100%;margin:0}
+#app .pager{display:grid;grid-template-columns:minmax(max-content,1fr) minmax(0,auto) minmax(max-content,1fr);text-align:center}
+#app .pager button{width:100%;min-width:max-content;margin:0;white-space:nowrap}
+#app .pager span{min-width:0;overflow-wrap:anywhere}
 #app .task-section h3{background:none;padding:4px 0}
 #app .note-card,#app .task-card{box-shadow:none;margin-block:5px;padding:7px 9px}
 #app #notebookActionStatus:empty,#app #role:empty{display:none}
@@ -219,7 +220,8 @@ body{padding-top:10px}.panel h2{margin-bottom:8px}.task-card,.note-card{padding:
 #app #notesPanel .note-card-menu>summary{display:grid;place-items:center;min-width:44px;min-height:44px;list-style:none;border-radius:8px;background:#e7eefb;color:#235088;cursor:pointer}
 #app #notesPanel .note-card-menu>summary::-webkit-details-marker{display:none}
 #app #notesPanel .note-card-menu[open]{z-index:3}
-#app #notesPanel .note-card-menu .note-card-delete{position:absolute;top:100%;right:0;min-height:44px;min-width:110px;margin:0;padding:4px 8px;white-space:nowrap;box-shadow:0 2px 7px #22385435}
+#app #notesPanel .note-card-menu:not([open]) .note-card-delete{display:none}
+#app #notesPanel .note-card-menu .note-card-delete{position:absolute;top:100%;inset-inline-end:0;min-height:44px;min-width:110px;width:max-content;max-width:calc(100vw - 24px);margin:0;padding:4px 8px;white-space:normal;overflow-wrap:anywhere;box-shadow:0 2px 7px #22385435}
 
 @media(max-width:520px){.embedded body{padding:3px 4px 4px!important}}
 </style>
@@ -566,7 +568,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button data-settings-section="backup" type="button">備份與還原 ＞</button>
  </nav>
  <button id="backSettingsMenu" type="button" class="alt" hidden>〈 返回設定</button>
- <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/08 · offlineMerge1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
+ <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/08 · deepVisual1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
  <div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="quickNotePreference" hidden><summary>快速記事偏好</summary><label>預設儲存位置<select id="defaultQuickNoteLocation"></select></label></details><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
