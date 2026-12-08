@@ -258,7 +258,23 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   showStatus(arrivalMode?'僅篩選已讀取的訂貨，不增加雲端查詢。':'');
  };
  function clearView(){arrivalEdit=null;$('arrivalEditor').hidden=true;root.querySelectorAll('button[data-id][aria-expanded="true"]').forEach(x=>x.setAttribute('aria-expanded','false'));const detail=$('detail');detail.hidden=true;detail.classList.remove('inline');$('detailHome').append(detail);editing=null;$('editor').hidden=true;showDraftChoice()}
- async function load(reset=false){
+ // These server pages are not status-filtered. Reuse them briefly only
+ // across status selections; a forced refresh or any write always clears them.
+ const orderServerPages=new Map();
+ function readOrderPage(group,cursor,allowReuse){
+  if(!cursor?.id&&cursor!=null)return svc.listPage(group,{cursor,size:30,tab:'all'});
+  const key=JSON.stringify([group,cursor?.id??null]),clock=Date.now(),known=orderServerPages.get(key);
+  if(allowReuse&&known&&clock>=known.at&&clock-known.at<15000)return known.promise;
+  const row={at:clock,promise:null};
+  row.promise=Promise.resolve().then(()=>svc.listPage(group,{cursor,size:30,tab:'all'})).catch(error=>{
+   if(orderServerPages.get(key)===row)orderServerPages.delete(key);throw error;
+  });
+  orderServerPages.set(key,row);
+  while(orderServerPages.size>8)orderServerPages.delete(orderServerPages.keys().next().value);
+  return row.promise;
+ }
+ async function load(reset=false,{reuseStatusPages=false}={}){
+  if(reset&&!reuseStatusPages)orderServerPages.clear();
   if(!groupId||disposed)return;
   if(loading&&!reset)return;
   if(reset||!navigator.onLine){++epoch;items=[];cursor=null;hasMore=false;loading=false;clearView();render()}
@@ -287,7 +303,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
    const batch=[],observed=[];let scannedPages=0;
    do{
     scannedPages++;
-    const page=await svc.listPage(group,{cursor,size:30,tab:'all'});
+    const page=await readOrderPage(group,cursor,reuseStatusPages);
     if(!live(check)||group!==groupId)return;
     cursor=page.cursor;hasMore=page.hasMore;
     observed.push(...page.items);batch.push(...page.items.filter(item=>matchesOrderFilter(item,filter)));
@@ -447,7 +463,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  function applyStatusFilter(){root.querySelectorAll('[data-filter]').forEach(x=>{const active=x.dataset.filter===filter;x.classList.toggle('active',active);x.setAttribute('aria-selected',String(active));});}
  root.querySelectorAll('[data-filter]').forEach(button=>button.onclick=()=>{
   if(saving||!$('editor').hidden){showStatus('請先儲存或返回草稿，再切換訂貨狀態。');return;}
-  filter=button.dataset.filter;applyStatusFilter();prefs.view('Orders',{filter});load(true);
+  filter=button.dataset.filter;applyStatusFilter();prefs.view('Orders',{filter});load(true,{reuseStatusPages:true});
  });
  $('list').onclick=event=>{const arrival=event.target.closest('button[data-arrive]');if(arrival){openArrival(arrival.dataset.arrive);return;}const button=event.target.closest('button[data-id]');if(button)void showDetail(button.dataset.id)};
  $('cancel').onclick=async()=>{if(!await preserveOrderDraft())return;if(quickContext){const done=quickDone;if(await closeQuick({alreadyPreserved:true}))done?.('cancelled');return;}clearView();};
@@ -566,5 +582,5 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   $('detail').scrollIntoView({block:'start',behavior:'smooth'});
   return true;
  }
- return {ready,openRecord,openQuick,closeQuick,isBusy:()=>saving,refresh,dispose(){disposed=true;++epoch;stopQuickLookups();quickContext=null;quickDone=null;container.classList.remove('show-order-quick');window.removeEventListener('pagehide',saveBeforeLeave);window.visualViewport?.removeEventListener('resize',onViewport);root.replaceChildren()}};
+ return {ready,openRecord,openQuick,closeQuick,isBusy:()=>saving,refresh,dispose(){disposed=true;++epoch;orderServerPages.clear();stopQuickLookups();quickContext=null;quickDone=null;container.classList.remove('show-order-quick');window.removeEventListener('pagehide',saveBeforeLeave);window.visualViewport?.removeEventListener('resize',onViewport);root.replaceChildren()}};
 }
