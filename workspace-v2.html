@@ -597,27 +597,30 @@ function updateConnectivityNotice(){
  $('openWorkOverview').hidden=!navigator.onLine||!authenticated||localPrivateMode;
  el.textContent='目前離線：已顯示的資料可能不是最新版本，請恢復網路後再執行共用資料異動。';
 }
-window.addEventListener('offline',()=>{$('workOverview')?.remove();invalidateHostSearch();updateConnectivityNotice();void sendCachedHomeSummary().catch(()=>{});});
+window.addEventListener('offline',()=>{++sharedNetworkEpoch;membershipProof=null;sharedRecheck=null;$('workOverview')?.remove();invalidateHostSearch();updateConnectivityNotice();void sendCachedHomeSummary().catch(()=>{});});
 window.addEventListener('online',()=>{
- membershipProof=null;workspaceGroupListsAt=null;$('offlineSessionSummary')?.remove();updateConnectivityNotice();
+ workspaceGroupListsAt=null;$('offlineSessionSummary')?.remove();updateConnectivityNotice();
  if(authenticated)void recheckSharedMembership();
+ else membershipProof=null;
 });
 $('retrySharedMembership').onclick=()=>void recheckSharedMembership();
-let sharedRecheck=null;
+let sharedRecheck=null,sharedNetworkEpoch=0;
 function recheckSharedMembership(){
  if(!authenticated||!navigator.onLine)return;
  const checkpoint=session();
  if(sharedRecheck?.uid===checkpoint.uid&&sharedRecheck.epoch===checkpoint.epoch)return sharedRecheck.promise;
- const job={...checkpoint,promise:null},before=new Map(groupItems.map(group=>[group.id,group.role])),retry=$('retrySharedMembership');
+ const network=sharedNetworkEpoch,job={...checkpoint,promise:null};
+ const checkNetwork=()=>{check(checkpoint);if(network!==sharedNetworkEpoch||!navigator.onLine)throw Error('OFFLINE')};
+ const before=new Map(groupItems.map(group=>[group.id,group.role])),retry=$('retrySharedMembership');
  sharedRecheck=job;
+ membershipProof=null;
  invalidateHostSearch();retry.hidden=true;document.documentElement.classList.add('crm-rechecking');$('workOverview')?.remove();
  say('重新連線：正在核對共用資料存取權。');
  job.promise=(async()=>{
   try{
-   const verified=await verifiedOrderGroups();check(checkpoint);
-   if(!navigator.onLine)throw Error('OFFLINE');
+   const verified=await verifiedOrderGroups();checkNetwork();
    const changed=verified.length!==before.size||verified.some(group=>before.get(group.id)!==group.role);
-   await loadGroups(verified);check(checkpoint);
+   await loadGroups(verified);checkNetwork();
    if(changed){
     closeCloudRecord(false);clearEditor();setTaskForm(false);$('taskForm').reset();taskDraftGroup='';$('notesList').replaceChildren();$('tasksList').replaceChildren();
     clearOrders();cloudNotifier?.applyVerifiedGroups(verified);
@@ -627,7 +630,7 @@ function recheckSharedMembership(){
      if(lastAppTab==='Orders')await ensureOrders();
     }
    }
-   check(checkpoint);document.documentElement.classList.remove('crm-rechecking');
+   checkNetwork();document.documentElement.classList.remove('crm-rechecking');
    if(!changed&&!localPrivateMode){
     if(lastAppTab==='Notes'&&notePageReady?.online!==true){pendingNoteTabRead={uid,epoch};resumeNoteTabRead();}
     if(lastAppTab==='Tasks'&&!$('tasksList').dataset.readScope&&$('taskForm').hidden){pendingTaskTabRead={uid,epoch};resumeTaskTabRead();}
@@ -635,25 +638,45 @@ function recheckSharedMembership(){
    resumeTaskTabRead();resumeNoteTabRead();void sendCachedHomeSummary().catch(()=>{});
    say(changed?'共用存取權已更新，只顯示仍可存取的群組。':'已恢復連線，保留目前畫面及草稿。');
   }catch(error){
-   if(auth?.currentUser?.uid===checkpoint.uid&&epoch===checkpoint.epoch){
+   if(sharedRecheck===job&&auth?.currentUser?.uid===checkpoint.uid&&epoch===checkpoint.epoch){
     membershipProof=null;retry.hidden=false;say('暫時無法核對共用存取權，已先隱藏共用資料。請重試。');
    }
   }finally{if(sharedRecheck===job)sharedRecheck=null}
  })();
  return job.promise;
 }
-let crmHiddenAt=0,crmResumePending=false,crmResumeRetryAt=0;
+let crmHiddenAt=0,crmResumeJob=null,crmResumeRetryAt=0;
+function resetCRMResume(){
+ const old=crmResumeJob;crmResumeJob=null;
+ crmHiddenAt=document.hidden?Date.now():0;crmResumeRetryAt=0;
+ old?.cancel();
+}
 function resumeCRM(){
  updateConnectivityNotice();
- if(document.hidden||!navigator.onLine||!authenticated||!auth?.currentUser||crmResumePending)return;
+ if(document.hidden||!navigator.onLine||!authenticated||!auth?.currentUser||crmResumeJob)return;
  if(!crmHiddenAt||Date.now()-crmHiddenAt<60000||Date.now()<crmResumeRetryAt)return;
- membershipProof=null;crmResumePending=true;
+ // An online event may have just started a server permission recheck; keep its in-flight proof.
+ if(!sharedRecheck||sharedRecheck.uid!==uid||sharedRecheck.epoch!==epoch)membershipProof=null;
  const checkpoint=session(),user=auth.currentUser;
- let timeout;
- Promise.race([user.getIdToken(false),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('RESUME_TIMEOUT')),12000)})])
- .then(()=>{check(checkpoint);crmHiddenAt=0;crmResumeRetryAt=0;if(!document.documentElement.classList.contains('crm-rechecking'))say('已恢復連線，保留目前畫面及草稿。')})
- .catch(()=>{if(auth?.currentUser?.uid===user.uid){crmResumeRetryAt=Date.now()+15000;if(!document.documentElement.classList.contains('crm-rechecking'))say('登入狀態暫時無法確認，請稍後重試；目前資料未清除。')}})
- .finally(()=>{clearTimeout(timeout);crmResumePending=false});
+ let timeout,cancel;
+ const limit=new Promise((_,reject)=>{
+  cancel=()=>{clearTimeout(timeout);reject(Error('RESUME_CANCELLED'));};
+  timeout=setTimeout(()=>reject(Error('RESUME_TIMEOUT')),12000);
+ });
+ const job={cancel};crmResumeJob=job;
+ const current=()=>crmResumeJob===job&&checkpoint.epoch===epoch&&checkpoint.uid===uid&&auth?.currentUser?.uid===user.uid;
+ Promise.race([Promise.resolve().then(()=>{check(checkpoint);return user.getIdToken(false);}),limit])
+ .then(()=>{
+  if(!current()||!navigator.onLine||document.hidden)return;
+  crmHiddenAt=0;crmResumeRetryAt=0;
+  if(!document.documentElement.classList.contains('crm-rechecking'))say('已恢復連線，保留目前畫面及草稿。');
+ })
+ .catch(()=>{
+  if(!current()||!navigator.onLine||document.hidden)return;
+  crmResumeRetryAt=Date.now()+15000;
+  if(!document.documentElement.classList.contains('crm-rechecking'))say('登入狀態暫時無法確認，請稍後重試；目前資料未清除。');
+ })
+ .finally(()=>{clearTimeout(timeout);if(crmResumeJob===job)crmResumeJob=null});
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(!crmHiddenAt)crmHiddenAt=Date.now()}else resumeCRM()});
 window.addEventListener('pageshow',resumeCRM);
@@ -662,9 +685,10 @@ function verifiedOrderGroups(){
  const checkpoint=session(),now=Date.now();
  if(membershipProof?.uid===uid&&membershipProof.epoch===epoch&&
     (membershipProof.expires===0||membershipProof.expires>now))return membershipProof.promise;
- const proof={uid,epoch,expires:0,promise:null};
+ const proof={uid,epoch,expires:0,promise:null},network=sharedNetworkEpoch;
  proof.promise=groups.listGroupsFromServer().then(list=>{
-  check(checkpoint);proof.expires=Date.now()+60000;
+  check(checkpoint);if(network!==sharedNetworkEpoch||!navigator.onLine)throw Error('OFFLINE');
+  proof.expires=Date.now()+60000;
   const user=auth.currentUser;
   if(user.emailVerified&&navigator.onLine)void crmReadCache.put(verifiedSessionScope,{email:user.email,groups:list.map(g=>({id:g.id,name:g.name||g.id}))});
   return list;
@@ -3258,7 +3282,7 @@ async function start(){
  try{drafts=makeDraftStore({factory:indexedDB})}catch{drafts=null}
  $('login').disabled=false;
  authSdk.onAuthStateChanged(auth,async user=>{
-  clearOfflineReconnect();sharedRecheck=null;notePageReady=null;pendingNoteTabRead=null;notePageIndex=0;noteCursors=[null];noteCursorScope='';invalidateHostSearch();document.documentElement.classList.remove('crm-rechecking');$('retrySharedMembership').hidden=true;
+  clearOfflineReconnect();resetCRMResume();sharedRecheck=null;notePageReady=null;pendingNoteTabRead=null;notePageIndex=0;noteCursors=[null];noteCursorScope='';invalidateHostSearch();document.documentElement.classList.remove('crm-rechecking');$('retrySharedMembership').hidden=true;
   if(uid&&uid!==user?.uid)pendingQuickWorkspace=null;
   if(cloudNotifier){cloudNotifier.stop();cloudNotifier=null}
   $('offlineSessionSummary')?.remove();$('workOverview')?.remove();$('openWorkOverview').hidden=true;$('crmHealthStatus').textContent='';
