@@ -601,23 +601,23 @@ function updateConnectivityNotice(){
  $('openWorkOverview').hidden=!navigator.onLine||!authenticated||localPrivateMode;
  el.textContent='目前離線：已顯示的資料可能不是最新版本，請恢復網路後再執行共用資料異動。';
 }
-window.addEventListener('offline',()=>{++sharedNetworkEpoch;membershipProof=null;sharedRecheck=null;$('workOverview')?.remove();invalidateHostSearch();updateConnectivityNotice();void sendCachedHomeSummary().catch(()=>{});});
+window.addEventListener('offline',()=>{++sharedNetworkEpoch;membershipProof=null;groupReadFlight=null;sharedRecheck=null;$('workOverview')?.remove();invalidateHostSearch();updateConnectivityNotice();void sendCachedHomeSummary().catch(()=>{});});
 window.addEventListener('online',()=>{
  workspaceGroupListsAt=null;$('offlineSessionSummary')?.remove();updateConnectivityNotice();
  if(authenticated)void recheckSharedMembership();
  else membershipProof=null;
 });
-$('retrySharedMembership').onclick=()=>void recheckSharedMembership();
-let sharedRecheck=null,sharedNetworkEpoch=0;
-function recheckSharedMembership(){
+$('retrySharedMembership').onclick=()=>void recheckSharedMembership({fresh:true});
+let sharedRecheck=null,sharedNetworkEpoch=0,groupDirectoryRevision=0,groupReadFlight=null;
+function recheckSharedMembership({fresh=false}={}){
  if(!authenticated||!navigator.onLine)return;
  const checkpoint=session();
  if(sharedRecheck?.uid===checkpoint.uid&&sharedRecheck.epoch===checkpoint.epoch)return sharedRecheck.promise;
- const network=sharedNetworkEpoch,job={...checkpoint,promise:null};
- const checkNetwork=()=>{check(checkpoint);if(network!==sharedNetworkEpoch||!navigator.onLine)throw Error('OFFLINE')};
+ const job={...checkpoint,promise:null};
  const before=new Map(groupItems.map(group=>[group.id,group.role])),retry=$('retrySharedMembership');
  sharedRecheck=job;
- membershipProof=null;
+ if(fresh)invalidateSharedGroupDirectory();else membershipProof=null;
+ const directory=groupDirectoryCheckpoint(),checkNetwork=()=>checkGroupDirectory(directory);
  invalidateHostSearch();retry.hidden=true;document.documentElement.classList.add('crm-rechecking');$('workOverview')?.remove();
  say('重新連線：正在核對共用資料存取權。');
  job.promise=(async()=>{
@@ -685,13 +685,35 @@ function resumeCRM(){
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(!crmHiddenAt)crmHiddenAt=Date.now()}else resumeCRM()});
 window.addEventListener('pageshow',resumeCRM);
 window.addEventListener('online',()=>{crmResumeRetryAt=0;resumeCRM()});
+function groupDirectoryCheckpoint(){return {...session(),network:sharedNetworkEpoch,revision:groupDirectoryRevision};}
+function checkGroupDirectory(s){
+ check(s);
+ if(!navigator.onLine||s.network!==sharedNetworkEpoch)throw Error('OFFLINE');
+ if(s.revision!==groupDirectoryRevision)throw Error('GROUP_DIRECTORY_CHANGED');
+}
+function invalidateSharedGroupDirectory(){
+ ++groupDirectoryRevision;groupReadFlight=null;membershipProof=null;workspaceGroupListsAt=null;
+ $('workOverview')?.remove();invalidateHostSearch();
+}
+function readSharedGroupDirectory(checkpoint=groupDirectoryCheckpoint()){
+ checkGroupDirectory(checkpoint);
+ const {uid,epoch,network,revision}=checkpoint,active=groupReadFlight;
+ if(active&&active.uid===uid&&active.epoch===epoch&&active.network===network&&active.revision===revision)return active.promise;
+ // Share only an in-flight list from the same session, network, and membership revision.
+ const service=groups,job={...checkpoint,promise:null};
+ job.promise=Promise.resolve().then(()=>{checkGroupDirectory(checkpoint);return service.listGroupsFromServer();}).then(list=>{checkGroupDirectory(checkpoint);return list;});
+ groupReadFlight=job;
+ const release=()=>{if(groupReadFlight===job)groupReadFlight=null;};
+ job.promise.then(release,release);return job.promise;
+}
 function verifiedOrderGroups(){
- const checkpoint=session(),now=Date.now();
- if(membershipProof?.uid===uid&&membershipProof.epoch===epoch&&
+ const checkpoint=groupDirectoryCheckpoint(),now=Date.now(),{uid,epoch,network,revision}=checkpoint;
+ checkGroupDirectory(checkpoint);
+ if(membershipProof?.uid===uid&&membershipProof.epoch===epoch&&membershipProof.network===network&&membershipProof.revision===revision&&
     (membershipProof.expires===0||membershipProof.expires>now))return membershipProof.promise;
- const proof={uid,epoch,expires:0,promise:null},network=sharedNetworkEpoch;
- proof.promise=groups.listGroupsFromServer().then(list=>{
-  check(checkpoint);if(network!==sharedNetworkEpoch||!navigator.onLine)throw Error('OFFLINE');
+ const proof={...checkpoint,expires:0,promise:null};
+ proof.promise=readSharedGroupDirectory(checkpoint).then(list=>{
+  checkGroupDirectory(checkpoint);
   proof.expires=Date.now()+60000;
   const user=auth.currentUser;
   if(user.emailVerified&&navigator.onLine)void crmReadCache.put(verifiedSessionScope,{email:user.email,groups:list.map(g=>({id:g.id,name:g.name||g.id}))});
@@ -1269,15 +1291,15 @@ async function openCachedNoteFromList(item){
  tab('Settings',{skipGroupRead:true});await loadOfflineWorkspace(ss.uid,proof,ss.epoch,'',{kind:'notes',group:item.groupId,id:item.id});
 }
 function openWorkOverview(initialQuery='',homeMetric=''){return run(async()=>{
- const ss=session();
  if(!navigator.onLine||!authenticated||localPrivateMode)return;
- const available=await verifiedOrderGroups();check(ss);
- const scoped=await globalCacheScope();check(ss);if(!scoped)return;
+ const ss=groupDirectoryCheckpoint();
+ const available=await verifiedOrderGroups();checkGroupDirectory(ss);
+ const scoped=await globalCacheScope();checkGroupDirectory(ss);if(!scoped)return;
  const snapshots=scoped.snapshots;
  if(!navigator.onLine)return;
- await loadGroups(available);check(ss);tab('Settings',{skipGroupRead:true});$('workOverview')?.remove();
+ await loadGroups(available);checkGroupDirectory(ss);tab('Settings',{skipGroupRead:true});$('workOverview')?.remove();
  const panel=document.createElement('section');panel.id='workOverview';panel.className='panel';
- renderOfflineWorkspace({root:panel,snapshots,initialQuery,homeMetric,verifiedGroups:available,verifiedAt:Date.now(),stillAllowed:()=>navigator.onLine&&ss.epoch===epoch&&auth?.currentUser?.uid===ss.uid,preferences:localPreferences({storage:localStorage,currentUid:()=>ss.epoch===epoch&&auth?.currentUser?.uid===ss.uid?ss.uid:''}),account:ss.uid,today:taipeiDateKey()});
+ renderOfflineWorkspace({root:panel,snapshots,initialQuery,homeMetric,verifiedGroups:available,verifiedAt:Date.now(),stillAllowed:()=>navigator.onLine&&ss.network===sharedNetworkEpoch&&ss.revision===groupDirectoryRevision&&ss.epoch===epoch&&auth?.currentUser?.uid===ss.uid,preferences:localPreferences({storage:localStorage,currentUid:()=>ss.epoch===epoch&&auth?.currentUser?.uid===ss.uid?ss.uid:''}),account:ss.uid,today:taipeiDateKey()});
  const jump=mk('p','');jump.className='row';
  for(const [label,destination] of [['共用記事','Notes'],['進行中任務','Tasks'],['訂貨管理','Orders'],['訊息通知','Notifications']]){
   const btn=mk('button',label+(destination==='Notifications'&&!$('notificationCount').hidden?'（'+$('notificationCount').textContent+' 則未讀）':''));btn.type='button';btn.className='alt';btn.onclick=()=>tab(destination);jump.append(btn);
@@ -1726,7 +1748,7 @@ function renderNotes(){
  if(root.firstChild)cache.set(root.firstChild,{scope:renderScope,rows:visible});
 }
 // Push links are only hints; group and note/task reads remain server-authorized.
-async function openPushDeepLink(){
+async function openPushDeepLink({initialProof=null}={}){
  const params=new URLSearchParams(location.search);
  const target=params.get('tab'),groupId=params.get('groupId');
  const itemId=target==='Tasks'?params.get('taskId'):
@@ -1735,7 +1757,9 @@ async function openPushDeepLink(){
  if(!['Tasks','Notes','Orders'].includes(target)||!id.test(groupId||'')||
    !id.test(itemId||''))return false;
  const s=session();
- await loadGroups();check(s);
+ let reuseInitial=false;
+ if(initialProof)try{checkGroupDirectory(initialProof);const age=Date.now()-initialProof.at;reuseInitial=initialProof===workspaceGroupListsAt&&age>=0&&age<15000;}catch{}
+ if(!reuseInitial)await loadGroups();check(s);
  const group=groupItems.find(x=>x.id===groupId);
  if(!group){say('通知所屬群組已無法存取，請檢查成員權限。');return false}
  if(target==='Orders'){
@@ -1779,9 +1803,10 @@ function showNotebookScope(group){
  $('notebookFullName').textContent=group?.name||'';
  $('role').textContent=group?'目前身分：'+notebookRoleLabel(group.role):'尚未加入共用記事簿。';
 }
-let groupReadFlight=null;
 async function loadGroups(verified){
- const s=session();let flight=groupReadFlight;if(!Array.isArray(verified)&&(!flight||flight.uid!==s.uid||flight.epoch!==s.epoch)){flight={...s,promise:Promise.resolve().then(()=>groups.listGroupsFromServer())};groupReadFlight=flight;const clear=()=>{if(groupReadFlight===flight)groupReadFlight=null};flight.promise.then(clear,clear)}const all=Array.isArray(verified)?verified:await flight.promise;check(s);groupItems=all;workspaceGroupListsAt={...s,at:Date.now()};
+ const s=groupDirectoryCheckpoint();
+ const all=Array.isArray(verified)?verified:await readSharedGroupDirectory(s);
+ checkGroupDirectory(s);groupItems=all;workspaceGroupListsAt={...s,at:Date.now()};
  selected=all.find(g=>g.id===selected?.id)||all.find(g=>g.id===readDefaultNotebook(localStorage,uid))||all[0]||null;
  renderDefaultNotebook();if(verifiedPrivateUid)refreshQuickPreference();
  const select=$('group');select.replaceChildren();
@@ -2404,7 +2429,7 @@ async function loadReceivedInvitations(){
    const repair=mk('button','修復已加入的記事簿清單');
    repair.type='button';repair.className='alt';
    repair.onclick=()=>run(async()=>{
-    const ss=session();await groups.ensureIndex(oldInvite.groupId);check(ss);
+    const ss=session();await groups.ensureIndex(oldInvite.groupId);check(ss);invalidateSharedGroupDirectory();
     await loadGroups();check(ss);await loadReceivedInvitations();check(ss);
     say('已依現有成員資格確認記事簿清單，權限未更動。');
    });
@@ -2437,7 +2462,7 @@ async function loadReceivedInvitations(){
    if(!already&&!confirm('確認接受這個共用記事簿邀請？'))return;
    accept.disabled=true;acceptStatus.textContent='正在核對邀請與修復記事簿清單……';
    try{
-    const result=await groups.acceptInvite(invitation);check(checkpoint);membershipProof=null;
+    const result=await groups.acceptInvite(invitation);check(checkpoint);invalidateSharedGroupDirectory();
     if(!result.indexed){
      acceptStatus.textContent='邀請已接受，但清單修復未完成：'+String(result.reason||'請稍後重試');return;
     }
@@ -2946,7 +2971,7 @@ $('notebookCreateForm').onsubmit=event=>{
   if(!title||title.length>120)throw Error('請輸入 1 至 120 字的記事簿名稱');
   $('createNotebook').disabled=true;
   try {
-   const result=await groups.createGroup(title);check(s);
+   const result=await groups.createGroup(title);check(s);invalidateSharedGroupDirectory();
    $('newNotebookName').value='';$('notebookCreateForm').hidden=true;
    selected=result;await loadGroups();check(s);
    await loadNotes();check(s);
@@ -2962,6 +2987,7 @@ $('retireNotebook').onclick=()=>run(async()=>{
  if(typed!==target.name){say('記事簿名稱不一致，已取消。');return}
  const result=await groups.retireNotebook(target.id,typed);check(s);
  if(!result.locked)throw Error('NOTEBOOK_LOCK_NOT_VERIFIED');
+ invalidateSharedGroupDirectory();
  selected=null;taskSelected=null;clearEditor();await loadGroups();check(s);
  if(selected)await loadNotes();
  else {items=[];$('notesList').textContent='目前沒有共用記事簿。'}
@@ -3328,7 +3354,7 @@ async function start(){
   if(uid&&uid!==user?.uid)pendingQuickWorkspace=null;
   if(cloudNotifier){cloudNotifier.stop();cloudNotifier=null}
   $('offlineSessionSummary')?.remove();$('workOverview')?.remove();$('openWorkOverview').hidden=true;$('crmHealthStatus').textContent='';
-  clearOrders();membershipProof=null;
+  clearOrders();membershipProof=null;groupReadFlight=null;
   if(uid&&uid!==user?.uid&&globalThis.caches)void caches.delete(thumbnailStore).catch(()=>{});
   const generation=++epoch;lastAppTab='Settings';previewFiles.clear();uid='';verifiedPrivateUid='';offlinePrivateResume=null;localPrivate.resetAccount();localPrivateMode=false;authenticated=false;extensions=null;ownerMembers=null;ownerGroups=[];ownerGroupId='';ownerLoadDone=false;sharedNickCache.clear();sharedNickInFlight.clear();taskRosterJob=null;verifiedTaskRosterCache=null;$('taskAssignee').dataset.scope='';setTaskForm(false);$('taskForm').reset();taskDraftGroup='';applyLocalDensity();advertiseDraftIdentity();
   inviteGroups=[];inviteGroupId='';inviteLoaded=false;receivedLoaded=false;inviteSubmitting=false;
@@ -3381,6 +3407,7 @@ async function start(){
    $('privateNotes').classList.remove('active');$('sharedNotes').classList.add('active');
    // Verify server authorization before revealing any saved local identity or content.
    await loadGroups(await initialVerifiedGroups);if(generation!==epoch||auth.currentUser?.uid!==user.uid)return;
+   const initialGroupProof=workspaceGroupListsAt;
    verifiedPrivateUid=user.uid;applyLocalDensity();
    const defaultId=readDefaultNotebook(localStorage,uid);
    const defaultGroup=groupItems.find(group=>group.id===defaultId)||groupItems.find(group=>group.id===selected?.id)||groupItems[0];
@@ -3411,7 +3438,7 @@ async function start(){
    if(lastAppTab!=='Settings'||localPrivateMode)void loadReceivedInvitations().catch(()=>{});
    if(hasDirectRecord&&!localPrivateMode){
     let opened=false;
-    try{opened=await openPushDeepLink()}catch(error){if(generation===epoch)say('通知連結開啟失敗：'+String(error?.code||error?.message||error));}
+    try{opened=await openPushDeepLink({initialProof:initialGroupProof})}catch(error){if(generation===epoch)say('通知連結開啟失敗：'+String(error?.code||error?.message||error));}
     if(generation===epoch&&!opened&&lastAppTab===entryTab&&!localPrivateMode)tab(entryTab);
    }
    if(generation!==epoch||auth.currentUser?.uid!==uid)return;
