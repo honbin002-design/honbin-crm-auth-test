@@ -765,7 +765,15 @@ const offlineMembershipMaxAge=24*60*60*1000;
 const verifyOfflineSession=(entry,user)=>Boolean(user?.emailVerified&&entry?.value?.email===user.email&&
  Array.isArray(entry.value.groups)&&entry.at<=Date.now()&&Date.now()-entry.at<=offlineMembershipMaxAge);
 const crmReadCacheOptions={storage:localStorage,currentUid:()=>auth?.currentUser?.uid,maxAge:7*86400000};
- const crmReadCache=migratingReadCache({primary:createIndexedReadCache({...crmReadCacheOptions,indexedDB:globalThis.indexedDB}),legacy:createReadCache(crmReadCacheOptions),currentUid:crmReadCacheOptions.currentUid});
+const crmReadCacheBacking=migratingReadCache({primary:createIndexedReadCache({...crmReadCacheOptions,indexedDB:globalThis.indexedDB}),legacy:createReadCache(crmReadCacheOptions),currentUid:crmReadCacheOptions.currentUid});
+let searchSourceRevision=0,onlineSearchIndex=null,searchIndexTimer=0;
+function clearSearchIndex(){clearTimeout(searchIndexTimer);searchIndexTimer=0;onlineSearchIndex=null;}
+function invalidateSearchIndex(){searchSourceRevision++;clearSearchIndex();}
+const crmReadCache=Object.freeze({
+ get:crmReadCacheBacking.get,list:crmReadCacheBacking.list,
+ async put(...args){invalidateSearchIndex();try{return await crmReadCacheBacking.put(...args);}finally{invalidateSearchIndex();}},
+ async update(...args){invalidateSearchIndex();try{return await crmReadCacheBacking.update(...args);}finally{invalidateSearchIndex();}}
+});
 function updateConnectivityNotice(){
  const el=$('crmConnectivityNotice');if(!el)return;
  el.hidden=navigator.onLine;
@@ -1137,7 +1145,7 @@ window.addEventListener('message',event=>{
 let queuedQuick=null,activeQuick=null,globalRecordOrigin=false,globalCacheEpoch=0,pinNotesOnly=false,taskReviewOnly=false;
 let hostCacheGeneration=0,activeSnapshotRead=null,lastHomeSummary=null,homeSummaryRequest=0,homeSummaryForced=false;
 function invalidateHostSearch(){
- manualNotePages?.reset();
+ invalidateSearchIndex();manualNotePages?.reset();
  globalCacheEpoch++;hostCacheGeneration++;activeSnapshotRead=null;lastHomeSummary=null;homeSummaryForced=false;
  if(window.parent!==window)window.parent.postMessage({type:'HONBIN_INVALIDATE_CLOUD_CACHE_VIEW'},location.origin);
 }
@@ -1366,19 +1374,39 @@ async function manualNoteNext(request){
  const reply=await manualNotePages.next({query:request.query,sessionId:request.searchSession});
  window.parent.postMessage({type:'HONBIN_MANUAL_NOTES_RESULT',ticket:request.ticket,...reply},location.origin);
 }
+// Local search only: amortize one freshly authorized index across a burst
+// of typing. Keep only search/display fields, never full record objects.
+async function getSharedSearchIndex(mode,retry=true){
+ const account=privateAccount(),generation=epoch,view=hostCacheGeneration,revision=searchSourceRevision,online=navigator.onLine;
+ const checking=()=>document.documentElement.classList.contains('crm-rechecking');
+ if(!account||online&&checking())return [];
+ const current=()=>account===privateAccount()&&generation===epoch&&view===hostCacheGeneration&&online===navigator.onLine&&(!online||!checking());
+ const groupScope=()=>JSON.stringify(groupItems.map(g=>[g.id,g.role,g.name||'']));
+ const permission=groupScope();
+ const indexKey=JSON.stringify([account,generation,view,revision,online,localPrivateMode,permission,mode]);
+ const age=performance.now()-(onlineSearchIndex?.at??-Infinity);
+ if(online&&current()&&onlineSearchIndex?.key===indexKey&&age>=0&&age<1400)return onlineSearchIndex.rows;
+ const scope=await globalCacheScope(mode==='all'?null:[mode]);if(!scope||!current()||online&&permission!==groupScope())return [];
+ if(retry&&revision!==searchSourceRevision)return getSharedSearchIndex(mode,false);
+ const records=cachedWorkspaceIndex(scope.snapshots,scope.allowed,{kinds:mode==='all'?null:[mode],includeRetained:!online});
+ const rows=records.map(({id,kind,group,title,info,groupName,at})=>({id,kind,group,title,at,search:normalizeCachedTerm(title+' '+info+' '+groupName)}));
+ if(online&&revision===searchSourceRevision&&rows.length<=600){
+  clearSearchIndex();onlineSearchIndex={key:indexKey,at:performance.now(),rows};
+  searchIndexTimer=setTimeout(clearSearchIndex,1400);
+ }
+ return rows;
+}
 async function cachedGlobalSearch(request){
  const generation=++globalCacheEpoch,query=normalizeCachedTerm(request.query).slice(0,100);
  if(!Number.isSafeInteger(request.ticket)||!query)return;
  const account=privateAccount(),sessionEpoch=epoch,mode=request.mode;
  if(!account)return;
- const [scope,personal]=await Promise.all([
-  ['all','notes','orders','tasks'].includes(mode)?globalCacheScope(mode==='all'?null:[mode]):null,
+ const [records,personal]=await Promise.all([
+  ['all','notes','orders','tasks'].includes(mode)?getSharedSearchIndex(mode):[],
   isPrivateSearchHost()&&['all','notes','private-notes'].includes(mode)?localPrivate.searchTitles(query,account).catch(()=>[]):[]
  ]);
  if(generation!==globalCacheEpoch||account!==privateAccount()||sessionEpoch!==epoch)return;
- const records=scope?cachedWorkspaceIndex(scope.snapshots,scope.allowed,{kinds:mode==='all'?null:[mode],includeRetained:!navigator.onLine}):[];
- const shared=records.filter(r=>normalizeCachedTerm(r.title+' '+r.info+' '+r.groupName).includes(query)).slice(0,45)
-  .map(({id,kind,group,title})=>({id,kind,group,title}));
+ const shared=records.filter(r=>r.search.includes(query)).slice(0,45).map(({id,kind,group,title})=>({id,kind,group,title}));
  const results=[...personal.map(({id,title})=>({id,title,kind:'private-notes',group:''})),...shared].slice(0,45);
  window.parent.postMessage({type:'HONBIN_GLOBAL_CACHED_RESULTS',ticket:request.ticket,rows:results,manualNotes:!!(navigator.onLine&&authenticated&&selected&&!localPrivateMode&&isPrivateSearchHost()&&!document.documentElement.classList.contains('crm-rechecking')),at:records.reduce((n,x)=>Math.max(n,x.at),0)},location.origin);
 }
