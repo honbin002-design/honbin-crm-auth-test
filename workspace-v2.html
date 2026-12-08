@@ -141,7 +141,6 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 #app #groupWrap{gap:4px}
 #app .compact-group-row>button,#app .compact-group-row>select{height:var(--crm-control)!important}
 #app .compact-group-row #retireNotebook{width:var(--crm-control)!important}
-#app .compact-note-scope{box-shadow:none;padding-block:7px}
 #app .list-controls{grid-template-columns:minmax(0,2fr) minmax(0,3fr) auto;gap:var(--crm-gap)}
 #app .list-controls>*{min-width:0}
 #app .list-controls input,#app .list-controls select,#app #search,#app #taskGroup{width:100%;height:var(--crm-control);font-size:16px}
@@ -170,14 +169,13 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 #app .workspace-setting-links{display:flex;gap:7px;flex-wrap:wrap}
 #app .workspace-setting-links:has(>button[hidden]:first-child):has(>button[hidden]:last-child){display:none}
 #app .compact-note-scope,#app .workspace-notes,#app .workspace-tasks{border:0;border-radius:0;box-shadow:none;background:transparent;padding:3px 0;margin:0}
-#app .workspace-notes>.workspace-heading,#app .workspace-tasks>.workspace-heading{margin:2px 0 4px}
+#app .workspace-notes>.workspace-heading{margin:2px 0 4px}
 #app #notesPanel .note-card,#app #tasksPanel .task-card{padding:3px 5px;margin:0;border:0;border-bottom:1px solid #dbe4ee;border-radius:0;box-shadow:none;background:#fff}
 #app #notesPanel .note-card:first-child,#app #tasksPanel .task-card:first-of-type{border-radius:8px 8px 0 0}
 #app #notesPanel .note-card .note-content{margin:0 0 4px;line-height:1.3;font-size:.9rem}
 #app #notesPanel .note-card small{margin:0 0 2px}
 #app #tasksPanel .task-scope{grid-template-columns:max-content minmax(0,1fr);margin:0;padding:2px 0 4px;gap:5px}
 #app #tasksPanel .task-scope .hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-#app #tasksPanel .list-controls{grid-template-columns:minmax(0,40%) minmax(0,60%);margin:0;padding:0 5px 4px 0;gap:5px}
 #app #tasksPanel .list-tabs button{height:44px}
 #app #tasksPanel .task-section{margin:4px 0;padding:0;border:0}
 #app #tasksPanel .task-section h3{margin:2px 0;padding:3px 0;font-size:.87rem}
@@ -205,7 +203,7 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 #app .note-list-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;margin:0 0 4px;align-items:center}
 #app .note-list-controls input{min-width:0;margin:0}
 #app .note-list-controls button,#app .workspace-tasks #toggleTaskForm{min-height:44px;padding:4px 6px;white-space:nowrap;margin:0}
-#app #tasksPanel .list-controls{grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr) auto;padding:0 0 4px;align-items:center}
+#app #tasksPanel .list-controls{grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr) auto;margin:0;padding:0 0 4px;gap:5px;align-items:center}
 #app #tasksPanel .list-controls:not(:has(#toggleTaskForm:not([hidden]))){grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr)}
 #app #tasksPanel .list-controls select,#app #tasksPanel .list-controls input,#app #notesPanel .note-list-controls input{min-height:44px;height:44px;margin:0}
 #app #tasksPanel .task-section h3{border:0;border-radius:0}
@@ -627,7 +625,7 @@ function clearOrders(){
  $('ordersLoading').textContent='訂貨資料載入中……';$('ordersLoading').hidden=false;
 }
 function loadOrdersModule(){
- if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-orderrender1')
+ if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-ordercleanup1')
   .catch(error=>{ordersModulePromise=null;throw error});
  return ordersModulePromise;
 }

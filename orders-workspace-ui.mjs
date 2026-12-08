@@ -120,23 +120,27 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   preserveOrderDraft();
  }
  let catalogTicket=0,customerTicket=0,catalogTimer,customerTimer;
+ function stopQuickLookups(){
+  clearTimeout(catalogTimer);clearTimeout(customerTimer);
+  ++catalogTicket;++customerTicket;
+ }
  function productInput(){return $('form').elements.namedItem('productName');}
  async function refreshQuickProducts(exact=false){
   const own=quickContext,selected=groupId,ticket=++catalogTicket;
-  if(!own?.lookup||drafts.read(selected)?.pending)return;
+  if(disposed||!own?.lookup||drafts.read(selected)?.pending)return;
   const key=productInput().value.trim(),client=$('quickCustomer').value.trim(),all=$('quickOrderIncludeAll').checked;
-  const result=await own.lookup('product',key,client,all,exact);
-  if(!result||own!==quickContext||selected!==groupId||ticket!==catalogTicket||productInput().value.trim()!==key||
+  let result;try{result=await own.lookup('product',key,client,all,exact);}catch{return;}
+  if(disposed||!result||own!==quickContext||selected!==groupId||ticket!==catalogTicket||productInput().value.trim()!==key||
      $('quickCustomer').value.trim()!==client||$('quickOrderIncludeAll').checked!==all)return;
   $('quickAllProducts').hidden=!result.common;
   $('quickProductList').replaceChildren(...result.rows.filter(row=>row[0]||row[1]).map(row=>new Option(row[0]+(row[3]?'｜'+row[3]:''),row[1]||row[0])));
   if(exact&&result.rows.length===1)applyProductRow(result.rows[0],key);
  }
  async function refreshQuickCustomers(){
-  const own=quickContext,ticket=++customerTicket,term=$('quickCustomer').value;
-  if(!own?.lookup)return;
-  const result=await own.lookup('customer',term,'',true,false);
-  if(result&&own===quickContext&&ticket===customerTicket&&term===$('quickCustomer').value)
+  const own=quickContext,ticket=++customerTicket;
+  if(disposed||!own?.lookup)return;
+  const term=$('quickCustomer').value;let result;try{result=await own.lookup('customer',term,'',true,false)}catch{return;}
+  if(!disposed&&result&&own===quickContext&&ticket===customerTicket&&term===$('quickCustomer').value)
    $('quickCustomerList').replaceChildren(...result.rows.filter(x=>x[0]).map(x=>new Option(x[1],x[0])));
  }
  function setQuickProduct(){
@@ -163,7 +167,8 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  async function openQuick(context,onDone){
   await ready;
   if(!groupId||disposed||auth.currentUser?.uid!==owner||saving||!verifiedGroups.some(g=>g.id===groupId&&['ADMIN','EDITOR'].includes(g.role)))return false;
-  try{await drafts.refresh()}catch{showStatus('本機訂貨草稿無法安全開啟。',true);return false;}
+  try{await drafts.refresh()}catch{if(!disposed)showStatus('本機訂貨草稿無法安全開啟。',true);return false;}
+  if(disposed||auth.currentUser?.uid!==owner)return false;
   quickContext=context;quickDone=onDone;container.classList.add('show-order-quick');
   if(drafts.read(groupId))reopenDraft();
   else{
@@ -181,7 +186,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  async function closeQuick({alreadyPreserved=false}={}){
   const active=quickContext;
   if(!active||!alreadyPreserved&&!await preserveOrderDraft()||quickContext!==active)return false;
-  quickContext=null;quickDone=null;
+  stopQuickLookups();quickContext=null;quickDone=null;
   container.classList.remove('show-order-quick');applyQuickOrderUI();clearView();return true;
  }
  $('quickCustomer').oninput=()=>{
@@ -503,10 +508,10 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
     else await newOrder();
    }
    if(!live(check)||group!==groupId)return;
-   if(quickContext){const done=quickDone;quickContext=null;quickDone=null;container.classList.remove('show-order-quick');applyQuickOrderUI();clearView();done?.('saved');return;}
+   if(quickContext){const done=quickDone;stopQuickLookups();quickContext=null;quickDone=null;container.classList.remove('show-order-quick');applyQuickOrderUI();clearView();done?.('saved');return;}
    await load(true);showStatus('訂貨已儲存，異動紀錄已寫入。');
   }catch(error){if(live(check))showStatus('儲存失敗：'+String(error?.code||error?.message||error),true)}
-  finally{saving=false;$('save').disabled=false}
+  finally{saving=false;if(!disposed)$('save').disabled=false}
  };
  const ready=initialize();
  async function openRecord(targetGroup,targetId){
@@ -523,5 +528,5 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   $('detail').scrollIntoView({block:'start',behavior:'smooth'});
   return true;
  }
- return {ready,openRecord,openQuick,closeQuick,isBusy:()=>saving,refresh,dispose(){disposed=true;++epoch;window.removeEventListener('pagehide',saveBeforeLeave);window.visualViewport?.removeEventListener('resize',onViewport);root.replaceChildren()}};
+ return {ready,openRecord,openQuick,closeQuick,isBusy:()=>saving,refresh,dispose(){disposed=true;++epoch;stopQuickLookups();quickContext=null;quickDone=null;container.classList.remove('show-order-quick');window.removeEventListener('pagehide',saveBeforeLeave);window.visualViewport?.removeEventListener('resize',onViewport);root.replaceChildren()}};
 }
