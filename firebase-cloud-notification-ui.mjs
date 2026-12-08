@@ -1,9 +1,10 @@
+import {newlyObservedWorkspaceChanges} from './crm-visible-sync-policy.mjs?v=20261208-visibleDelta1';
 import {notificationSource,notificationTitle} from './firebase-inapp-notifications.mjs?v=20261208-uiFeedback1';
 import {notificationReadMarkers} from './notification-read-markers.mjs';
 // All data flows through signed-in Firestore's server-authorized group queries.
 // This is a foreground inbox, NOT a claim of lock-screen background delivery.
 const refreshControlOwners=new WeakMap();
-export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,refreshViews,openItem,storage,onStatus,getCurrentTab,restoreTab,openNotifications,closeNotifications,returnAnchor}){
+export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,refreshViews,openItem,storage,onStatus,getCurrentTab,restoreTab,openNotifications,closeNotifications,returnAnchor,onObservedChanges}){
  const $=id=>document.getElementById(id);
  if(!uid||!db||!sdk||typeof currentUid!=='function'||typeof getGroups!=='function'||
   typeof refreshViews!=='function'||typeof openItem!=='function'||!storage)
@@ -156,8 +157,26 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
   }
  }
  let membershipGeneration=0,verifiedGroupIds=null;
+ let eventBaseline=null,hintFlight=null,queuedHints=new Map();
+ function invalidateHints(){eventBaseline=null;queuedHints.clear();}
+ function submitHints(hints,generation){
+  if(typeof onObservedChanges!=='function'||!identity()||generation!==membershipGeneration)return;
+  for(const hint of hints)queuedHints.set(hint.id,hint);
+  if(hintFlight||!queuedHints.size)return;
+  const current=()=>identity()&&generation===membershipGeneration&&!document.hidden;
+  const job=Promise.resolve().then(async()=>{
+   // Coalesce bursts and evaluate fresh view scope just before starting work.
+   if(!current()){if(generation===membershipGeneration)queuedHints.clear();return;}
+   const changed=[...queuedHints.values()];queuedHints.clear();
+   await onObservedChanges(changed,current);
+  }).catch(()=>{}).finally(()=>{
+   if(hintFlight===job)hintFlight=null;
+   if(identity()&&queuedHints.size)submitHints([],membershipGeneration);
+  });
+  hintFlight=job;
+ }
  function applyVerifiedGroups(groups){
-  membershipGeneration++;source.invalidate();verifiedGroupIds=new Set(groups.map(g=>g.id));setGroupChoices(groups);
+  membershipGeneration++;invalidateHints();source.invalidate();verifiedGroupIds=new Set(groups.map(g=>g.id));setGroupChoices(groups);
   clearReturn();entries=entries.filter(item=>verifiedGroupIds.has(item.groupId));render();
  }
  function refresh({groups=null,quiet=false,full=false}={}){
@@ -173,6 +192,16 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
    if(generation!==membershipGeneration)return;
    const allowedNow=new Set(allowed.map(g=>g.id));
    entries=result.items.filter(item=>allowedNow.has(item.groupId));setGroupChoices(allowed);last=Date.now();render();
+   if(!result.partial){
+    const scopeKey=JSON.stringify([...allowedNow].sort());
+    const seen=eventBaseline?.scopeKey===scopeKey?eventBaseline.seen:null;
+    const hints=newlyObservedWorkspaceChanges(entries,seen);
+    // Keep a small seen ring so the 120-row notification window changing does
+    // not promote a known older event into a new refresh request.
+    const stable=new Set([...(seen||[]),...entries.map(event=>event.id)]);
+    eventBaseline={scopeKey,seen:new Set([...stable].slice(-360))};
+    if(!full)submitHints(hints,generation);
+   }
    setStatus(result.partial
     ?'部分群組通知無法從伺服器讀取（'+result.failedQueries+' 項）。請按重新整理重試。'
     :'已於 '+new Date(last).toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',
@@ -244,8 +273,9 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
   $('markNotificationsRead').onclick=()=>{
    if(!identity())return;
    const saved=markers.markAll(visibleGroups().map(x=>x.id));
-   render();setStatus(saved?(chosenGroup?'已將本群組目前通知全部標示已讀。':'已將目前通知全部標示已讀。'):
-    '目前已標示已讀，但本機儲存不可用，重新開啟後可能重置。');
+   render();
+   onStatus(saved?(chosenGroup?'已將本群組目前通知全部標示已讀。':'已將目前通知全部標示已讀。'):
+    '目前已標示已讀，但本機儲存不可用，重新開啟後可能重置。',{transient:saved});
   };
   document.addEventListener('visibilitychange',syncVisibleTimer);
   syncVisibleTimer(true);
@@ -255,7 +285,7 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
  }
  function stop(){
   if(stopped)return;
-  stopped=true;source.invalidate();clearReturn();releaseTimer();
+  stopped=true;invalidateHints();source.invalidate();clearReturn();releaseTimer();
   document.removeEventListener('visibilitychange',syncVisibleTimer);
   const button=$('refreshCloud');
   if(!ownsControl(button))return;

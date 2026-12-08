@@ -862,5 +862,5 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
   $('detail').scrollIntoView({block:'start',behavior:'smooth'});
   return true;
  }
- return {ready,openRecord,openQuick,closeQuick,setViewActive,isBusy:()=>saving,refresh,dispose(){disposed=true;customerCue.dispose();productCue.dispose();supplierCue.dispose();++epoch;orderServerPages.clear();stopQuickLookups();quickContext=null;quickDone=null;container.classList.remove('show-order-quick');window.removeEventListener('pagehide',saveBeforeLeave);setViewActive(false);root.replaceChildren()}};
+ return {ready,openRecord,openQuick,closeQuick,setViewActive,visibleGroup:()=>viewActive&&!disposed&&auth.currentUser?.uid===owner&&$('editor').hidden&&$('arrivalEditor').hidden&&$('detail').hidden?groupId:null,isBusy:()=>saving,refresh,dispose(){disposed=true;customerCue.dispose();productCue.dispose();supplierCue.dispose();++epoch;orderServerPages.clear();stopQuickLookups();quickContext=null;quickDone=null;container.classList.remove('show-order-quick');window.removeEventListener('pagehide',saveBeforeLeave);setViewActive(false);root.replaceChildren()}};
 }
