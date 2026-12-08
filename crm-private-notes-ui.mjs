@@ -75,7 +75,13 @@ export function mountPrivateNotes({root,currentUid,connected,readLegacy,notify=(
    if(!enabled||!currentUid())return;
    const u=URL.createObjectURL(file.blob),link=document.createElement('a');link.href=u;link.download=file.name;link.click();setTimeout(()=>URL.revokeObjectURL(u),30_000);
   }));
-  root.append(btn('編輯',()=>{root.hidden=true;begin(item);}),btn('切換置頂',()=>{
+  root.append(btn('編輯',()=>{root.hidden=true;begin(item);}),btn('複製為新記事',()=>{
+   if(!enabled||!currentUid()||working)return;
+   const original=String(item.title||'未命名記事').slice(0,112);
+   begin({id:crypto.randomUUID(),version:0,title:original+'（副本）',content:item.content||'',
+    attachments:(item.attachments||[]).map(f=>({...f,id:crypto.randomUUID()}))});
+   flag();say('已開啟未儲存的副本，原記事不會變更。');
+  }),btn('切換置頂',()=>{
    prefs.pin('private-notes',String(item.id));say('已更新本機置頂。');root.hidden=true;void refresh();
   }),btn('刪除',()=>void run(async t=>{
    if(!confirm('將這則記事移到本機回收筒？'))return;

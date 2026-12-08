@@ -353,7 +353,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button data-settings-section="backup" type="button">備份與還原 ＞</button>
  </nav>
  <button id="backSettingsMenu" type="button" class="alt" hidden>〈 返回設定</button>
- <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">目前版本：2026/12/08 · audit3</p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
+ <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">目前版本：2026/12/08 · audit6</p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
  <div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="quickNotePreference" hidden><summary>快速記事偏好</summary><label>預設儲存位置<select id="defaultQuickNoteLocation"></select></label></details><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
@@ -440,7 +440,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
 <button class="back-top alt" id="backTop" type="button" aria-label="回到頁首">↑ 頁首</button>
 <script type="module">
 import {createReadCache} from "./crm-offline-read-cache.mjs";
-import {mountPrivateNotes} from "./crm-private-notes-ui.mjs?v=20261208-audit3";
+import {mountPrivateNotes} from "./crm-private-notes-ui.mjs?v=20261208-audit6";
 import {readPrivateNotesArchive} from "./crm-private-notes-transfer.mjs";
 import {cachedWorkspaceIndex,cachedWorkOverview,matchesHomeMetric,renderOfflineWorkspace} from "./crm-offline-browser.mjs?v=20261208-audit1";
 import {durableDrafts} from './crm-durable-drafts.mjs?v=20261208-idb2';
@@ -1233,7 +1233,10 @@ function noteHistory(item){
 let quickStockBusy=false;
 function openNoteView(item){
  const body=mk('div');
- const activeScope=scope(),mayQuick=authenticated&&navigator.onLine&&activeScope.mode==='SHARED'&&activeScope.groupId===item.groupId&&mayWrite();
+ const activeScope=scope();
+ if(authenticated&&auth?.currentUser?.uid===uid&&activeScope.mode==='SHARED'&&activeScope.groupId===item.groupId)
+  localPrefs.recent('notes',JSON.stringify([item.groupId,item.id]),item.title||'未命名記事');
+ const mayQuick=authenticated&&navigator.onLine&&activeScope.mode==='SHARED'&&activeScope.groupId===item.groupId&&mayWrite();
  renderNoteBody(body,item.content||'',item.id,mayQuick?async(block,row,expected,next)=>{
   if(quickStockBusy||busy||!navigator.onLine||!authenticated||!mayWrite()||!body.isConnected||scope().groupId!==activeScope.groupId)return false;
   quickStockBusy=true;let ss;
