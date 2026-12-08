@@ -191,7 +191,11 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 #app #notesPanel .note-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:5px}
 #app #notesPanel .note-card .note-title-button{grid-row:1;grid-column:1;margin:0;padding-inline:3px}
 #app #notesPanel .note-card :is(small,.note-content){grid-column:1/-1}
-#app #notesPanel .note-card .note-card-delete{grid-row:1;grid-column:2;min-height:44px;min-width:44px;width:auto;margin:0;padding:4px 7px}
+#app #notesPanel .note-card-menu{grid-row:1;grid-column:2;position:relative;min-width:44px}
+#app #notesPanel .note-card-menu>summary{display:grid;place-items:center;min-width:44px;min-height:44px;list-style:none;border-radius:8px;background:#e7eefb;color:#235088;cursor:pointer}
+#app #notesPanel .note-card-menu>summary::-webkit-details-marker{display:none}
+#app #notesPanel .note-card-menu[open]{z-index:3}
+#app #notesPanel .note-card-menu .note-card-delete{position:absolute;top:100%;right:0;min-height:44px;min-width:110px;margin:0;padding:4px 8px;white-space:nowrap;box-shadow:0 2px 7px #22385435}
 
 @media(max-width:520px){.embedded body{padding:3px 4px 4px!important}}
 </style>
@@ -1416,15 +1420,17 @@ function renderNotes(){
   const preview=richNotePlainText(item.content,isNoteAttachment);const count=String(item.content||'').split('\n').filter(photoLine).length;
   const body=mk('p',(preview.slice(0,60)+(preview.length>60?'…':''))+(count?' 📷 '+count+' 張照片':'')+(String(item.content||'').split('\n').filter(attachmentLine).length?' 📎 '+String(item.content||'').split('\n').filter(attachmentLine).length+' 個附件':''));body.className='note-content';line.append(body);
   if($('mode').value==='PRIVATE'||selected?.role==='ADMIN'){
-   const del=mk('button','刪除');del.className='alt note-card-delete';
-   del.setAttribute('aria-label','刪除記事：'+item.title);
-   del.addEventListener('click',()=>run(async()=>{
+   const menu=mk('details'),more=mk('summary','⋯'),del=mk('button','刪除記事');
+   menu.className='note-card-menu';more.setAttribute('aria-label','記事更多操作：'+(item.title||'未命名記事'));
+   del.type='button';del.className='alt note-card-delete';del.setAttribute('aria-label','刪除記事：'+item.title);
+   del.addEventListener('click',()=>{menu.open=false;return run(async()=>{
     const s=session(),sc=scope();
     if(sc.mode==='SHARED'&&selected?.role!=='ADMIN')throw Error('NOTEBOOK_ADMIN_REQUIRED');
     if(!confirm('確定刪除記事「'+item.title+'」？刪除後不會顯示在記事列表。'))return;
     await notes.softDelete({...sc,noteId:item.id,expectedVersion:item.version});
     check(s);await loadNotes();check(s);say('記事已刪除。');
-   }));line.append(del);
+   });});
+   menu.append(more,del);line.append(menu);
   }
   root.append(line);
  }
