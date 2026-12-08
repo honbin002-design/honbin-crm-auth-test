@@ -353,7 +353,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button data-settings-section="backup" type="button">備份與還原 ＞</button>
  </nav>
  <button id="backSettingsMenu" type="button" class="alt" hidden>〈 返回設定</button>
- <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">目前版本：2026/12/08 · audit1</p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
+ <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">目前版本：2026/12/08 · audit2</p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
  <div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="quickNotePreference" hidden><summary>快速記事偏好</summary><label>預設儲存位置<select id="defaultQuickNoteLocation"></select></label></details><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
@@ -673,7 +673,13 @@ function tab(name,{skipTaskLoad=false,skipGroupRead=false,fromNotification=false
  $('notificationCenter').hidden=name!=='Notifications';
  if(name==='Orders'&&authenticated&&!fromNotification)void ensureOrders();
  cloudNotifier?.onTabChange(name);
- if(name==='Tasks'&&authenticated&&!skipTaskLoad)void run(async()=>{await loadGroups();await loadTasks()});
+ if(name==='Tasks'&&authenticated&&!skipTaskLoad)void run(async()=>{
+  await loadGroups();if(lastAppTab!=='Tasks')return;
+  const ready=taskPageData,age=Date.now()-(ready?.at||0);
+  const useRecent=navigator.onLine&&!fromNotification&&!document.documentElement.classList.contains('crm-rechecking')&&
+   ready?.uid===uid&&ready.epoch===epoch&&ready.groupId===taskSelected?.id&&ready.status===taskStatus&&ready.index===taskPageIndex&&age>=0&&age<15000;
+  await loadTasks(useRecent?{reset:false,reuse:true}:{});
+ });
  if(name==='Settings'&&authenticated){
   if(!skipGroupRead)void run(loadGroups);
   if(ownerMembers&&!ownerLoadDone)void run(loadOwnerManagement);
@@ -1496,13 +1502,16 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
  let verifiedRoster=null;
  if(ownerMembers&&taskSelected.role==='ADMIN')try{verifiedRoster=await verifiedTaskRoster(taskGroupId);check(s);}catch{check(s);}
  if(!pageStillCurrent())return;
+ const reuseExisting=!focusItem&&reuse&&taskPageData?.uid===uid&&taskPageData.epoch===epoch&&
+  taskPageData.groupId===taskGroupId&&taskPageData.status===taskStatus&&taskPageData.index===taskPageIndex;
+ const priorAt=reuseExisting?taskPageData.at:null;
+ const pageRequests=reuseExisting&&taskPageData.requests instanceof Map?taskPageData.requests:new Map();
  const page=focusItem?{items:[focusItem],cursor:null,hasMore:false}:
-  reuse&&taskPageData?.groupId===taskGroupId&&taskPageData.status===taskStatus&&taskPageData.index===taskPageIndex
-   ?taskPageData.page:await tasks.listPage(taskGroupId,{status:taskStatus,cursor:taskCursors[taskStatus][taskPageIndex],size:10});check(s);
+  reuseExisting?taskPageData.page:await tasks.listPage(taskGroupId,{status:taskStatus,cursor:taskCursors[taskStatus][taskPageIndex],size:10});check(s);
  if(!pageStillCurrent())return;
- void crmReadCache.put(['tasks',taskGroupId,loadedStatus,focusItem?.id||loadedPageIndex],{items:page.items});
+ if(!reuseExisting)void crmReadCache.put(['tasks',taskGroupId,loadedStatus,focusItem?.id||loadedPageIndex],{items:page.items});
  root.replaceChildren();
- taskPageData=focusItem?null:{groupId:taskGroupId,status:taskStatus,index:taskPageIndex,page};
+ taskPageData=focusItem?null:{uid,epoch,groupId:taskGroupId,status:taskStatus,index:taskPageIndex,page,requests:pageRequests,at:priorAt??Date.now()};
  taskHasMore=page.hasMore;taskCursors[taskStatus][taskPageIndex+1]=page.cursor;
  $('taskPrev').disabled=!!focusItem||taskPageIndex===0;$('taskNext').disabled=!!focusItem||!taskHasMore;
  $('taskPageStatus').textContent=focusItem?'通知指定任務｜返回列表請點上方狀態頁籤':
@@ -1620,7 +1629,9 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
     // not the task assignee or the current viewer. Open-to-all tasks can
     // be extended by any ACTIVE member, so these identities may differ.
     try{
-     const requests=await extensions.list({groupId:taskGroupId,taskId:item.id});check(s);
+     const requestKey=JSON.stringify([item.id,item.extensionPendingId]);
+     const requests=pageRequests.has(requestKey)?pageRequests.get(requestKey):await extensions.list({groupId:taskGroupId,taskId:item.id});check(s);
+     pageRequests.set(requestKey,requests);
      const active=requests.find(req=>req.id===item.extensionPendingId&&req.status==='PENDING');
      if(active){
       notice.append(mk('p','延期申請人：'+await displayName(active.requestedBy)));
@@ -1672,7 +1683,9 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
      historyButton.disabled=true;
      try{
       history.replaceChildren();
-      const requests=await extensions.list({groupId:taskGroupId,taskId:item.id});check(s);
+      const requestKey=JSON.stringify([item.id,item.extensionPendingId]);
+     const requests=pageRequests.has(requestKey)?pageRequests.get(requestKey):await extensions.list({groupId:taskGroupId,taskId:item.id});check(s);
+     pageRequests.set(requestKey,requests);
       if(!requests.length)history.append(mk('p','尚無延期申請紀錄。'));
       for(const req of requests){
        const entry=mk('div');entry.className='line';
