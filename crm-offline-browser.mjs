@@ -10,6 +10,9 @@ const attached=line=>Boolean(attachmentLine(line)||photoLine(line));
 const val=o=>o&&typeof o==='object'&&!Array.isArray(o)?o:null;
 const HISTORY_LIFETIME=7*86400000,RETAINED_LIMIT=32,SNAPSHOT_LIMIT=470*1024;
 export const READ_REMOVALS='read-removals-v1';
+export function knownRemovedReadIds(value,now=Date.now()){
+ return new Set((Array.isArray(value?.removed)?value.removed:[]).filter(x=>typeof x?.id==='string'&&recent(x.at,now)).map(x=>x.id));
+}
 const recent=(at,now)=>Number.isFinite(at)&&at<=now&&now-at<=HISTORY_LIFETIME;
 const shareable=item=>val(item)&&typeof item.id==='string'&&item.id&&!item.deleted&&!item.id.startsWith('crmLotV1_');
 export function preserveDisplacedReadItems(previous,items,now=Date.now()){
@@ -45,7 +48,7 @@ export function cachedWorkspaceIndex(snapshots,verifiedGroups,{kinds=null,includ
  for(const row of snapshots||[]){
   const [kind,visibility,group,key]=row.scope||[];
   if(kind==='notes'&&visibility==='SHARED'&&key===READ_REMOVALS&&groups.has(group)&&Array.isArray(row.value?.removed)){
-   for(const x of row.value.removed)if(typeof x?.id==='string'&&recent(x.at,now))removals.set(JSON.stringify([kind,group,x.id]),x.at);
+   for(const id of knownRemovedReadIds(row.value,now))removals.set(JSON.stringify([kind,group,id]),true);
   }
  }
  if(includeRetained)for(const row of snapshots||[]){
