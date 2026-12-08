@@ -1319,12 +1319,37 @@ async function keepThumb(blob,key,ss){
   check(ss);await cache.put(key,new Response(thumb));
  }catch{}finally{URL.revokeObjectURL(url)}
 }
-function readPreview(file,sc,ss){
- const key=previewKey(sc,file);
+const attachmentNoteProofs=new Map();
+function checkAttachmentAccess(ss,network){
+ check(ss);
+ if(!navigator.onLine||network!==sharedNetworkEpoch)throw Error('FILE_ACCESS_DENIED');
+}
+async function verifyCachedNoteAttachment(sc,noteId,file,ss,network){
+ checkAttachmentAccess(ss,network);
+ // Coalesce only the same authorized note read while it is in flight.
+ // Never reuse a completed proof, even when the preview bytes stay cached.
+ const key=JSON.stringify([ss.uid,ss.epoch,network,sc.mode,sc.groupId||'',noteId]);
+ let task=attachmentNoteProofs.get(key);
+ if(!task){
+  const path=sc.mode==='PRIVATE'?['users',ss.uid]:['groups',sc.groupId];
+  task=sdk.getDocFromServer(sdk.doc(db,...path,'notes',noteId)).then(note=>{
+   checkAttachmentAccess(ss,network);
+   const data=note.data();
+   if(!data||data.deleted)throw Error('FILE_ACCESS_DENIED');
+   return new Set((data.content||'').split('\n').map(line=>attachmentLine(line)?.id).filter(Boolean));
+  }).finally(()=>{if(attachmentNoteProofs.get(key)===task)attachmentNoteProofs.delete(key);});
+  attachmentNoteProofs.set(key,task);
+ }
+ const ids=await task;checkAttachmentAccess(ss,network);
+ if(!ids.has(file.id))throw Error('FILE_ACCESS_DENIED');
+}
+function readPreview(file,sc,ss,network){
+ checkAttachmentAccess(ss,network);
+ const key=JSON.stringify([previewKey(sc,file),network]);
  if(pendingImages.has(key))return pendingImages.get(key);
  const task=getCentralDrive().read(file,sc).then(blob=>{
-  check(ss);rememberImage(key,blob);void keepThumb(blob,thumbKey(sc,file),ss);return blob;
- }).finally(()=>pendingImages.delete(key));
+  checkAttachmentAccess(ss,network);return blob;
+ }).finally(()=>{if(pendingImages.get(key)===task)pendingImages.delete(key);});
  pendingImages.set(key,task);return task;
 }
 function activateNotePreviews(previews){
@@ -1345,7 +1370,7 @@ function activateNotePreviews(previews){
  const stop=()=>{observer.disconnect();previews.clear()};
  watch();return Object.assign(stop,{watch});
 }
-function renderCentralAttachment(body,file,noteId,uploadedFile,previews){
+function renderCentralAttachment(body,file,noteId,uploadedFile,previews,previewUrls){
  const figure=mk('figure');figure.className='drive-photo';
  const label=mk('strong',file.name),status=mk('small',Math.ceil(file.size/1024)+' KB · 存放於 CRM 資料夾');
  const button=mk('button','查看／下載');button.type='button';button.className='alt';figure.append(label,status,button);body.append(figure);
@@ -1356,29 +1381,34 @@ function renderCentralAttachment(body,file,noteId,uploadedFile,previews){
  if(manualPreview){manualPreview.type='button';manualPreview.className='alt';manualPreview.onclick=()=>void load();button.before(manualPreview);}
  async function load(){
   if(loading||previewed||!figure.isConnected)return;
+  const network=sharedNetworkEpoch;
   loading=true;button.disabled=true;if(manualPreview)manualPreview.disabled=true;status.textContent='正在核對權限並載入附件……';
   try{
    check(ss);
    const key=previewKey(targetScope,file);
    let blob=uploadedFile||(preview&&noteId&&previewFiles.get(key));
    const thumbnail=preview&&noteId&&!blob&&await localThumb(thumbKey(targetScope,file));check(ss);if(!figure.isConnected)return;
-   if((blob||thumbnail)&&!uploadedFile){
-    const path=targetScope.mode==='PRIVATE'?['users',ss.uid]:['groups',targetScope.groupId];
-    const note=await sdk.getDocFromServer(sdk.doc(db,...path,'notes',noteId));check(ss);
-    const data=note.data();
-    if(!data||data.deleted||!(data.content||'').split('\n').some(line=>attachmentLine(line)?.id===file.id))throw Error('FILE_ACCESS_DENIED');
+   if((blob||thumbnail)&&!uploadedFile)await verifyCachedNoteAttachment(targetScope,noteId,file,ss,network);
+   if(!figure.isConnected)return;
+   if(!blob&&!thumbnail){
+    checkAttachmentAccess(ss,network);
+    blob=preview?await readPreview(file,targetScope,ss,network):await getCentralDrive().read(file,targetScope);
+    checkAttachmentAccess(ss,network);
+   }
+   if(preview&&blob&&figure.isConnected&&!previewFiles.has(key)){
+    rememberImage(key,blob);if(!uploadedFile)void keepThumb(blob,thumbKey(targetScope,file,ss.uid),ss);
    }
    if(!figure.isConnected)return;
-   if(!blob&&!thumbnail){blob=preview?await readPreview(file,targetScope,ss):await getCentralDrive().read(file,targetScope);check(ss)}
-   if(preview&&blob)rememberImage(key,blob);
-   if(!figure.isConnected)return;
    const offlineSave=blob&&!uploadedFile?rememberOfflineAttachment(file,targetScope,blob,ss):null;
-   const bytes=blob||await thumbnail.blob();check(ss);if(!figure.isConnected)return;
+   const bytes=blob||await thumbnail.blob();check(ss);
+   if(!uploadedFile)checkAttachmentAccess(ss,network);if(!figure.isConnected)return;
    const url=URL.createObjectURL(bytes);
    if(preview){
     const image=document.createElement('img');image.alt=file.name;image.decoding='async';
-    image.onload=()=>{URL.revokeObjectURL(url);if(manualPreview)manualPreview.hidden=true;};
-    image.onerror=()=>{URL.revokeObjectURL(url);image.remove();status.textContent='此格式無法預覽，請下載查看。';};
+    const release=()=>{URL.revokeObjectURL(url);previewUrls?.delete(release);};
+    previewUrls?.add(release);
+    image.onload=()=>{release();if(manualPreview)manualPreview.hidden=true;};
+    image.onerror=()=>{release();image.remove();status.textContent='此格式無法預覽，請下載查看。';};
     previewed=true;image.src=url;figure.prepend(image);
     button.textContent='下載原檔';status.textContent='已載入 · 存放於 CRM 資料夾';
    }else{
@@ -1397,11 +1427,11 @@ function renderCentralAttachment(body,file,noteId,uploadedFile,previews){
  if(preview&&previews)previews.set(figure,load);
  else if(preview)Promise.resolve().then(()=>{if(figure.isConnected)void load()});
 }
-function appendNoteViewBlock(body,block,i,noteId,toggle,previews){
+function appendNoteViewBlock(body,block,i,noteId,toggle,previews,previewUrls){
   if(block.type!=='attachment'){renderRichBlock(body,block,{onStockToggle:toggle?((row,expected,next)=>toggle(i,row,expected,next)):null});return}
   const line=block.line;
   const attachment=attachmentLine(line);
-  if(attachment){renderCentralAttachment(body,attachment,noteId,undefined,previews);return}
+  if(attachment){renderCentralAttachment(body,attachment,noteId,undefined,previews,previewUrls);return}
   const photo=photoLine(line);
   if(!photo)return;
   const figure=mk('figure');figure.className='drive-photo';
@@ -1413,7 +1443,8 @@ function appendNoteViewBlock(body,block,i,noteId,toggle,previews){
 }
 // Paint the page and the back control before building heavy tables and previews.
 function scheduleNoteView(body,item,toggle,scopeAtOpen){
- const ss=session(),previews=new Map();
+ const ss=session(),previews=new Map(),previewUrls=new Set();
+ const clearPreviews=()=>{stopPreviews?.();previews.clear();for(const release of previewUrls)release();};
  let frame=0,active=true,blocks=null,index=0,stopPreviews=null;
  const canPaint=()=>{const now=scope();return active&&body.isConnected&&ss.epoch===epoch&&ss.uid===uid&&
   ss.uid===auth?.currentUser?.uid&&now.mode===scopeAtOpen.mode&&now.groupId===scopeAtOpen.groupId};
@@ -1425,7 +1456,7 @@ function scheduleNoteView(body,item,toggle,scopeAtOpen){
    const chunk=document.createDocumentFragment(),started=performance.now();
    let count=0;
    while(index<blocks.length&&count<6&&(count===0||performance.now()-started<8)){
-    appendNoteViewBlock(chunk,blocks[index],index,item.id,toggle,previews);
+    appendNoteViewBlock(chunk,blocks[index],index,item.id,toggle,previews,previewUrls);
     index++;count++;
    }
    body.insertBefore(chunk,status);
@@ -1438,12 +1469,12 @@ function scheduleNoteView(body,item,toggle,scopeAtOpen){
    if(scopeAtOpen.mode==='SHARED'&&item.groupId)body.append(noteHistory(item));
    status.remove();
   }catch(error){
-   stopPreviews?.();previews.clear();
+   clearPreviews();
    status.textContent='記事內容未完整顯示，請返回列表後重試。';
   }
  }
  frame=requestAnimationFrame(()=>{if(canPaint())frame=requestAnimationFrame(step)});
- return ()=>{active=false;cancelAnimationFrame(frame);stopPreviews?.();previews.clear()};
+ return ()=>{active=false;cancelAnimationFrame(frame);clearPreviews()};
 }
 function mergeReadNoteHistory(existing,lines){
  const byVersion=new Map();
