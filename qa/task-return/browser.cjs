@@ -176,9 +176,17 @@ export const getDocs=getDocsFromServer;
  await show(true); clock+=320000;await page.clock.setSystemTime(new Date(clock));await show(false);
  await page.waitForTimeout(200);a.equal((await queries()).length,base.length+1,'Draft/form must not read');
  a.equal(await frame.locator('#taskForm').isVisible(),true);
+ await frame.locator('#toggleTaskForm').click();
+ await frame.locator('#taskForm').waitFor({state:'hidden'});
+ await page.locator('#homeNavigate').click();
+ a.equal(await page.locator('#panel-cloud').isVisible(),false);
+ await show(true);clock+=320000;await page.clock.setSystemTime(new Date(clock));await show(false);
+ await page.waitForTimeout(250);
+ a.equal((await queries()).length,base.length+1,'Outer CRM on home must not update a hidden task iframe');
+
  a.deepEqual(errors,[]);
  a.equal(await app.evaluate(()=>window.fixtureWrites?.length||0),0);
- console.log(JSON.stringify({engine:safari?'WebKit':'Chromium',width,oneScopedPage:true,oldSilentTaskChanged:true,shortSwitchReads:0,backgroundReads:0,openFormReads:0,fixtureWrites:0}));
+ console.log(JSON.stringify({engine:safari?'WebKit':'Chromium',width,oneScopedPage:true,oldSilentTaskChanged:true,shortSwitchReads:0,backgroundReads:0,openFormReads:0,hiddenEmbedReads:0,fixtureWrites:0}));
  await ctx.close();
  }
  for(const w of [375,390,430])await exercise('foreground',w);
