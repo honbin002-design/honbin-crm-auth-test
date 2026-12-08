@@ -319,6 +319,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
      showStatus(Number.isFinite(lastAt)?'離線快取｜'+new Date(lastAt).toLocaleString('zh-TW'):'離線快取｜沒有符合的訂貨');
     }
     else showStatus('目前離線，尚無此篩選條件的快取。',true);
+    return combined.length>0||hits.some(row=>row.scope[2]===requestedFilter);
    }catch(error){if(live(check))showStatus('離線訂貨快取暫時無法讀取。',true);}
    finally{if(live(check)){loading=false;$('more').disabled=false}}
    return;
@@ -338,7 +339,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
    if(observed.length)void readCache.update(['orders',group,ARCHIVE_SCOPE],previous=>mergeOrderArchive(previous,observed,group),()=>live(check)&&group===groupId);
    void readCache.put(['orders',group,filter],{items});render();showStatus(hasMore&&batch.length<30?'本批搜尋已達讀取上限，可按下一批繼續。':'');
    await Promise.all([...new Set(batch.flatMap(x=>[x.createdBy,x.details.requesterUid,x.updatedBy,x.details.orderedByUid]).filter(Boolean))].map(nameFor));
-   if(live(check))render();
+   if(live(check)){render();return true;}
   }catch(error){if(live(check))showStatus('讀取失敗：'+String(error?.code||error?.message||error),true)}
   finally{if(live(check)){loading=false;$('more').disabled=false}}
  }
@@ -494,7 +495,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  const refresh=({background=false}={})=>{
   if(saving||!$('editor').hidden||!$('arrivalEditor').hidden||background&&!$('detail').hidden){
    if(!background)showStatus('請先處理目前的訂貨表單，再重新整理。');
-   return;
+   return 'preserved';
   }
   return load(true);
  };

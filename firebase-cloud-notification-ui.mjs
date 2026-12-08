@@ -2,13 +2,16 @@ import {notificationSource,notificationTitle} from './firebase-inapp-notificatio
 import {notificationReadMarkers} from './notification-read-markers.mjs';
 // All data flows through signed-in Firestore's server-authorized group queries.
 // This is a foreground inbox, NOT a claim of lock-screen background delivery.
+const refreshControlOwners=new WeakMap();
 export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,refreshViews,openItem,storage,onStatus,getCurrentTab,restoreTab,openNotifications,closeNotifications}){
  const $=id=>document.getElementById(id);
  if(!uid||!db||!sdk||typeof currentUid!=='function'||typeof getGroups!=='function'||
   typeof refreshViews!=='function'||typeof openItem!=='function'||!storage)
   throw Error('NOTIFICATION_CONTROLLER_CONTEXT_REQUIRED');
  const source=notificationSource({db,sdk,currentUid,maxGroups:10,size:8});
- const markers=notificationReadMarkers({storage,uid});
+ const markers=notificationReadMarkers({storage,uid}),refreshOwner={};
+ const ownsControl=b=>refreshControlOwners.get(b)===refreshOwner;
+ const resetButton=b=>{b.removeAttribute('aria-busy');b.textContent='↻';};
  let entries=[],last=0,busy=false,stopped=false,started=false,timer=null,onlyUnread=false;
  let returnContext=null,returnElement=null;
  const scroller=()=>{
@@ -149,21 +152,25 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
       hour:'2-digit',minute:'2-digit'})+' 更新通知。'+
        (result.limited?'只檢查前 10 個群組。':''));
    if(!quiet&&markers.countUnread(entries))onStatus('有 '+markers.countUnread(entries)+' 則未讀通知。');
+   return {partial:!!result.partial,limited:!!result.limited};
   }finally{busy=false}
  }
  async function refreshAll(){
-  const b=$('refreshCloud');if(!identity()||b.disabled)return;
-  const name=b.textContent;
+  const b=$('refreshCloud');if(!identity()||!ownsControl(b)||b.disabled)return;
   b.disabled=true;b.setAttribute('aria-busy','true');b.textContent='↻ 更新中';
   try{
-   // Editor contents and drafts are not erased. There is no location.reload.
-   const groups=await getGroups();if(!identity())return;
-   await refreshViews();if(!identity())return;
-   await refresh({groups,quiet:true,full:true});
-   onStatus('已重新整理共用記事、任務與通知，沒有變更雲端資料。');
-  }catch(error){if(identity())onStatus('重新整理失敗：'+safeText(error?.code||error?.message||error))}
+   // The same refresh may protect an editor and still refresh the inbox.
+   const groups=await getGroups();if(!identity()||!ownsControl(b))return;
+   let page;
+   try{page=await refreshViews();}catch{page={state:'failed'};}
+   if(!identity()||!ownsControl(b))return;
+   const inbox=await refresh({groups,quiet:true,full:true});if(!identity()||!ownsControl(b))return;
+   const notice=inbox?inbox.partial?'部分通知未更新。':inbox.limited?'已更新前 10 個群組的通知。':'通知已更新。':'本次未更新通知，請稍後再試。';
+   const view=page?.state==='updated'?'已更新'+safeText(page.view)+'。':page?.state==='preserved'?'保留目前的畫面與輸入，未重新載入這頁。':page?.state==='failed'?'目前頁面未能重新整理，請稍後再試。':'本次未重新載入目前頁面。';
+   onStatus(notice+view);
+  }catch(error){if(identity()&&ownsControl(b))onStatus('重新整理失敗：'+safeText(error?.code||error?.message||error))}
   finally{
-   if(identity()){b.disabled=false;b.removeAttribute('aria-busy');b.textContent=name}
+   if(identity()&&ownsControl(b)){b.disabled=false;resetButton(b);}
   }
  }
  const visibility=()=>{
@@ -183,8 +190,8 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
   started=true;
   $('notificationOverview').hidden=true;
   $('notificationCenter').hidden=true;
-  $('refreshCloud').disabled=false;
-  $('refreshCloud').onclick=refreshAll;
+  const button=$('refreshCloud');refreshControlOwners.set(button,refreshOwner);resetButton(button);
+  button.disabled=false;button.onclick=refreshAll;
   $('toggleNotifications').onclick=()=>{
    if(!identity())return;
    clearReturn();
@@ -210,7 +217,13 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
   if(stopped)return;
   stopped=true;clearReturn();releaseTimer();
   document.removeEventListener('visibilitychange',syncVisibleTimer);
-  $('refreshCloud').disabled=true;
+  const button=$('refreshCloud');
+  if(!ownsControl(button))return;
+  refreshControlOwners.delete(button);resetButton(button);button.onclick=null;button.disabled=true;
+  for(const id of ['toggleNotifications','showAllNotifications','showUnreadNotifications','markNotificationsRead']){
+   const control=$(id);if(control)control.onclick=null;
+  }
+  entries=[];
   $('notificationOverview').hidden=true;
   $('notificationList').replaceChildren();
   $('notificationCount').hidden=true;
