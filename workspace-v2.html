@@ -626,7 +626,7 @@ function recheckSharedMembership({fresh=false}={}){
    const changed=verified.length!==before.size||verified.some(group=>before.get(group.id)!==group.role);
    await loadGroups(verified);checkNetwork();
    if(changed){
-    closeCloudRecord(false);clearEditor();setTaskForm(false);$('taskForm').reset();taskDraftGroup='';$('notesList').replaceChildren();$('tasksList').replaceChildren();
+    closeCloudRecord(false);clearEditor();closeNotebookMenus();setTaskForm(false);$('taskForm').reset();taskDraftGroup='';$('notesList').replaceChildren();$('tasksList').replaceChildren();
     clearOrders();cloudNotifier?.applyVerifiedGroups(verified);
     if(!localPrivateMode){
      if(lastAppTab==='Notes')await loadNotes();
@@ -727,7 +727,7 @@ function clearOrders(){
  $('ordersLoading').textContent='訂貨資料載入中……';$('ordersLoading').hidden=false;
 }
 function loadOrdersModule(){
- if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-refreshtrust1')
+ if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-activeview1')
   .catch(error=>{ordersModulePromise=null;throw error});
  return ordersModulePromise;
 }
@@ -745,7 +745,7 @@ async function ensureOrders(){
   try{
    const module=await loadOrdersModule();
    if(generation!==ordersGeneration||!authenticated||!auth?.currentUser)return;
-   instance=module.mountOrdersWorkspace({container:$('ordersMount'),embedded:document.documentElement.classList.contains('embedded'),revealControl:window.parent!==window?id=>window.parent.postMessage({type:'HONBIN_REVEAL_ORDER_CONTROL',id},location.origin):null,db,sdk,auth,groups,listVerifiedGroups:verifiedOrderGroups,listOfflineGroups:offlineOrderGroups,defaultGroupId:readDefaultNotebook(localStorage,uid,'orders'),
+   instance=module.mountOrdersWorkspace({initialViewActive:lastAppTab==='Orders'&&!localPrivateMode,container:$('ordersMount'),embedded:document.documentElement.classList.contains('embedded'),revealControl:window.parent!==window?id=>window.parent.postMessage({type:'HONBIN_REVEAL_ORDER_CONTROL',id},location.origin):null,db,sdk,auth,groups,listVerifiedGroups:verifiedOrderGroups,listOfflineGroups:offlineOrderGroups,defaultGroupId:readDefaultNotebook(localStorage,uid,'orders'),
      onGroupReady:()=>{if(generation===ordersGeneration)$('ordersLoading').hidden=true}});
    ordersUi=instance;await instance.ready;
    if(generation===ordersGeneration)$('ordersLoading').hidden=true;
@@ -811,7 +811,7 @@ function resumeTaskTabRead(){
  });
 }
 function tab(name,{skipTaskLoad=false,skipNoteLoad=false,skipGroupRead=false,fromNotification=false,groupListReady=false}={}){
- if(name!=='Notes')$('notebookOptions').open=false;
+ if(name!=='Notes')closeNotebookMenus();
  if(name!=='Tasks'||skipTaskLoad||fromNotification)pendingTaskTabRead=null;
  if(name!=='Notes'||skipNoteLoad||fromNotification){pendingNoteTabRead=null;if(name!=='Notes')++noteReadGeneration;}
  if(localPrivateMode){localPrivateMode=false;localPrivate.hide();}
@@ -831,7 +831,7 @@ function tab(name,{skipTaskLoad=false,skipNoteLoad=false,skipGroupRead=false,fro
  $('backupSignInHint').hidden=authenticated&&navigator.onLine;
  if(authenticated&&!embedded&&lastAppTab!==name&&['Notes','Tasks'].includes(lastAppTab))
   localPrefs.view(lastAppTab,{scroll:window.scrollY,filter:lastAppTab==='Tasks'?taskStatus:''});
- const changedTab=lastAppTab!==name;lastAppTab=name;
+ const changedTab=lastAppTab!==name;lastAppTab=name;ordersUi?.setViewActive?.(name==='Orders');
  if(name==='Tasks'&&changedTab&&!fromNotification){const previous=localPrefs.read().views?.Tasks?.filter;if(['OPEN','DONE'].includes(previous))taskStatus=previous;}
  if(changedTab&&authenticated&&!embedded&&!fromNotification&&['Notes','Tasks'].includes(name))
   requestAnimationFrame(()=>window.scrollTo({top:Number(localPrefs.read().views?.[name]?.scroll)||0,behavior:'instant'}));
@@ -879,6 +879,7 @@ async function readLegacyPrivateNotes(){
 }
 const localPrivate=mountPrivateNotes({root:$('localPrivateNotesPanel'),currentUid:privateAccount,connected:()=>navigator.onLine,readLegacy:readLegacyPrivateNotes});
 function openLocalPrivate(){
+ closeNotebookMenus();ordersUi?.setViewActive?.(false);
   document.documentElement.classList.remove('private-backup-mode');
   tab(authenticated?'Notes':'Settings',{skipNoteLoad:true,skipGroupRead:true});localPrivateMode=true;updateConnectivityNotice();resumeLocalAfterAuth=!privateAccount();
   for(const id of ['notesPanel','tasksPanel','ordersPanel','notificationOverview','settingsPanel'])$(id).hidden=true;
@@ -1223,7 +1224,7 @@ function showCloudRecord({kind,item,body,canEdit,onEdit}){
  let returnY=window.scrollY||0;
  if(cloudView?.kind===kind&&cloudView?.item.id===item.id)returnY=cloudView.returnY;
  else if(window.parent!==window&&document.documentElement.classList.contains('embedded'))try{returnY=window.parent.scrollY||0;}catch{}
- closeCloudRecord();clearEditor();
+ closeCloudRecord();clearEditor();closeNotebookMenus();
  cloudView={kind,item,body,home:body.parentNode,canEdit,onEdit,editing:false,inputSnapshot:[],returnY};
  $('notesPanel').hidden=true;$('tasksPanel').hidden=true;
  $('cloudRecordView').dataset.mode='view';
@@ -1639,7 +1640,7 @@ async function loadNotes({reset=true,visibleOnly=false}={}){
   $('notePrev').disabled=true;$('noteNext').disabled=true;
   $('notePageStatus').textContent='正在讀取記事……';
  }
- if(sc.mode==='PRIVATE'){items=[];$('notesList').replaceChildren();return}if(sc.mode==='SHARED'&&!selected){$('notesList').textContent='尚未加入共用記事簿。';$('notePageStatus').textContent='';return}
+ if(sc.mode==='PRIVATE'){items=[];$('notesList').replaceChildren();syncNotebookMenuDismissal();return}if(sc.mode==='SHARED'&&!selected){$('notesList').textContent='尚未加入共用記事簿。';syncNotebookMenuDismissal();$('notePageStatus').textContent='';return}
  const cursorScope=JSON.stringify([s.uid,s.epoch,sc.mode,sc.groupId||'']);
  if(reset||noteCursorScope!==cursorScope){noteCursorScope=cursorScope;notePageIndex=0;noteCursors=[null]}
  const loadIndex=notePageIndex,cursor=noteCursors[loadIndex];
@@ -1650,7 +1651,7 @@ async function loadNotes({reset=true,visibleOnly=false}={}){
  let page;
  if(!navigator.onLine){
   const allowed=()=>!navigator.onLine&&stillCurrent();
-  items=[];$('notesList').replaceChildren();$('notePageStatus').textContent='正在查看本機記事……';
+  items=[];$('notesList').replaceChildren();syncNotebookMenuDismissal();$('notePageStatus').textContent='正在查看本機記事……';
   $('newNote').disabled=true;noteHasMore=false;$('notePrev').disabled=loadIndex===0;$('noteNext').disabled=true;
   const proof=await crmReadCache.get(verifiedSessionScope);
   if(!allowed())return;
@@ -1690,18 +1691,38 @@ async function loadNotes({reset=true,visibleOnly=false}={}){
  // Preview reads are scheduled only when an article actually opens.
  return true;
 }
-// Delegated once, including taps on empty space or other note menus.
+// Outside taps and Escape are delegated only while a notebook action menu is open.
+const notebookMenuSelector=':is(.note-card-menu,.work-more)';
+let listeningNotebookDismiss=false;
+function syncNotebookMenuDismissal(){
+ const panel=$('notesPanel');
+ const needed=!panel.hidden&&!!panel.querySelector(notebookMenuSelector+'[open]');
+ if(needed===listeningNotebookDismiss)return;
+ listeningNotebookDismiss=needed;
+ if(needed){
+  document.addEventListener('pointerdown',dismissNotebookMenus,true);
+  document.addEventListener('keydown',dismissNotebookMenus);
+ }else{
+  document.removeEventListener('pointerdown',dismissNotebookMenus,true);
+  document.removeEventListener('keydown',dismissNotebookMenus);
+ }
+}
+function closeNotebookMenus(){
+ for(const menu of $('notesPanel').querySelectorAll(notebookMenuSelector+'[open]'))menu.open=false;
+ syncNotebookMenuDismissal();
+}
 function dismissNotebookMenus(event){
  const keyboard=event.type==='keydown';
  if(keyboard&&event.key!=='Escape')return;
- for(const menu of $('notesPanel').querySelectorAll(':is(.note-card-menu,.work-more)[open]')){
+ for(const menu of $('notesPanel').querySelectorAll(notebookMenuSelector+'[open]')){
   if(!keyboard&&menu.contains(event.target))continue;
+  const restoreFocus=keyboard&&menu.contains(document.activeElement);
   menu.open=false;
-  if(keyboard&&menu.contains(document.activeElement)){menu.querySelector('summary')?.focus();event.preventDefault()}
+  if(restoreFocus){menu.querySelector('summary')?.focus();event.preventDefault();}
  }
+ syncNotebookMenuDismissal();
 }
-document.addEventListener('pointerdown',dismissNotebookMenus,true);
-document.addEventListener('keydown',dismissNotebookMenus);
+$('notesPanel').addEventListener('toggle',event=>{if(event.target.matches?.(notebookMenuSelector))syncNotebookMenuDismissal();},true);
 function renderNotes(){
  const term=$('search').value.trim().toLowerCase(),root=$('notesList');
  const mode=$('mode').value,online=navigator.onLine,showDelete=online&&(mode==='PRIVATE'||selected?.role==='ADMIN');
@@ -1744,7 +1765,7 @@ function renderNotes(){
   }
   fragment.append(line);
  }
- root.replaceChildren(fragment);
+ root.replaceChildren(fragment);syncNotebookMenuDismissal();
  if(root.firstChild)cache.set(root.firstChild,{scope:renderScope,rows:visible});
 }
 // Push links are only hints; group and note/task reads remain server-authorized.
@@ -3350,7 +3371,7 @@ async function start(){
  try{drafts=makeDraftStore({factory:indexedDB})}catch{drafts=null}
  $('login').disabled=false;
  authSdk.onAuthStateChanged(auth,async user=>{
-  clearOfflineReconnect();resetCRMResume();sharedRecheck=null;notePageReady=null;pendingNoteTabRead=null;notePageIndex=0;noteCursors=[null];noteCursorScope='';invalidateHostSearch();document.documentElement.classList.remove('crm-rechecking');$('retrySharedMembership').hidden=true;
+  clearOfflineReconnect();resetCRMResume();closeNotebookMenus();sharedRecheck=null;notePageReady=null;pendingNoteTabRead=null;notePageIndex=0;noteCursors=[null];noteCursorScope='';invalidateHostSearch();document.documentElement.classList.remove('crm-rechecking');$('retrySharedMembership').hidden=true;
   if(uid&&uid!==user?.uid)pendingQuickWorkspace=null;
   if(cloudNotifier){cloudNotifier.stop();cloudNotifier=null}
   $('offlineSessionSummary')?.remove();$('workOverview')?.remove();$('openWorkOverview').hidden=true;$('crmHealthStatus').textContent='';

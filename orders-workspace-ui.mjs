@@ -89,7 +89,7 @@ const markup=`<style>
  <label class="wide">備註<textarea name="note" rows="2" maxlength="2000"></textarea></label>
  </div><div class="actions"><button id="cancel" type="button">取消</button><button id="saveDraftQuick" type="button" hidden>存草稿</button><button id="save" type="submit" class="primary">儲存</button></div></form><details id="orderTemplates" open><summary>訂貨範本</summary><div class="actions"><button id="saveOrderTemplate" type="button">存成常用範本</button><button id="applyOrderTemplate" type="button">套用訂貨範本</button></div></details></section>`;
 
-export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedGroups,listOfflineGroups,onGroupReady,defaultGroupId='',embedded=false,revealControl=null}){
+export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,auth,groups,listVerifiedGroups,listOfflineGroups,onGroupReady,defaultGroupId='',embedded=false,revealControl=null}){
  if(!container||!auth?.currentUser||!groups)throw Error('ORDER_AUTH_REQUIRED');
  const root=container.shadowRoot||container.attachShadow({mode:'open'});
  root.innerHTML=markup;
@@ -576,8 +576,28 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   // Status controls can change delivered quantities after the input event.
   void preserveOrderDraft();
  });
- const onViewport=()=>{const active=root.activeElement;if(active?.matches('input,select,textarea'))revealField(active)};
- window.visualViewport?.addEventListener('resize',onViewport);
+ let viewActive=false,viewportListening=false,hostObserver=null,hostSurface=null;
+ try{if(embedded&&window.parent!==window)hostSurface=window.frameElement?.closest('#panel-cloud')||null;}catch{}
+ const onViewport=()=>{
+  if(!viewportListening||disposed)return;
+  const active=root.activeElement;if(active?.matches('input,select,textarea'))revealField(active);
+ };
+ function syncViewport(){
+  const listen=viewActive&&!disposed&&!hostSurface?.hidden;
+  if(listen===viewportListening)return;
+  viewportListening=listen;
+  if(listen)window.visualViewport?.addEventListener('resize',onViewport);
+  else window.visualViewport?.removeEventListener('resize',onViewport);
+ }
+ function setViewActive(active){
+  viewActive=!!active&&!disposed;
+  if(viewActive&&!hostObserver&&hostSurface&&typeof MutationObserver==='function'){
+   hostObserver=new MutationObserver(syncViewport);
+   hostObserver.observe(hostSurface,{attributes:true,attributeFilter:['hidden']});
+  }else if(!viewActive&&hostObserver){hostObserver.disconnect();hostObserver=null;}
+  syncViewport();
+ }
+ setViewActive(initialViewActive);
  $('form').onsubmit=async event=>{
   event.preventDefault();if(saving||disposed||auth.currentUser?.uid!==owner)return;
   if(!navigator.onLine){
@@ -649,5 +669,5 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   $('detail').scrollIntoView({block:'start',behavior:'smooth'});
   return true;
  }
- return {ready,openRecord,openQuick,closeQuick,isBusy:()=>saving,refresh,dispose(){disposed=true;++epoch;orderServerPages.clear();stopQuickLookups();quickContext=null;quickDone=null;container.classList.remove('show-order-quick');window.removeEventListener('pagehide',saveBeforeLeave);window.visualViewport?.removeEventListener('resize',onViewport);root.replaceChildren()}};
+ return {ready,openRecord,openQuick,closeQuick,setViewActive,isBusy:()=>saving,refresh,dispose(){disposed=true;++epoch;orderServerPages.clear();stopQuickLookups();quickContext=null;quickDone=null;container.classList.remove('show-order-quick');window.removeEventListener('pagehide',saveBeforeLeave);setViewActive(false);root.replaceChildren()}};
 }
