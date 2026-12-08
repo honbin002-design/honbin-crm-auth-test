@@ -25,7 +25,7 @@ export function rankedCandidates(rows,query,limit=80){
  matched.sort((a,b)=>a.rank-b.rank);
  return {rows:matched.slice(0,limit),more:matched.length>limit};
 }
-export function attachRelatedCandidates(input,{lookup,enabled=()=>true,onOpen=()=>{},onPick=()=>{},inline=false,bounded=false,preferUp=false,toggleLabel='',dock=null}){
+export function attachRelatedCandidates(input,{lookup,enabled=()=>true,onOpen=()=>{},onPick=()=>{},inline=false,bounded=false,preferUp=false,toggleLabel='',dock=null,afterPick=()=>{}}){
  const d=input.ownerDocument,anchor=input.parentElement,menu=d.createElement('div'),id='crm-related-'+(++sequence);
  installStyle(input);anchor.classList.add('crm-candidate-anchor');
  menu.id=id;menu.className='crm-candidate-popup'+(inline?' crm-candidate-inline':'');menu.setAttribute('role','listbox');menu.hidden=true;anchor.append(menu);
@@ -74,7 +74,7 @@ export function attachRelatedCandidates(input,{lookup,enabled=()=>true,onOpen=()
   picking=true;input.value=item.value;
   input.dispatchEvent(new Event('input',{bubbles:true}));
   input.dispatchEvent(new Event('change',{bubbles:true}));
-  onPick(item);picking=false;close(true);
+  onPick(item);picking=false;close(true);afterPick(item);
  }
  function update(){
   const available=enabled();if(toggle)toggle.hidden=!available;
@@ -83,6 +83,17 @@ export function attachRelatedCandidates(input,{lookup,enabled=()=>true,onOpen=()
   const data=lookup(input.value)||{},options=data.rows||[];
   const next=JSON.stringify([options.map(x=>[x.value,x.label]),!!data.more,data.hint||'']);
   if(next===signature&&!menu.hidden){place();return;}
+  if(docked&&!menu.hidden&&rows.length&&options.length===rows.length&&options.every((row,i)=>row.value===rows[i].value)){
+   // Quantity labels may arrive while a finger is on a row. Keep the same
+   // real button through its native click instead of removing the touch target.
+   const nodes=[...menu.querySelectorAll('[role=option]')];
+   nodes.forEach((node,i)=>{if(node.textContent!==options[i].label)node.textContent=options[i].label;});
+   const hint=data.hint||(data.more?'還有更多，請多輸入幾個字。':'');
+   let h=menu.querySelector('.crm-candidate-hint');
+   if(!hint){h?.remove();}
+   else{if(!h){h=d.createElement('div');h.className='crm-candidate-hint';menu.append(h);}h.textContent=hint;}
+   signature=next;rows=options;return;
+  }
   signature=next;rows=options;active=-1;
   input.removeAttribute('aria-activedescendant');menu.replaceChildren();
   for(let i=0;i<rows.length;i++){
