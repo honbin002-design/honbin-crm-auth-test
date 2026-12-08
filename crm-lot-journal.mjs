@@ -74,9 +74,9 @@ export function lotNoteStore({db,sdk,validAccess}){
   });
  };
  return {
-  readRange:async(c,first,last,{after=null,size=94,descending=false}={})=>{
+  readRange:async(c,first,last,{after=null,size=94}={})=>{
    assertCurrent(c);const key=sdk.documentId(),col=sdk.collection(db,'groups',c.groupId,'notes');
-   const result=await sdk.getDocsFromServer(sdk.query(col,sdk.where(key,'>=',first),sdk.where(key,'<=',last),sdk.orderBy(key,descending?'desc':'asc'),...(after?[sdk.startAfter(after)]:[]),sdk.limit(size)));
+   const result=await sdk.getDocsFromServer(sdk.query(col,sdk.where(key,'>=',first),sdk.where(key,'<=',last),sdk.orderBy(key,'asc'),...(after?[sdk.startAfter(after)]:[]),sdk.limit(size)));
    if(result.metadata?.fromCache)throw Error('未能從伺服器確認批號紀錄。');
    assertCurrent(c);return result.docs.map(n=>({id:n.id,data:n.data()}));
   },
@@ -118,8 +118,12 @@ export function lotRecords({getAccess,validAccess,readRange,readDay,createDay,up
   },
   inboundCatalogScan(asOf){
    asOf=dateValue(asOf);if(!asOf)throw Error('找不到進貨紀錄的截止日期。');
-   const index=new Map(),size=60;
-   let last=null,done=false,anchor=null,running=false,total=0,unreadable=0;
+   const index=new Map(),size=60,minDate='0001-01-01',prefix='crmLotV1_in_';
+   const asOfMillis=Date.parse(asOf+'T00:00:00Z'),minMillis=Date.parse(minDate+'T00:00:00Z'),day=86400000;
+   const recentMillis=Math.max(minMillis,asOfMillis-(size-1)*day);
+   const recentFrom=new Date(recentMillis).toISOString().slice(0,10);
+   const olderTo=recentMillis>minMillis?new Date(recentMillis-day).toISOString().slice(0,10):null;
+   let last=null,done=false,initial=true,anchor=null,running=false,total=0,unreadable=0;
    return async ()=>{
     if(running)throw Error('正在查詢進貨候選。');
     running=true;
@@ -129,12 +133,17 @@ export function lotRecords({getAccess,validAccess,readRange,readDay,createDay,up
      if(anchor!==null&&anchor!==stamp)throw Error('存取權已變更，請重新讀取候選。');
      anchor??=stamp;
      if(!done){
-      const docs=await readRange(c,'crmLotV1_in_0001-01-01','crmLotV1_in_'+asOf,{after:last,size:size+1,descending:true});assertLive(c);
-      if(docs.length>size+1||total+Math.min(size,docs.length)>2400)throw Error('進貨候選讀取已達上限；仍可手填。');
+      // Firestore cannot do a descending key scan with a bounded document-ID query.
+      // Fetch the latest sixty calendar days via the working ascending path, then
+      // page only the non-overlapping older range on explicit request.
+      const low=prefix+(initial?recentFrom:minDate),high=prefix+(initial?asOf:olderTo);
+      const docs=await readRange(c,low,high,{after:initial?null:last,size:size+1});assertLive(c);
+      if(docs.length>size+1||(initial&&docs.length>size)||total+Math.min(size,docs.length)>2400)
+       throw Error('進貨候選讀取已達上限；仍可手填。');
       const next=[];
       for(const doc of docs.slice(0,size)){
-       const meta=lotDocument(doc.id);
-       if(!meta||meta.kind!=='in'||meta.date>asOf||last&&doc.id>=last||next.at(-1)&&doc.id>=next.at(-1).id)
+       const meta=lotDocument(doc.id),previous=next.at(-1)?.id||(initial?null:last);
+       if(!meta||meta.kind!=='in'||doc.id<low||doc.id>high||previous&&doc.id<=previous)
         throw Error('進貨紀錄順序無法確認，請重新讀取候選。');
        let rows=[];
        if(!doc.data?.deleted)try{rows=unpack(doc.id,doc.data);}catch{unreadable++;}
@@ -147,7 +156,9 @@ export function lotRecords({getAccess,validAccess,readRange,readDay,createDay,up
        if(!p.lots.has(lk)){if(p.lots.size>=5000)throw Error('此品號批號過多，請手動核對紀錄。');p.lots.set(lk,{lot:row.lot,date:row.date});}
        else if(p.lots.get(lk).date<row.date)p.lots.set(lk,{lot:row.lot,date:row.date});
       }
-      if(next.length)last=next.at(-1).id;total+=next.length;done=docs.length<=size;
+      total+=next.length;
+      if(initial){initial=false;done=!olderTo;}
+      else{if(next.length)last=next.at(-1).id;done=docs.length<=size;}
      }
      return {complete:done,days:total,unreadable,products:[...index.values()].map(p=>({product:p.product,lots:[...p.lots.values()].sort((a,b)=>b.date.localeCompare(a.date)||a.lot.localeCompare(b.lot,'zh-TW'))}))};
     }finally{running=false;}
@@ -429,7 +440,7 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFo
  }
  function catalogHint(defaultHint){
   if(catalogBusy)return '讀取中，仍可手填。';
-  if(catalogError)return '候選暫時讀不到。可手填或按「重讀進貨候選」。';
+  if(catalogError)return ''; // Inline status and retry are already shown below the fields.
   return catalog&&!catalog.complete?'如無符合項目，可載入較早的進貨紀錄。':defaultHint;
  }
  const emptyHint=(data,what)=>data.rows?.length?data:{...data,hint:catalogHint(what)};
