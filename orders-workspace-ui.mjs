@@ -95,13 +95,16 @@ const markup=`<style>
  .toolbar label{display:flex;align-items:center;gap:6px;min-width:0; max-width:100%;margin:0}
  .toolbar label>span,.toolbar.embedded-toolbar label>span{position:static;width:auto;height:auto;overflow:visible;clip-path:none;white-space:nowrap;color:#52657b;font-size:.81rem}
  .toolbar #group{width:clamp(106px,38vw,172px);max-width:100%;min-width:0;min-height:44px;padding:4px 7px}
+ .toolbar .order-scope-back{min-height:44px;padding:4px 7px;white-space:nowrap}
+ .toolbar:has(.order-scope-back:not([hidden])) #group{width:clamp(90px,32vw,148px)}
+ .toolbar:has(.order-scope-back:not([hidden])) :is(#refresh,#new){display:none!important}
  </style>
- <div class="toolbar"><label><span>群組</span><select id="group" aria-label="共用群組"></select></label><button id="refresh">重新整理</button><button id="new" class="primary">＋ 新增訂貨</button></div><div class="order-quick"><button id="resumeDraft" type="button" hidden>繼續本機草稿</button><button id="discardDraft" type="button" hidden>捨棄本機草稿</button></div>
+ <div class="toolbar"><button id="cancel" type="button" class="order-scope-back" hidden>‹ 返回列表</button><button id="cancelArrival" type="button" class="order-scope-back" hidden>‹ 返回列表</button><label><span>群組</span><select id="group" aria-label="共用群組"></select></label><button id="refresh">重新整理</button><button id="new" class="primary">＋ 新增訂貨</button></div><div class="order-quick"><button id="resumeDraft" type="button" hidden>繼續本機草稿</button><button id="discardDraft" type="button" hidden>捨棄本機草稿</button></div>
  <div class="filters" role="tablist" aria-label="訂貨狀態"><button role="tab" aria-selected="true" class="active" data-filter="all">全部</button><button role="tab" aria-selected="false" data-filter="PENDING">待訂貨</button><button role="tab" aria-selected="false" data-filter="ORDERED">已訂貨</button><button role="tab" aria-selected="false" data-filter="PARTIAL">部份到貨</button><button role="tab" aria-selected="false" data-filter="RECEIVED">已完成</button></div>
  <div class="order-search"><input id="search" class="search" aria-label="搜尋訂貨" placeholder="搜尋訂貨"><div class="order-quick" role="group" aria-label="只篩選目前已讀取的訂貨"><button id="arrivalToday" type="button" aria-pressed="false">今日到貨</button><button id="arrivalLate" type="button" aria-pressed="false">逾期未到齊</button></div></div>
  <p id="dueSortNote" class="hint" hidden>已載入的待到貨按需求日排列，最早在前；未填日期放最後。</p><p id="status" class="status" role="status"></p><div id="list" class="list"></div><button id="more" class="more" hidden>載入更多</button>
  <section id="arrivalEditor" class="detail" hidden><h2>確認到貨</h2><p id="arrivalTitle"></p>
- <form id="arrivalForm"><div id="arrivalFields" class="fields"></div><div class="actions"><button id="saveArrival" type="submit" class="primary">確認到貨</button><button id="cancelArrival" type="button">返回</button></div></form></section>
+ <form id="arrivalForm"><div id="arrivalFields" class="fields"></div><div class="actions"><button id="saveArrival" type="submit" class="primary">確認到貨</button></div></form></section>
  <div id="detailHome"><section id="detail" class="detail" hidden></section></div>
  <section id="editor" class="detail" hidden><div id="quickOrderPick" hidden><div class="quick-order-grid"><label>客戶<wbr>（挑品用）<input id="quickCustomer" type="text" placeholder="搜尋名稱／簡稱"></label><label>最近訂貨<select id="quickOrderRecent"><option value="">不帶入</option></select></label></div><datalist id="quickCustomerList"></datalist><datalist id="quickProductList"></datalist><label id="quickAllProducts"><input id="quickOrderIncludeAll" type="checkbox"> 同時顯示其他客戶品項</label></div><h2 id="editTitle">新增訂貨</h2><p id="editIdentity" class="identity"></p><form id="form"><div class="fields">
  <label><span>品號 1<span class="quick-required-mark" aria-hidden="true">＊</span></span><input name="productName" maxlength="120" required></label>
@@ -110,7 +113,7 @@ const markup=`<style>
  <label id="orderArrivedLabel">已到貨數量<input name="arrivedQuantity" type="number" step="any" min="0" value="0"></label></div></details>
  <div class="wide" id="orderExtra"><strong>同筆訂貨的其他品號</strong><div id="extraLines"></div><button id="addLine" type="button">＋ 增加品號</button><p class="hint">每筆最多 10 個品號，各品號可填不同數量、包裝與到貨數量。</p></div>
  <label class="wide">備註<textarea name="note" rows="2" maxlength="2000"></textarea></label>
- </div><div class="actions"><button id="cancel" type="button">取消</button><button id="saveDraftQuick" type="button" hidden>存草稿</button><button id="save" type="submit" class="primary">儲存</button></div></form><details id="orderTemplates" open><summary>訂貨範本</summary><div class="actions"><button id="saveOrderTemplate" type="button">存成常用範本</button><button id="applyOrderTemplate" type="button">套用訂貨範本</button></div></details></section>`;
+ </div><div class="actions"><button id="saveDraftQuick" type="button" hidden>存草稿</button><button id="save" type="submit" class="primary">儲存</button></div></form><details id="orderTemplates" open><summary>訂貨範本</summary><div class="actions"><button id="saveOrderTemplate" type="button">存成常用範本</button><button id="applyOrderTemplate" type="button">套用訂貨範本</button></div></details></section>`;
 
 export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,auth,groups,listVerifiedGroups,listOfflineGroups,onGroupReady,defaultGroupId='',embedded=false,revealControl=null,masterCandidates=()=>[],shortName=(_,value)=>shortBusinessName(value)}){
  if(!container||!auth?.currentUser||!groups)throw Error('ORDER_AUTH_REQUIRED');
@@ -363,7 +366,7 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
   clearView();render();
   showStatus(arrivalMode?'僅篩選已讀取的訂貨，不增加雲端查詢。':'');
  };
- function clearView(){arrivalEdit=null;$('arrivalEditor').hidden=true;root.querySelectorAll('button[data-id][aria-expanded="true"]').forEach(x=>x.setAttribute('aria-expanded','false'));const detail=$('detail');detail.hidden=true;detail.classList.remove('inline');$('detailHome').append(detail);editing=null;$('editor').hidden=true;showDraftChoice()}
+ function clearView(){$('cancel').hidden=$('cancelArrival').hidden=true;arrivalEdit=null;$('arrivalEditor').hidden=true;root.querySelectorAll('button[data-id][aria-expanded="true"]').forEach(x=>x.setAttribute('aria-expanded','false'));const detail=$('detail');detail.hidden=true;detail.classList.remove('inline');$('detailHome').append(detail);editing=null;$('editor').hidden=true;showDraftChoice()}
  // These server pages are not status-filtered. Reuse them briefly only
  // across status selections; a forced refresh or any write always clears them.
  const orderServerPages=new Map();
@@ -520,7 +523,7 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
    input.type='number';input.inputMode='decimal';input.min='0';input.max=String(Math.max(0,line.quantity-line.arrivedQuantity));input.step='any';input.value='0';
    label.append(input);fields.append(label);
   }
-  $('arrivalEditor').hidden=false;if(revealControl)revealControl('saveArrival');else $('arrivalEditor').scrollIntoView({block:'start'});
+  $('arrivalEditor').hidden=false;$('cancelArrival').hidden=false;if(revealControl)revealControl('saveArrival');else $('arrivalEditor').scrollIntoView({block:'start'});
  }
  $('cancelArrival').onclick=clearView;
  $('arrivalForm').addEventListener('focusin',()=>{if(revealControl)revealControl('saveArrival');});
@@ -568,7 +571,7 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
   for(const line of orderExtraLines(data))addLine(copy?{...line,arrivedQuantity:0}:line);
   if(!item){if(!copy)form.elements.namedItem('unit').value='KG';form.elements.namedItem('arrivedQuantity').value='0'}
   $('editIdentity').textContent='建立人：'+person(item?.createdBy||item?.details.requesterUid||owner)+'　訂貨人：'+person(item?.details.orderedByUid);
-  $('editTitle').textContent=item?'修改訂貨':'新增訂貨';$('detail').hidden=true;$('editor').hidden=false;showDraftChoice();
+  $('editTitle').textContent=item?'修改訂貨':'新增訂貨';$('detail').hidden=true;$('editor').hidden=false;$('cancel').hidden=false;showDraftChoice();
   if(copy)preserveOrderDraft();
   const first=form.elements.namedItem('productName');
   if(!item){first.focus({preventScroll:true});revealField(first)}else $('editor').scrollIntoView({block:'start',behavior:'smooth'});

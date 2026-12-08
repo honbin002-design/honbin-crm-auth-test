@@ -28,7 +28,9 @@ export function rankedCandidates(rows,query,limit=80){
 export function attachRelatedCandidates(input,{lookup,enabled=()=>true,onOpen=()=>{},onPick=()=>{},inline=false,bounded=false,preferUp=false,toggleLabel='',dock=null,afterPick=()=>{}}){
  const d=input.ownerDocument,anchor=input.parentElement,menu=d.createElement('div'),id='crm-related-'+(++sequence);
  installStyle(input);anchor.classList.add('crm-candidate-anchor');
- menu.id=id;menu.className='crm-candidate-popup'+(inline?' crm-candidate-inline':'');menu.setAttribute('role','listbox');menu.hidden=true;anchor.append(menu);
+ menu.id=id;menu.className='crm-candidate-popup'+(inline?' crm-candidate-inline':'');menu.setAttribute('role','listbox');
+ const sourceLabel=input.getAttribute('aria-labelledby');if(sourceLabel)menu.setAttribute('aria-labelledby',sourceLabel);
+ menu.hidden=true;anchor.append(menu);
  const toggle=toggleLabel?d.createElement('button'):null;
  if(toggle){
   toggle.type='button';toggle.className='crm-candidate-toggle';toggle.textContent='▾';

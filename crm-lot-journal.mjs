@@ -1,4 +1,7 @@
-import {attachRelatedCandidates,candidateKey,rankedCandidates,shortBusinessName} from './crm-related-candidates.mjs?v=20261208-lotNextBalance1';
+import {dataRead as readPartLinks,partLinksDocId} from './crm-part-links-store.mjs';
+import {freezeSaleLabels} from './crm-part-links-model.mjs';
+import {matchSaleSnapshot,packSaleSnapshot,snapshotDocId,stageSaleSnapshotWrite,verifySelectedLink} from './crm-lot-part-snapshot.mjs';
+import {attachRelatedCandidates,candidateKey,rankedCandidates,shortBusinessName} from './crm-related-candidates.mjs?v=20261208-partLinks1';
 import {stageSalesLotExport,confirmSalesLotExport,getSalesLotMarks} from './lot-drive-export.mjs?v=20261208-lotmarks1';
 // Uses existing authorized shared notes; no database, rule or index migration.
 const kinds=Object.freeze({in:{title:'進貨 Lot 紀錄',date:'進貨日期',product:'進貨品號'},out:{title:'出貨 Lot 紀錄',date:'銷貨日期',product:'出貨品號'}});
@@ -79,6 +82,14 @@ export function lotNoteStore({db,sdk,validAccess}){
   });
  };
  return {
+  readSaleIdentity:async(c,row)=>{
+   assertCurrent(c);
+   const id=snapshotDocId(row.id),doc=await sdk.getDocFromServer(ref(c,id));assertCurrent(c);
+   if(doc.metadata?.fromCache||!doc.exists())return null;
+   const data=doc.data();
+   if(data?.groupId!==c.groupId||data.deleted)return null;
+   return matchSaleSnapshot(row,{id,content:data.content});
+  },
   readRange:async(c,first,last,{after=null,size=94}={})=>{
    assertCurrent(c);const key=sdk.documentId(),col=sdk.collection(db,'groups',c.groupId,'notes');
    const result=await sdk.getDocsFromServer(sdk.query(col,sdk.where(key,'>=',first),sdk.where(key,'<=',last),sdk.orderBy(key,'asc'),...(after?[sdk.startAfter(after)]:[]),sdk.limit(size)));
@@ -92,29 +103,47 @@ export function lotNoteStore({db,sdk,validAccess}){
   },
   createDay:(c,id,title,content,guard)=>write(c,id,null,title,content,guard),
   updateDay:(c,id,version,title,content,guard)=>write(c,id,version,title,content,guard),
-  mutateDay:(c,id,title,modify,guard=null)=>{
+  mutateDay:(c,id,title,modify,guard=null,saleIdentity=null,partEditCheck=null)=>{
    const meta=lotDocument(id);
    if(!writer.has(c.role)||!meta||typeof modify!=='function')throw Error('這本記事簿目前沒有編輯權限。');
    return sdk.runTransaction(db,async tx=>{
     assertCurrent(c);const d=ref(c,id);
-    const [snap,other]=await Promise.all([tx.get(d),guard?tx.get(ref(c,guard.id)):null]);assertCurrent(c);
-    const old=snap.exists()?snap.data():null;
-    if(old&&(old.groupId!==c.groupId||old.deleted||!Number.isSafeInteger(old.version)||old.version<1))throw conflict();
-    if(other?.exists()&&!other.data().deleted&&unpack(guard.id,other.data()).some(row=>row.id===guard.rowId))
-     throw Error('這筆銷貨先前已儲存，請返回列表查詢後再編輯，沒有新增第二筆。');
-    const next=modify(old?unpack(id,old):[]);
-    if(next===null)return;
-    const now=sdk.Timestamp.now(),content=packed(meta.kind,meta.date,next);
-    if(old)tx.update(d,{title,content,updatedAt:now,version:old.version+1});
+   const side=saleIdentity?ref(c,snapshotDocId(saleIdentity.row.id)):partEditCheck?ref(c,snapshotDocId(partEditCheck.id)):null;
+   const [snap,other,sideBefore]=await Promise.all([tx.get(d),guard?tx.get(ref(c,guard.id)):null,side?tx.get(side):null]);assertCurrent(c);
+   if(partEditCheck&&sideBefore?.exists())throw Error('這筆已有出貨品號／課別快照，不能直接改客戶或內部品號；原紀錄未變。');
+   const old=snap.exists()?snap.data():null;
+   if(old&&(old.groupId!==c.groupId||old.deleted||!Number.isSafeInteger(old.version)||old.version<1))throw conflict();
+   if(other?.exists()&&!other.data().deleted&&unpack(guard.id,other.data()).some(row=>row.id===guard.rowId))
+    throw Error('這筆銷貨先前已儲存，請返回列表查詢後再編輯，沒有新增第二筆。');
+   const next=modify(old?unpack(id,old):[]);
+   if(next===null){
+    if(saleIdentity&&side&&(!sideBefore.exists()||sideBefore.data()?.groupId!==c.groupId||sideBefore.data()?.deleted||
+     sideBefore.data()?.content!==packSaleSnapshot(saleIdentity.row,saleIdentity.snapshot)))
+     throw Error('未確認原銷貨的品號對照，沒有新增第二筆。');
+    return;
+   }
+   const now=sdk.Timestamp.now(),content=packed(meta.kind,meta.date,next);
+   if(saleIdentity&&side){
+    if(sideBefore.exists())throw Error('已有銷貨對照，請先回查核對，沒有新增第二筆。');
+    if(!['out','pendingout'].includes(meta.kind)||saleIdentity.row.date!==meta.date||
+     next.filter(x=>same(x,saleIdentity.row)).length!==1)throw Error('品號對照不屬於本次銷貨。');
+    const customerDoc=await tx.get(ref(c,partLinksDocId(saleIdentity.snapshot.customerId)));assertCurrent(c);
+    const approved=readPartLinks(c,saleIdentity.snapshot.customerId,customerDoc);
+    verifySelectedLink(approved.state,saleIdentity.snapshot);
+    stageSaleSnapshotWrite({tx,ref:side,reader:sideBefore,c,row:saleIdentity.row,snapshot:saleIdentity.snapshot,timestamp:now});
+   }
+   if(old)tx.update(d,{title,content,updatedAt:now,version:old.version+1});
     else tx.set(d,{ownerUid:c.uid,groupId:c.groupId,title,content,createdAt:now,updatedAt:now,version:1,deleted:false});
    });
   },
-  movePendingToOut:(c,from,to)=>{
+  movePendingToOut:(c,from,to,partEditCheck=null)=>{
    const p=lotDocument(from.id),o=lotDocument(to.id);
    if(!writer.has(c.role)||p?.kind!=='pendingout'||o?.kind!=='out'||p.date!==o.date)throw Error('待補批號轉入範圍不符。');
    return sdk.runTransaction(db,async tx=>{
     assertCurrent(c);const pRef=ref(c,from.id),oRef=ref(c,to.id);
-    const [ps,os]=await Promise.all([tx.get(pRef),tx.get(oRef)]);assertCurrent(c);
+    const side=partEditCheck?ref(c,snapshotDocId(partEditCheck.id)):null;
+   const [ps,os,identity]=await Promise.all([tx.get(pRef),tx.get(oRef),side?tx.get(side):null]);assertCurrent(c);
+   if(identity?.exists())throw Error('這筆已有出貨品號／課別快照，不能直接改客戶或內部品號；原紀錄未變。');
     const pending=ps.exists()?ps.data():null,done=os.exists()?os.data():null;
     if(!pending||pending.deleted||pending.groupId!==c.groupId||pending.version!==from.version||
        (to.version===null?!!done:!done||done.deleted||done.groupId!==c.groupId||done.version!==to.version))throw conflict();
@@ -125,7 +154,7 @@ export function lotNoteStore({db,sdk,validAccess}){
   }
  };
 }
-export function lotRecords({getAccess,validAccess,readRange,readDay,createDay,updateDay,mutateDay,movePendingToOut}){
+export function lotRecords({getAccess,validAccess,readRange,readDay,createDay,updateDay,mutateDay,movePendingToOut,readSaleIdentity}){
  async function context(write=false){
   const c=await getAccess();
   if(!c||!validAccess(c)||!reader.has(c.role)||(write&&!writer.has(c.role)))
@@ -134,6 +163,11 @@ export function lotRecords({getAccess,validAccess,readRange,readDay,createDay,up
  }
  const assertLive=c=>{if(!validAccess(c))throw Error('帳號、記事簿或連線已切換，請重新查詢。');};
  return {
+  async saleIdentity(row){
+   if(typeof readSaleIdentity!=='function')return null;
+   const c=await context();assertLive(c);
+   const value=await readSaleIdentity(c,row);assertLive(c);return value;
+  },
   async find(kind,from,to){
    from=dateValue(from);to=dateValue(to);
    if(!from||!to||from>to)throw Error('請輸入有效的查詢日期範圍。');
@@ -260,6 +294,9 @@ export function lotRecords({getAccess,validAccess,readRange,readDay,createDay,up
    const guard=!previous&&kind==='out'?{id:'crmLotV1_'+(bucket==='out'?'pendingout':'out')+'_'+row.date,rowId:id}:null;
    const c=await context(true),pendingTitle='出貨待補 Lot｜'+row.date,title=bucket==='pendingout'?pendingTitle:kinds[kind].title+'｜'+row.date;
    const promote=wasPending&&bucket==='out',pendingId='crmLotV1_pendingout_'+row.date;
+   const saleIdentity=input.partSnapshot??null;
+   const partEditCheck=previous&&kind==='out'&&(previous.product!==row.product||previous.customer!==row.customer)?{id:row.id}:null;
+   if(saleIdentity&&(kind!=='out'||previous||typeof mutateDay!=='function'))throw Error('目前僅能在新增銷貨時核對客戶品號。');
    if(!promote&&typeof mutateDay==='function'){
     // Read the authoritative day once inside the transaction. Firestore
     // retries apply the same pure row operation to a newer day snapshot.
@@ -269,7 +306,7 @@ export function lotRecords({getAccess,validAccess,readRange,readDay,createDay,up
      if(previous?(!existing||!same(existing,previous)):!!existing)
       throw Error('這筆紀錄已由其他成員修改，請重新查詢後再編輯。輸入內容已保留。');
      return previous?rows.map(r=>r.id===id?row:r):[...rows,row];
-    },guard);
+    },guard,saleIdentity?{row,snapshot:saleIdentity}:null,partEditCheck);
     assertLive(c);return row;
    }
    for(let attempt=0;attempt<3;attempt++){
@@ -285,7 +322,7 @@ export function lotRecords({getAccess,validAccess,readRange,readDay,createDay,up
      if(promote){
       if(typeof movePendingToOut!=='function')throw Error('目前無法安全補登批號，待補資料保留。');
       await movePendingToOut(c,{id:pendingId,version:prior.version,title:pendingTitle,content:packed('pendingout',row.date,pendingRows.filter(r=>r.id!==id))},
-       {id:dayId,version:old?.version??null,title,content:packed('out',row.date,next)});
+       {id:dayId,version:old?.version??null,title,content:packed('out',row.date,next)},partEditCheck);
      }else if(old)await updateDay(c,dayId,old.version,title,packed(bucket,row.date,next),guard);
      else await createDay(c,dayId,title,packed(bucket,row.date,next),guard);
      assertLive(c);return row;
@@ -357,7 +394,7 @@ export function searchLotBalances(rows,query){
  return !q?[...rows]:rows.filter(x=>[x.product,x.lot,x.supplier,x.rawSupplier].some(value=>norm(value).includes(q))||
   x.shipments.some(v=>v.date.includes(q)||norm(v.customer).includes(q)||norm(v.customerLabel).includes(q)));
 }
-export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFor=()=>'',masterCandidates=()=>[],shortName=(_,value)=>shortBusinessName(value),onReady=()=>{}}){
+export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFor=()=>'',masterCandidates=()=>[],shortName=(_,value)=>shortBusinessName(value),partOptions=null,onReady=()=>{}}){
  const $=id=>root.querySelector('#'+id),el=(tag,label)=>{const n=document.createElement(tag);if(label!==undefined)n.textContent=label;return n;};
  let kind='in',generation=0,rows=[],unsent=null,resolved=null,loading=false,saving=false,dirty=false,active=false;
  const start=$('lotFrom'),end=$('lotTo'),form=$('lotForm'),records=$('lotRows'),state=$('lotStatus');
@@ -472,7 +509,24 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFo
   for(const row of hits.slice(page*50,(page+1)*50)){
    const line=el('tr');line.setAttribute('role','row');
    const cell=(key,val)=>{const n=el('td',val);n.dataset.col=key;n.setAttribute('role','cell');return n;};
-   for(const k of ['date',...(out?['customer']:[]),'product','qty'])line.append(cell(k,k==='customer'?shortName('customer',row[k]):row[k]));
+   for(const k of ['date',...(out?['customer']:[]),'product','qty']){
+    const column=cell(k,k==='customer'?shortName('customer',row[k]):row[k]);
+    if(k==='product'&&out&&hasPartUI&&typeof db.saleIdentity==='function'){
+     const detail=el('span');detail.className='lot-part-details';detail.hidden=true;
+     const check=button(row[k],async()=>{
+      if(!detail.hidden){detail.hidden=true;check.setAttribute('aria-expanded','false');return;}
+      const token=generation;detail.hidden=false;check.setAttribute('aria-expanded','true');detail.textContent='讀取別名…';
+      try{
+       const found=await db.saleIdentity(row);
+       if(!active||token!==generation||!detail.isConnected)return;
+       detail.textContent=found?[found.customerPart?'客戶品號 '+found.customerPart:'',found.deliveryUnit].filter(Boolean).join('｜'):'這筆未有客戶品號或課別快照';
+      }catch{if(detail.isConnected&&token===generation)detail.textContent='目前無法核對別名。';}
+     });
+     check.className='lot-record-part';check.title='查看銷貨品號與課別';check.setAttribute('aria-expanded','false');
+     column.replaceChildren(check,detail);
+    }
+    line.append(column);
+   }
    const lotCell=cell('lot');lotCell.append(el('div',row.lot||'待補 Lot'));
    if(showMarks()&&row.lot){const status=el('span');status.className='lot-export-mark';visibleMarks.set(markKey(row),status);paintMark(status,exportMarks.get(markKey(row)));lotCell.append(status);}line.append(lotCell);
    if(canEdit()){const q=cell('actions');q.append(button('編輯',trigger=>openForm(row,trigger)));line.append(q);}body.append(line);
@@ -484,8 +538,68 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFo
  let catalog=null,catalogIndex=new Map(),catalogScan=null,catalogBusy=false,catalogStep=0,catalogAttempted=false,catalogError=false,selectedLot=null,selectedCustomer=null;
  const maySuggest=()=>active&&!inBalance&&!form.hidden&&!saving&&canEdit();
  const lotField=$('lotNumber'),productField=$('lotProduct'),customerField=$('lotCustomer');
+ const partBox=$('lotPartTools'),partFields=$('lotPartFields'),partOpen=$('lotOpenPart'),partUnit=$('lotDeliveryUnit'),partTerm=$('lotAliasKeyword'),partChoices=$('lotAliasChoices'),partHint=$('lotPartHint');
+ const hasPartUI=Boolean(partOptions&&partBox&&partFields&&partOpen&&partUnit&&partTerm&&partChoices&&partHint);
+ let partEpoch=0,partData=null,chosenPart=null;
+ const fullCustomer=()=>selectedCustomer?.display===customerField.value?selectedCustomer.full:customerField.value.trim();
+ function resetPartChoice(){
+  ++partEpoch;partData=chosenPart=null;if(!hasPartUI)return;partFields.hidden=true;partChoices.replaceChildren();partUnit.replaceChildren();partTerm.value='';partHint.textContent='';partOpen.disabled=false;
+ }
+ function paintPartChoices(){
+  partChoices.replaceChildren();
+  if(!partData)return;
+  const unit=partData.state.units.find(x=>x.id===partUnit.value);
+  const order=unit?[unit.id,...unit.parentId?[unit.parentId]:[],null]:[null];
+  const key=candidateKey(partTerm.value),used=new Set();
+  for(const level of order)for(const link of partData.state.parts){
+   const alias=candidateKey(link.customerPart);
+   if(link.unitId!==level||used.has(alias))continue;
+   used.add(alias);
+   if(key&&!candidateKey(link.customerPart+' '+link.internalCode).includes(key))continue;
+   if(partChoices.childNodes.length>=14)return;
+   partChoices.append(button(link.customerPart+' → '+link.internalCode,()=>{
+    if(!partData||!maySuggest()||partData.full!==fullCustomer())return;
+    const existing=productField.value.trim();
+    if(existing&&existing!==link.internalCode&&!confirm('將內部品號由「'+existing+'」改為「'+link.internalCode+'」？原選批號會清空。'))return;
+    if(existing!==link.internalCode){productField.value=link.internalCode;lotField.value='';selectedLot=null;lotCombo.refresh();}
+    chosenPart=link;dirty=true;partHint.textContent='已套用客戶品號 '+link.customerPart+'；批號依內部品號 '+link.internalCode+'。';
+    lotField.focus({preventScroll:true});
+   }));
+  }
+  if(!partChoices.childNodes.length&&!chosenPart)partHint.textContent=key?'找不到符合的比對，可照原流程手填。':'此客戶／課別尚無對照，可照原流程手填。';
+ }
+ if(hasPartUI)partOpen.onclick=async()=>{
+  if(!partOptions||!maySuggest()||kind!=='out'||resolved)return;
+  if(!partFields.hidden){partFields.hidden=true;return;}
+  if(!fullCustomer()){say('請先選主客戶，再讀取品號或課別。');customerField.focus();return;}
+  partFields.hidden=false;
+  if(partData&&partData.full===fullCustomer()){paintPartChoices();return;}
+  const t=++partEpoch,full=fullCustomer();partOpen.disabled=true;partHint.textContent='正在核對課別和品號…';
+  try{
+   const result=await partOptions(full);
+   if(t!==partEpoch||!maySuggest()||fullCustomer()!==full)return;
+   partData={...result,full};partHint.textContent='';
+   const label=el('option','未指定課別／廠區');label.value='';partUnit.replaceChildren(label);
+   for(const u of result.state.units){const parent=result.state.units.find(x=>x.id===u.parentId);const option=el('option',parent?parent.name+'｜'+u.name:u.name);option.value=u.id;partUnit.append(option);}
+   paintPartChoices();
+  }catch(err){if(t===partEpoch)partHint.textContent=err?.message||'目前無法核對，仍可手填原表單。';}
+  finally{if(t===partEpoch)partOpen.disabled=false;}
+ };
+ if(hasPartUI){partUnit.onchange=()=>{chosenPart=null;dirty=true;partHint.textContent='';paintPartChoices();};
+ partTerm.oninput=paintPartChoices;}
+ function selectedSaleIdentity(input){
+  if(kind!=='out'||resolved||!partData||partData.full!==input.customer)return null;
+  const unit=partData.state.units.find(x=>x.id===partUnit.value)||null;
+  if(chosenPart&&chosenPart.internalCode===input.product){
+   return freezeSaleLabels({customerId:partData.customer.id,customerName:input.customer,unit,link:chosenPart});
+  }
+  if(!unit)return null;
+  return {customerId:partData.customer.id,customerName:input.customer,unitId:unit.id,deliveryUnit:unit.name,locationId:unit.parentId??null,
+   itemId:null,internalCode:input.product,customerPart:'',vendorPart:'',linkId:null,linkRev:null};
+ }
+
  const candidateStatus=$('lotCandidateStatus'),candidateMore=$('lotCandidateMore');
- const salesCandidateDock=()=>kind==='out'?$('lotCandidateDock'):null;
+ const salesCandidateDock=id=>()=>kind==='out'?($(id)||$('lotCandidateDock')):null;
  const qtyField=$('lotQty'), qtyPanel=$('lotCandidateQtyTools'), qtyStatus=$('lotCandidateQtyStatus'), qtyRefresh=$('lotCandidateQtyRefresh');
  const saleSteps=[productField,customerField,lotField,qtyField];
  const toNextSaleField=field=>{
@@ -578,12 +692,12 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFo
   return catalog&&!catalog.complete?'如無符合項目，可載入較早的進貨紀錄。':defaultHint;
  }
  const emptyHint=(data,what)=>data.rows?.length?data:{...data,hint:catalogHint(what)};
- const productCombo=attachRelatedCandidates(productField,{dock:salesCandidateDock,bounded:true,preferUp:true,enabled:maySuggest,toggleLabel:'顯示進貨品號候選',
+ const productCombo=attachRelatedCandidates(productField,{dock:salesCandidateDock('lotProductDock'),bounded:true,preferUp:true,enabled:maySuggest,toggleLabel:'顯示進貨品號候選',
   onOpen:()=>{if(kind==='out')void loadCatalog();},afterPick:()=>toNextSaleField(productField),
   lookup:q=>{if(kind==='in')return rankedCandidates(masterCandidates('product',q),q);
    return emptyHint(rankedCandidates([...catalogIndex.values()].map(p=>({value:p.product})),q),'無符合的進貨品號，可直接手填。');
   }});
- const lotCombo=attachRelatedCandidates(lotField,{dock:salesCandidateDock,bounded:true,enabled:()=>maySuggest()&&kind==='out',toggleLabel:'顯示此品號的批號候選',
+ const lotCombo=attachRelatedCandidates(lotField,{dock:salesCandidateDock('lotCandidateDock'),bounded:true,enabled:()=>maySuggest()&&kind==='out',toggleLabel:'顯示此品號的批號候選',
   onOpen:()=>{void loadCatalog();void loadQtyBalance();},afterPick:()=>toNextSaleField(lotField),
   onPick:item=>{selectedLot={product:candidateKey(productField.value),value:item.value};},
   lookup:q=>{
@@ -595,7 +709,7 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFo
   const full=String(value||'').trim(),display=shortName('customer',full);
   selectedCustomer=full&&display?{full,display}:null;customerField.value=display||full;
  }
- const customerCombo=attachRelatedCandidates(customerField,{dock:salesCandidateDock,bounded:true,preferUp:true,enabled:()=>maySuggest()&&kind==='out',lookup:q=>rankedCandidates(masterCandidates('customer',q),q),onPick:item=>setCustomer(item.value),afterPick:()=>toNextSaleField(customerField)});
+ const customerCombo=attachRelatedCandidates(customerField,{dock:salesCandidateDock('lotCustomerDock'),bounded:true,preferUp:true,enabled:()=>maySuggest()&&kind==='out',lookup:q=>rankedCandidates(masterCandidates('customer',q),q),onPick:item=>setCustomer(item.value),afterPick:()=>toNextSaleField(customerField)});
  for(const fld of saleSteps){
   fld.addEventListener('keydown',event=>{
    if(event.defaultPrevented||event.key!=='Enter'||event.isComposing||event.keyCode===229||!maySuggest()||kind!=='out')return;
@@ -606,8 +720,9 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFo
  form.addEventListener('keydown',event=>{
   if(!event.defaultPrevented&&kind==='out'&&event.key==='Enter'&&event.target.tagName==='INPUT'&&!event.isComposing)event.preventDefault();
  });
- customerField.addEventListener('input',()=>{if(selectedCustomer&&customerField.value!==selectedCustomer.display)selectedCustomer=null;});
+ customerField.addEventListener('input',()=>{if(selectedCustomer&&customerField.value!==selectedCustomer.display)selectedCustomer=null;if(partData&&partData.full!==fullCustomer())resetPartChoice();});
  productField.addEventListener('input',()=>{
+  if(chosenPart&&chosenPart.internalCode!==productField.value)chosenPart=null;
   if(selectedLot&&candidateKey(productField.value)!==selectedLot.product){
    if(lotField.value===selectedLot.value)lotField.value='';
    selectedLot=null;
@@ -618,14 +733,14 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFo
  candidateMore.onclick=()=>void loadCatalog(true);
  function closeForm({restore=false}={}){
   const trigger=returnFocus;returnFocus=null;
-  form.hidden=true;form.reset();dirty=false;unsent=null;resolved=null;selectedLot=null;selectedCustomer=null;productCombo.close();lotCombo.close();customerCombo.close();qtyAutoThisForm=qtyShow=false;syncQtyStatus();syncCatalogStatus();
+  form.hidden=true;form.reset();resetPartChoice();if(hasPartUI)partBox.hidden=true;dirty=false;unsent=null;resolved=null;selectedLot=null;selectedCustomer=null;productCombo.close();lotCombo.close();customerCombo.close();qtyAutoThisForm=qtyShow=false;syncQtyStatus();syncCatalogStatus();
   root.classList.remove('lot-form-open');$('lotBack').textContent='‹ 返回記事';
   if(restore){say('');(trigger?.isConnected?trigger:$('lotAdd')).focus({preventScroll:true});}
  }
  function openForm(row,trigger){
   if(!canEdit()||saving||!canDiscard())return;
   returnFocus=trigger;resetDrive();say('');root.classList.add('lot-form-open');$('lotBack').textContent='‹ 返回列表';
-  form.hidden=false;form.reset();dirty=false;resolved=row||null;unsent=row?.id||crypto.randomUUID();
+  form.hidden=false;form.reset();resetPartChoice();dirty=false;resolved=row||null;if(hasPartUI)partBox.hidden=kind!=='out'||!!row;unsent=row?.id||crypto.randomUUID();
   $('lotDate').value=row?.date||today();$('lotDate').readOnly=!!row;
   $('lotProduct').value=row?.product||'';setCustomer(row?.customer||'');
   $('lotQty').value=row?.qty||'';$('lotNumber').value=row?.lot||'';
@@ -800,6 +915,7 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFo
   const expected=generation;const input={date:field('lotDate'),product:field('lotProduct'),customer:selectedCustomer?.display===field('lotCustomer')?selectedCustomer.full:field('lotCustomer'),qty:field('lotQty'),lot:field('lotNumber')};
   saving=true;$('lotSave').disabled=true;$('lotDelete').disabled=true;say('正在儲存…');
   try{
+   const identity=selectedSaleIdentity(input);if(identity)input.partSnapshot=identity;
    const saved=await db.save(kind,input,unsent,resolved);clearQtyBalance();resetBalance();if(kind==='in')resetCatalog();
    if(!active||expected!==generation)return;
    closeForm();if(selector.value==='date'&&keyword.value!==saved.date)keyword.value=saved.date;
