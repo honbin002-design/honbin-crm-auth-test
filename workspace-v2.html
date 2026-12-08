@@ -1753,7 +1753,7 @@ function openNoteView(item){
    const content=setSavedStockCompletion(item.content||'',block,row,expected,next,isNoteAttachment);
    if(content.length>30000)throw Error('記事已達內容上限，請在編輯頁處理。');
    const result=await notes.update({...activeScope,noteId:item.id,expectedVersion:item.version,title:item.title||'未命名記事',content});
-   check(ss);
+   check(ss);forgetConfirmedNotePage();
    const updated={...item,content,version:result.version};
    items=items.map(v=>v.id===item.id?updated:v);
    if(body.isConnected&&scope().groupId===activeScope.groupId){openNoteView(updated);say('已更新完成狀態。');}
@@ -1842,7 +1842,12 @@ function shareWorkspacePage(key,verify,read){
  }
  return flight;
 }
-let noteReadGeneration=0,notePageReady=null,noteCursorScope='';
+let noteReadGeneration=0,noteCloudRevision=0,notePageReady=null,noteCursorScope='';
+function forgetConfirmedNotePage(){
+ // After a confirmed write, an earlier in-flight query can neither repaint
+ // the list nor stand in for the next read. Do not refresh a hidden panel.
+ ++noteCloudRevision;++noteReadGeneration;notePageReady=null;
+}
 async function loadNotes({reset=true,visibleOnly=false}={}){
  if(visibleOnly&&(!noteViewActive()||!$('noteEditor').hidden||cloudView?.kind==='note'))return;
  if(cloudView?.kind==='note')closeCloudRecord();
@@ -1884,7 +1889,7 @@ async function loadNotes({reset=true,visibleOnly=false}={}){
  }else{
   // Share only the in-flight read for this exact account, notebook and page.
   // The settled read is never reused, so explicit refresh still reads the server.
-  const key=JSON.stringify([s.uid,s.epoch,s.network,s.revision,role,...cacheScope,cursor?.id??null]);
+  const key=JSON.stringify([s.uid,s.epoch,s.network,s.revision,role,noteCloudRevision,...cacheScope,cursor?.id??null]);
   try{
    page=await shareWorkspacePage(key,()=>{
     checkGroupDirectory(s);
@@ -1977,7 +1982,7 @@ function renderNotes(){
     if(sc.mode==='SHARED'&&selected?.role!=='ADMIN')throw Error('NOTEBOOK_ADMIN_REQUIRED');
     if(!confirm('確定刪除記事「'+item.title+'」？刪除後不會顯示在記事列表。'))return;
     await notes.softDelete({...sc,noteId:item.id,expectedVersion:item.version});
-    check(s);
+    check(s);forgetConfirmedNotePage();
     if(sc.mode==='SHARED'&&sc.groupId)await crmReadCache.update(['notes','SHARED',sc.groupId,READ_REMOVALS],old=>rememberReadRemoval(old,item.id),()=>{check(s);return true;});
     check(s);await loadNotes();check(s);say('記事已刪除。');
    });});
@@ -3419,7 +3424,7 @@ $('saveNote').onclick=()=>run(async()=>{
   const savedId=current?.id||pendingId;
   const result=current?await notes.update({...sc,noteId:current.id,expectedVersion:current.version,title,content}):
     await notes.create({...sc,noteId:pendingId,title,content});
-  check(s);const cloud=Date.now()-t-local;
+  check(s);forgetConfirmedNotePage();const cloud=Date.now()-t-local;
   await drafts.remove(context());check(s);
   availableNoteDraft=null;$('resumeNoteDraft').hidden=true;$('deleteNoteDraft').hidden=true;clearEditor();if(activeQuick?.kind==='note'){closeQuickFlow('saved');void sendCachedHomeSummary();return;}await loadNotes();check(s);
   const saved=items.find(x=>x.id===savedId);if(saved)openNoteView(saved);
