@@ -516,6 +516,7 @@ let lastNonNotificationTab='Notes',lastAppTab='Settings';
 const sharedNickCache=new Map(),sharedNickInFlight=new Map();
 let inviteGroups=[],inviteGroupId='',inviteLoaded=false,receivedLoaded=false,inviteSubmitting=false;
 let notePageIndex=0,noteCursors=[null],noteHasMore=false;
+let taskOfflineTicket=0;
 let taskStatus='OPEN',taskPageIndex=0,taskCursors={OPEN:[null],DONE:[null]},taskHasMore=false,taskPageData=null,taskFocused=false,focusedNote=false;
 const scope=()=>$('mode').value==='PRIVATE'?{mode:'PRIVATE'}:{mode:'SHARED',groupId:selected?.id};
 const context=()=>uid?{uid,mode:$('mode').value,groupId:$('mode').value==='SHARED'?selected?.id:null}:null;
@@ -687,6 +688,7 @@ function tab(name,{skipTaskLoad=false,skipGroupRead=false,fromNotification=false
  if(name==='Orders'&&authenticated&&!fromNotification)void ensureOrders();
  cloudNotifier?.onTabChange(name);
  if(name==='Tasks'&&authenticated&&!skipTaskLoad)void run(async()=>{
+  if(!navigator.onLine){await loadTasks();return;}
   await loadGroups();if(lastAppTab!=='Tasks')return;
   const ready=taskPageData,age=Date.now()-(ready?.at||0);
   const useRecent=navigator.onLine&&!fromNotification&&!document.documentElement.classList.contains('crm-rechecking')&&
@@ -1565,7 +1567,42 @@ function taskCategory(item){
  return 'open';
 }
 async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
- if(!navigator.onLine){updateConnectivityNotice();const hit=taskSelected&&await crmReadCache.get(['tasks',taskSelected.id,taskStatus,reset?0:taskPageIndex]);if(!hit)return;const root=$('tasksList');root.replaceChildren();for(const item of hit.value.items){const card=mk('article');card.className='task-card';card.append(mk('h4',item.title||'未命名任務'),mk('p',item.description||''),mk('p',item.status==='DONE'?'已完成':'進行中'));if(item.completionReply)card.append(mk('p',item.completionReply));root.append(card)}$('taskPublish').disabled=true;$('toggleTaskForm').hidden=true;$('taskPageStatus').textContent='離線快取｜'+new Date(hit.at).toLocaleString('zh-TW');filterLoadedTasks();return}
+ const offlineTicket=++taskOfflineTicket;
+ if(!navigator.onLine){
+  updateConnectivityNotice();
+  if(reset){taskPageIndex=0;taskPageData=null}
+  taskFocused=false;taskHasMore=false;
+  const group=taskSelected?.id,status=taskStatus,index=taskPageIndex,account=uid,revision=epoch;
+  const valid=()=>offlineTicket===taskOfflineTicket&&!navigator.onLine&&auth?.currentUser?.uid===account&&uid===account&&epoch===revision&&taskSelected?.id===group&&taskStatus===status&&taskPageIndex===index;
+  if(!account||auth?.currentUser?.uid!==account)return;
+  const root=$('tasksList'),message=$('taskPageStatus');
+  root.replaceChildren();message.textContent='正在查看這批本機任務…';
+  $('taskPublish').disabled=true;$('toggleTaskForm').hidden=true;
+  $('taskPrev').disabled=index===0;$('taskNext').disabled=true;
+  $('taskOpenTab').classList.toggle('active',status==='OPEN');$('taskDoneTab').classList.toggle('active',status==='DONE');
+  $('taskOpenTab').setAttribute('aria-pressed',String(status==='OPEN'&&!taskReviewOnly));$('taskDoneTab').setAttribute('aria-pressed',String(status==='DONE'&&!taskReviewOnly));
+  if(!group){message.textContent='離線｜沒有可查看的任務群組';filterLoadedTasks();return;}
+  const proof=await crmReadCache.get(verifiedSessionScope).catch(()=>null);
+  if(!valid())return;
+  if(!verifyOfflineSession(proof,auth.currentUser)||!proof.value.groups.some(item=>item.id===group)){
+   message.textContent='離線｜此任務群組沒有有效的已核對存取權';filterLoadedTasks();return;
+  }
+  const result=await Promise.all([index,index+1].map(page=>crmReadCache.get(['tasks',group,status,page]).catch(()=>null)));
+  if(!valid())return;
+  if(!verifyOfflineSession(proof,auth.currentUser)){message.textContent='離線｜已核對存取權過期';filterLoadedTasks();return;}
+  const [hit,next]=result;
+  if(!Array.isArray(hit?.value?.items)){message.textContent='離線｜第 '+(index+1)+' 批未曾讀取或快取已過期';filterLoadedTasks();return;}
+  taskHasMore=Array.isArray(next?.value?.items);$('taskNext').disabled=!taskHasMore;
+  for(const item of hit.value.items){
+   const card=mk('article');card.className='task-card';card.dataset.category=taskCategory(item);
+   card._taskSearchFields={content:[item.title,item.description,item.completionReply].filter(Boolean).join(' ')};
+   card.append(mk('h4',item.title||'未命名任務'),mk('p',item.description||''),mk('p',item.status==='DONE'?'已完成':'進行中'));
+   if(item.completionReply)card.append(mk('p',item.completionReply));
+   root.append(card);
+  }
+  message.textContent='離線快取｜第 '+(index+1)+' 批｜'+new Date(hit.at).toLocaleString('zh-TW');
+  filterLoadedTasks();return;
+ }
  taskFocused=!!focusItem;
  if(cloudView?.kind==='task')closeCloudRecord();
  const s=session(),root=$('tasksList');
