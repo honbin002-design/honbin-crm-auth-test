@@ -111,7 +111,7 @@ export function orderService({db,sdk,currentUid}){
   }
   return ref.id;
  }
- async function update(groupId,orderId,patch,expectedRevision){
+ async function update(groupId,orderId,patch,expectedRevision,{withDetails=false}={}){
   const uid=actor(),ref=orderRef(groupId,orderId),audit=doc(history(groupId,orderId));
   const notice=doc(db,'groups',groupId,'notificationEvents',audit.id);
   if(!Number.isSafeInteger(expectedRevision)||expectedRevision<1)throw Error('REVISION_REQUIRED');
@@ -129,7 +129,7 @@ export function orderService({db,sdk,currentUid}){
    else if(!previous.details.orderedByUid&&merged.orderedByUid)merged.orderedByUid=uid;
    else merged.orderedByUid=previous.details.orderedByUid;
    const next=normalizeOrder(merged);
-   if(same(next,previous.details))return {changed:false,revision:expectedRevision};
+   if(same(next,previous.details))return {changed:false,revision:expectedRevision,...(withDetails?{details:previous.details,updatedBy:previous.updatedBy}:{})};
    const revision=expectedRevision+1;
    tx.update(ref,{details:next,isCompleted:next.status==='RECEIVED',revision,updatedBy:uid,
     updatedAt:serverTimestamp(),lastAuditId:audit.id});
@@ -137,7 +137,7 @@ export function orderService({db,sdk,currentUid}){
     kind:'UPDATE',before:previous.details,after:next});
    tx.set(notice,{kind:'ORDER_UPDATED',itemId:orderId,revision,
     actorUid:uid,changedAt:serverTimestamp()});
-   return {changed:true,revision};
+   return {changed:true,revision,...(withDetails?{details:next,updatedBy:uid}:{})};
   });
  }
  async function listPage(groupId,{cursor=null,size=30,tab='all'}={}){

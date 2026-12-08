@@ -5,7 +5,7 @@ import {orderDrafts,orderDraftFields} from './crm-order-drafts.mjs?v=20261208-re
 import {createIndexedReadCache,migratingReadCache} from './crm-indexed-read-cache.mjs';
 import {localPreferences} from './crm-local-preferences.mjs';
 import {createReadCache} from './crm-offline-read-cache.mjs';
-import {orderService,normalizeOrder,orderStatusLabels,orderChangeSummary,orderLines,orderExtraLines} from './orders-v1-service.mjs?v=20261208-refine1';
+import {orderService,normalizeOrder,orderStatusLabels,orderChangeSummary,orderLines,orderExtraLines} from './orders-v1-service.mjs?v=20261208-fastPath1';
 
 const taiwanToday=()=>{const parts=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const pick=k=>parts.find(p=>p.type===k)?.value||'';return [pick('year'),pick('month'),pick('day')].join('-')};
 const arrivalOutstanding=d=>['ORDERED','PARTIAL'].includes(d?.status);
@@ -321,10 +321,10 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
  }
  const saveBeforeLeave=()=>preserveOrderDraft();
  window.addEventListener('pagehide',saveBeforeLeave);
- const names=new Map(),namesInFlight=new Map();let arrivalMode='';
+ const names=new Map(),namesInFlight=new Map();let arrivalMode='',loadFailed=false,readHintTimer=0;
  const restoredFilter=prefs.read().views?.Orders?.filter;if(['all','PENDING','ORDERED','PARTIAL','RECEIVED'].includes(restoredFilter))filter=restoredFilter;
  const live=check=>!disposed&&auth.currentUser?.uid===owner&&check===epoch;
- const showStatus=(text,error=false)=>{$('status').textContent=text;$('status').classList.toggle('error',error)};
+ const showStatus=(text,error=false)=>{clearTimeout(readHintTimer);$('status').textContent=text;$('status').classList.toggle('error',error)};
  const nameFor=async id=>{
   if(!id)return '—';if(names.has(id))return names.get(id);if(namesInFlight.has(id))return namesInFlight.get(id);
   const work=(async()=>{
@@ -346,7 +346,7 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
   $('dueSortNote').hidden=!dueSorted||!shown.length;
   const allowArrival=canUpdate();
   const displayRows=shown.map(row=>({...row,details:{...row.details,supplierName:shortName('supplier',row.details.supplierName)}}));
-  const nextMarkup=shown.length?displayRows.map(x=>`<article class="order-entry"><button class="card" data-id="${escapeHtml(x.id)}"><span class="order-copy"><strong>${escapeHtml(x.details.productName)}${orderExtraLines(x.details).length?' 等 '+(orderExtraLines(x.details).length+1)+' 項':''}</strong><span class="meta">${escapeHtml(x.details.supplierName)} · ${escapeHtml(x.details.quantity)} ${escapeHtml(x.details.unit)}</span><span class="meta">訂貨 ${escapeHtml(x.details.orderDate||'—')}｜需求 ${escapeHtml(x.details.dueDate||'—')}</span></span><span class="pill">${escapeHtml(orderStatusLabels[x.details.status]||x.details.status)}</span></button>${allowArrival&&arrivalOutstanding(x.details)?`<button type="button" class="arrival-row-action" data-arrive="${escapeHtml(x.id)}">到貨</button>`:''}</article>`).join(''):`<p class="empty">${items.length?'沒有符合的訂貨':'尚無訂貨紀錄'}</p>`;
+  const nextMarkup=shown.length?displayRows.map(x=>`<article class="order-entry"><button class="card" data-id="${escapeHtml(x.id)}"><span class="order-copy"><strong>${escapeHtml(x.details.productName)}${orderExtraLines(x.details).length?' 等 '+(orderExtraLines(x.details).length+1)+' 項':''}</strong><span class="meta">${escapeHtml(x.details.supplierName)} · ${escapeHtml(x.details.quantity)} ${escapeHtml(x.details.unit)}</span><span class="meta">訂貨 ${escapeHtml(x.details.orderDate||'—')}｜需求 ${escapeHtml(x.details.dueDate||'—')}</span></span><span class="pill">${escapeHtml(orderStatusLabels[x.details.status]||x.details.status)}</span></button>${allowArrival&&arrivalOutstanding(x.details)?`<button type="button" class="arrival-row-action" data-arrive="${escapeHtml(x.id)}">到貨</button>`:''}</article>`).join(''):loading||loadFailed?'':`<p class="empty">${items.length?'沒有符合的訂貨':'尚無訂貨紀錄'}</p>`;
   // An equivalent filter or late profile nickname response need not detach
   // visible buttons and their focused or expanded record.
   if(nextMarkup!==orderListMarkup){
@@ -379,12 +379,29 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
   while(orderServerPages.size>8)orderServerPages.delete(orderServerPages.keys().next().value);
   return row.promise;
  }
+ function displayConfirmedOrder(record){
+  orderServerPages.clear();++epoch;loading=false;loadFailed=false;$('more').disabled=false;
+  if(record?.details){
+   const known=items.find(row=>row.id===record.id);
+   const confirmed=known&&known.revision>record.revision?known:record;
+   items=items.filter(row=>row.id!==confirmed.id);
+   if(matchesOrderFilter(confirmed,filter))items.unshift(confirmed);
+   const check=epoch,group=groupId;
+   void readCache.update(['orders',group,ARCHIVE_SCOPE],previous=>mergeOrderArchive(previous,[confirmed],group),()=>live(check)&&group===groupId);
+  }
+  // A confirmed write is immediately visible; the next explicit refresh may
+  // recheck the surrounding list, but does not make the just-finished save wait.
+  clearView();render();
+ }
  async function load(reset=false,{reuseStatusPages=false}={}){
   if(reset&&!reuseStatusPages)orderServerPages.clear();
   if(!groupId||disposed)return;
   if(loading&&!reset)return;
-  if(reset||!navigator.onLine){++epoch;items=[];cursor=null;hasMore=false;loading=false;clearView();render()}
-  const check=epoch,group=groupId,requestedFilter=filter;loading=true;$('more').disabled=true;showStatus('正在讀取訂貨……');
+  loading=true;loadFailed=false;
+  if(reset||!navigator.onLine){++epoch;items=[];cursor=null;hasMore=false;clearView();render()}
+  const check=epoch,group=groupId,requestedFilter=filter;
+  $('more').disabled=true;showStatus('');
+  readHintTimer=setTimeout(()=>{if(live(check)&&loading&&!items.length)showStatus('正在讀取訂貨……');},280);
   if(!navigator.onLine){
    try{
     const allowed=await listOfflineGroups?.();
@@ -407,21 +424,26 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
   }
   try{
    // Scan in update order so each status retains correct pagination without a new Firestore index.
-   const batch=[],observed=[];let scannedPages=0;
+   const batch=[],observed=[];let scannedPages=0;const seenAt=Date.now();
    do{
     scannedPages++;
     const page=await readOrderPage(group,cursor,reuseStatusPages);
     if(!live(check)||group!==groupId)return;
     cursor=page.cursor;hasMore=page.hasMore;
-    observed.push(...page.items);batch.push(...page.items.filter(item=>matchesOrderFilter(item,filter)));
+    const found=page.items.filter(item=>matchesOrderFilter(item,requestedFilter));
+    observed.push(...page.items);batch.push(...found);
+    if(found.length){
+     const known=new Set(items.map(x=>x.id));items.push(...found.filter(x=>!known.has(x.id)).map(x=>({...x,_offlineSeenAt:seenAt})));
+     render();showStatus('');
+    }
    }while(hasMore&&batch.length<30&&scannedPages<3);
-   const seenAt=Date.now();
-   items.push(...batch.filter(x=>!items.some(v=>v.id===x.id)).map(x=>({...x,_offlineSeenAt:seenAt})));
+   loading=false;
    if(observed.length)void readCache.update(['orders',group,ARCHIVE_SCOPE],previous=>mergeOrderArchive(previous,observed,group),()=>live(check)&&group===groupId);
    void readCache.put(['orders',group,filter],{items});render();showStatus(hasMore&&batch.length<30?'本批搜尋已達讀取上限，可按下一批繼續。':'');
-   await Promise.all([...new Set(batch.flatMap(x=>[x.createdBy,x.details.requesterUid,x.updatedBy,x.details.orderedByUid]).filter(Boolean))].map(nameFor));
-   if(live(check)){render();return true;}
-  }catch(error){if(live(check))showStatus('讀取失敗：'+String(error?.code||error?.message||error),true)}
+   void Promise.all([...new Set(batch.flatMap(x=>[x.createdBy,x.details.requesterUid,x.updatedBy,x.details.orderedByUid]).filter(Boolean))].map(nameFor))
+    .then(()=>{if(live(check)&&group===groupId)render();}).catch(()=>{});
+   return true;
+  }catch(error){if(live(check)){loadFailed=true;showStatus('讀取失敗：'+String(error?.code||error?.message||error),true);render();}}
   finally{if(live(check)){loading=false;$('more').disabled=false}}
  }
  async function showDetail(id){
@@ -514,7 +536,12 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
   const patch={arrivedQuantity:arrived[0].arrivedQuantity,status:arrived.every(l=>l.arrivedQuantity===l.quantity)?'RECEIVED':'PARTIAL'};
   if(arrived.length>1)patch.lineItems=arrived.slice(1);
   saving=true;$('saveArrival').disabled=true;
-  try{await svc.update(group,item.id,patch,item.revision);if(group!==groupId||auth.currentUser?.uid!==owner)return;await load(true);showStatus('到貨已確認。');}
+  try{
+   const receipt=await svc.update(group,item.id,patch,item.revision,{withDetails:true});
+   if(group!==groupId||auth.currentUser?.uid!==owner||disposed)return;
+   displayConfirmedOrder(receipt.details?{...item,details:receipt.details,revision:receipt.revision,updatedBy:receipt.updatedBy,_offlineSeenAt:Date.now()}:null);
+   showStatus('到貨已確認。');
+  }
   catch(error){showStatus(error?.message==='ORDER_CHANGED_RELOAD'?'這筆訂貨已有更新，請重新整理後確認，這次未覆蓋。':'到貨未確認：'+String(error?.message||error),true);}
   finally{saving=false;$('saveArrival').disabled=false}
  };
@@ -556,11 +583,11 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
   for(const group of list){const option=document.createElement('option');option.value=group.id;option.textContent=group.name;$('group').append(option)}
   groupId=list.find(group=>group.id===defaultGroupId)?.id||list[0]?.id||'';
   $('group').value=groupId;
-  try{await drafts.refresh()}catch{showStatus('本機訂貨草稿無法安全開啟。',true);}
-  showDraftChoice();
   applyStatusFilter();
-  if(!groupId){showStatus('目前沒有已加入的群組。');onGroupReady?.();return}
-  onGroupReady?.();await load(true);
+  const localDrafts=drafts.refresh().then(()=>{if(!disposed&&auth.currentUser?.uid===owner)showDraftChoice();})
+   .catch(()=>{if(!disposed&&auth.currentUser?.uid===owner)showStatus('本機訂貨草稿無法安全開啟。',true);});
+  if(!groupId){showStatus('目前沒有已加入的群組。');onGroupReady?.();await localDrafts;return}
+  onGroupReady?.();await Promise.all([load(true),localDrafts]);
  }
  $('group').onchange=async()=>{
   if(saving){$('group').value=groupId;return;}
@@ -699,7 +726,7 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
   }
   saving=true;$('save').disabled=true;
   const check=epoch,group=groupId,id=editing,previous=items.find(x=>x.id===id);
-  let created=null;
+  let created=null,updated=null;
   try{
    const draft=draftData(),data=Object.fromEntries(new FormData($('form')));data.supplierName=supplierValue();data.quantity=Number(data.quantity);data.arrivedQuantity=Number(data.arrivedQuantity);
    const extra=extraData();if(extra.length||previous?.details?.lineItems)data.lineItems=extra;
@@ -710,7 +737,8 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
    const lines=orderLines(data),any=lines.some(line=>line.arrivedQuantity>0),all=lines.every(line=>line.quantity>0&&line.arrivedQuantity===line.quantity);
    if(['PENDING','ORDERED'].includes(data.status)&&any)throw Error('已有到貨數量，請選「部份到貨」或「已完成」');
    if(data.status==='PARTIAL'&&(!any||all))throw Error('部份到貨須有到貨數量，且尚未全部到齊');
-   if(previous)await svc.update(group,id,data,previous.revision);
+   if(previous){const receipt=await svc.update(group,id,data,previous.revision,{withDetails:true});
+    if(receipt.details)updated={...previous,details:receipt.details,revision:receipt.revision,updatedBy:receipt.updatedBy,_offlineSeenAt:Date.now()};}
    else{
     const newOrder=async()=>{
     if(!live(check)||group!==groupId)throw Error('ACCOUNT_CHANGED');
@@ -764,7 +792,8 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
     }
     done?.('saved');return;
    }
-   await load(true);showStatus('訂貨已儲存，異動紀錄已寫入。');
+   displayConfirmedOrder(updated||created);
+   showStatus('訂貨已儲存，異動紀錄已寫入。');
   }catch(error){if(live(check))showStatus('儲存失敗：'+String(error?.code||error?.message||error),true)}
   finally{saving=false;if(!disposed)$('save').disabled=false}
  };
