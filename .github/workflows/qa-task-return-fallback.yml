@@ -35,3 +35,8 @@ jobs:
           CRM_ENGINE: ${{ matrix.engine }}
         run: |
           NODE_PATH="$PWD/qa/test-runtime/node_modules" node qa/task-return/browser.cjs
+      - name: Verify exact offline assets and unchanged push handler
+        env:
+          CRM_ENGINE: ${{ matrix.engine }}
+        run: |
+          NODE_PATH="$PWD/qa/test-runtime/node_modules" node qa/task-return/worker.cjs
