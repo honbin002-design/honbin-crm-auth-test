@@ -6,6 +6,7 @@ import firebase from 'firebase/compat/app';
 import 'firebase/compat/firestore';
 import * as sdk from 'firebase/firestore';
 import {lotRecords,lotNoteStore} from './crm-lot-journal.mjs';
+import {stageSalesLotExport} from './lot-drive-export.mjs';
 const projectId='demo-honbin-task-v5-pending-gate';
 const env=await initializeTestEnvironment({
  projectId,firestore:{host:'127.0.0.1',port:8080,
@@ -197,5 +198,24 @@ try{
  assert.equal(full.complete,true);
  await assertFails(readLotCatalog(outsider,'uid_outside')());
  console.log('LOT_CATALOG_ACTUAL_FIRESTORE_PAGING_PASS');
+ const ownerLot=lotRecords({getAccess:async()=>({uid:uidOwner,groupId:'group_test',role:'ADMIN'}),validAccess:()=>true,
+  ...lotNoteStore({db:owner,sdk,validAccess:()=>true})});
+ const synthetic={date:'2026-12-08',product:'SYN-CUTOVER',qty:'2.25',lot:'',customer:'Synthetic cutover'};
+ const cutoverPending=await ownerLot.save('out',synthetic,'CutoverPending');
+ assert.equal(cutoverPending.lot,'');
+ await assert.rejects(stageSalesLotExport([cutoverPending]),/LOT|lot|批號/);
+ const openingLot={...synthetic,lot:'PRE-CRM-LOT'};
+ await assert.rejects(ownerLot.save('out',openingLot,cutoverPending.id),/先前已儲存/);
+ assert.equal((await ownerLot.save('out',openingLot,cutoverPending.id,cutoverPending)).lot,openingLot.lot);
+ assert.equal((await ownerLot.save('out',openingLot,cutoverPending.id,cutoverPending)).lot,openingLot.lot);
+ const result=(await ownerLot.find('out',synthetic.date,synthetic.date)).rows;
+ assert.equal(result.filter(r=>r.id===cutoverPending.id).length,1);
+ assert.equal((await stageSalesLotExport(result)).preview[0].lot,openingLot.lot);
+ const balance=await ownerLot.balanceScan(synthetic.date)();
+ const unmatched=balance.rows.find(r=>r.product===synthetic.product);
+ assert.equal(unmatched.inbound,'0');
+ assert.equal(unmatched.outbound,'2.25');
+ console.log('LOT_CUTOVER_PENDING_GUARD_AND_ATOMIC_MOVE_PASS');
+
  console.log('TASK_V5_EMULATOR_PENDING_COMPLETION_DENIED_PASS');
 }finally{await env.cleanup()}
