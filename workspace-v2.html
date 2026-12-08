@@ -464,8 +464,8 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
 #workspaceToast{position:fixed;z-index:90;inset-block-start:8px;inset-inline-end:8px;max-width:min(24rem,calc(100vw - 16px));box-sizing:border-box;padding:7px 10px;border:1px solid #b9cce4;border-radius:9px;background:#edf5ff;color:#203750;box-shadow:0 4px 14px #17335028;font-size:.89rem;line-height:1.35;pointer-events:none;overflow-wrap:anywhere}
 #workspaceToast:empty{display:none}
 .notification-update-sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0!important}
-#workspaceAlert{position:fixed;z-index:91;inset:auto 8px max(12px,env(safe-area-inset-bottom)) auto;width:min(26rem,calc(100vw - 16px));max-height:70dvh;overflow:auto;box-sizing:border-box;padding:10px 12px;border:1px solid #d2a084;border-radius:10px;background:#fff7ed;color:#562f20;box-shadow:0 4px 16px #17335032;overflow-wrap:anywhere;white-space:pre-wrap}
-#workspaceAlert[hidden]{display:none}#workspaceAlert button{display:block;margin:6px 0 0 auto;min-height:44px}
+#workspaceAlert{position:fixed;pointer-events:none;z-index:91;inset:auto 8px max(12px,env(safe-area-inset-bottom)) auto;width:min(26rem,calc(100vw - 16px));max-height:70dvh;overflow:auto;box-sizing:border-box;padding:10px 12px;border:1px solid #d2a084;border-radius:10px;background:#fff7ed;color:#562f20;box-shadow:0 4px 16px #17335032;overflow-wrap:anywhere;white-space:pre-wrap}
+#workspaceAlert[hidden]{display:none}#workspaceAlert button{display:block;pointer-events:auto;margin:6px 0 0 auto;min-height:44px}
 </style>
 </head><body>
 <header><div><h1>鴻繽記事與任務</h1></div><span class="pill" id="who">未登入</span></header>
@@ -662,7 +662,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button data-settings-section="backup" type="button">備份與還原 ＞</button>
  </nav>
  <button id="backSettingsMenu" type="button" class="alt" hidden>〈 返回共用雲端設定</button>
- <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/08 · visibleDelta1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
+ <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/08 · feedbackReconnect1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
  <div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="quickNotePreference" hidden><summary>快速記事偏好</summary><label>預設儲存位置<select id="defaultQuickNoteLocation"></select></label></details><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
@@ -929,7 +929,7 @@ function recheckSharedMembership({fresh=false}={}){
  if(fresh)invalidateSharedGroupDirectory();else membershipProof=null;
  const directory=groupDirectoryCheckpoint(),checkNetwork=()=>checkGroupDirectory(directory);
  invalidateHostSearch();retry.hidden=true;document.documentElement.classList.add('crm-rechecking');$('workOverview')?.remove();
- say('重新連線：正在核對共用資料存取權。');
+ say('重新連線：正在核對共用資料存取權。',{transient:true});
  job.promise=(async()=>{
   try{
    const verified=await verifiedOrderGroups();checkNetwork();
