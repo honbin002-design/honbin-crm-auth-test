@@ -776,8 +776,15 @@ function recheckSharedMembership({fresh=false}={}){
    }
    checkNetwork();document.documentElement.classList.remove('crm-rechecking');
    if(!changed&&!localPrivateMode){
-    if(lastAppTab==='Notes'&&notePageReady?.online!==true){pendingNoteTabRead={uid,epoch};resumeNoteTabRead();}
-    if(lastAppTab==='Tasks'&&!$('tasksList').dataset.readScope&&$('taskForm').hidden){pendingTaskTabRead={uid,epoch};resumeTaskTabRead();}
+    // A list can still show a formerly-online page if it was left open
+    // across the outage. Get only the visible list after verification.
+    if(noteViewActive()&&$('noteEditor').hidden&&cloudView?.kind!=='note'&&
+       (notePageReady?.online!==true||notePageReady.network!==sharedNetworkEpoch)){
+     pendingNoteTabRead={uid,epoch,afterReconnect:true};resumeNoteTabRead();
+    }
+    if(taskPlainListActive()&&(!taskPageData||taskPageData.network!==sharedNetworkEpoch)){
+     pendingTaskTabRead={uid,epoch,afterReconnect:true,groupListReady:true};resumeTaskTabRead();
+    }
    }
    resumeTaskTabRead();resumeNoteTabRead();void sendCachedHomeSummary().catch(()=>{});
    say(changed?'共用存取權已更新，只顯示仍可存取的群組。':'已恢復連線，保留目前畫面及草稿。');
@@ -912,27 +919,30 @@ function finishWorkspaceAction(){
 function noteViewActive(){
  return lastAppTab==='Notes'&&!localPrivateMode&&!$('notesPanel').hidden;
 }
+function taskPlainListActive(){
+ return lastAppTab==='Tasks'&&!localPrivateMode&&!$('tasksPanel').hidden&&$('taskForm').hidden&&cloudView?.kind!=='task'&&!taskFocused;
+}
 function resumeNoteTabRead(){
  if(busy||!pendingNoteTabRead||document.documentElement.classList.contains('crm-rechecking'))return;
  const checkpoint=pendingNoteTabRead;pendingNoteTabRead=null;
  const eligible=()=>authenticated&&noteViewActive()&&uid===checkpoint.uid&&epoch===checkpoint.epoch&&auth?.currentUser?.uid===checkpoint.uid;
  if(!eligible()||!$('noteEditor').hidden||cloudView?.kind==='note')return;
  const active=scope(),previous=notePageReady;
- if(previous&&previous.uid===uid&&previous.epoch===epoch&&previous.group===active.groupId&&previous.role===selected?.role&&
+ if(previous&&previous.uid===uid&&previous.epoch===epoch&&previous.network===sharedNetworkEpoch&&previous.group===active.groupId&&previous.role===selected?.role&&
   previous.mode===active.mode&&previous.online===navigator.onLine&&previous.index===notePageIndex&&
   Date.now()>=previous.at&&Date.now()-previous.at<60000&&!focusedNote&&!document.documentElement.classList.contains('crm-rechecking'))return;
  void runCachedRead(async()=>{
-  try{await loadNotes({reset:focusedNote,visibleOnly:true});if(eligible()&&navigator.onLine)await restoreDraft();}
+  try{await loadNotes({reset:focusedNote||(checkpoint.afterReconnect&&notePageIndex>0&&!noteCursors[notePageIndex]),visibleOnly:true});if(eligible()&&navigator.onLine)await restoreDraft();}
   catch(error){if(eligible())throw error;}
  });
 }
 function resumeTaskTabRead(){
  if(busy||!pendingTaskTabRead||document.documentElement.classList.contains('crm-rechecking'))return;
  const checkpoint=pendingTaskTabRead;pendingTaskTabRead=null;
- const stillCurrent=()=>authenticated&&lastAppTab==='Tasks'&&!localPrivateMode&&uid===checkpoint.uid&&epoch===checkpoint.epoch&&auth?.currentUser?.uid===checkpoint.uid;
+ const stillCurrent=()=>authenticated&&lastAppTab==='Tasks'&&!localPrivateMode&&(!checkpoint.afterReconnect||taskPlainListActive())&&uid===checkpoint.uid&&epoch===checkpoint.epoch&&auth?.currentUser?.uid===checkpoint.uid;
  if(!stillCurrent())return;
  const ready=taskPageData,now=Date.now();
- const recent=entry=>entry&&entry.uid===uid&&entry.epoch===epoch&&now>=entry.at&&now-entry.at<15000;
+ const recent=entry=>entry&&entry.uid===uid&&entry.epoch===epoch&&entry.network===sharedNetworkEpoch&&now>=entry.at&&now-entry.at<15000;
  const taskScope=JSON.stringify([uid,epoch,taskSelected?.id,taskStatus,taskPageIndex,'']);
  // Do not requery the roster or rebuild the same visible controls on a fast return.
  // This applies only to the exact same, already verified online list; reconnect
@@ -945,8 +955,10 @@ function resumeTaskTabRead(){
    if(!checkpoint.groupListReady)await loadGroups();if(!stillCurrent())return;
    const ready=taskPageData,age=Date.now()-(ready?.at||0);
    const useRecent=navigator.onLine&&!checkpoint.fromNotification&&!document.documentElement.classList.contains('crm-rechecking')&&
-    ready?.uid===uid&&ready.epoch===epoch&&ready.groupId===taskSelected?.id&&ready.status===taskStatus&&ready.index===taskPageIndex&&age>=0&&age<15000;
-   await loadTasks(useRecent?{reset:false,reuse:true}:{});
+    ready?.uid===uid&&ready.epoch===epoch&&ready.network===sharedNetworkEpoch&&ready.groupId===taskSelected?.id&&ready.status===taskStatus&&ready.index===taskPageIndex&&age>=0&&age<15000;
+   if(checkpoint.afterReconnect){
+    await loadTasks({reset:taskPageIndex>0&&!taskCursors[taskStatus][taskPageIndex],listOnly:true});
+   }else await loadTasks(useRecent?{reset:false,reuse:true}:{});
   }catch(error){if(stillCurrent())throw error;}
  });
 }
@@ -1868,7 +1880,7 @@ async function loadNotes({reset=true,visibleOnly=false}={}){
  const cacheScope=['notes',sc.mode,sc.groupId||'',loadIndex];
  const stillCurrent=()=>{check(s);const currentScope=scope();return readGeneration===noteReadGeneration&&notePageIndex===loadIndex&&currentScope.mode===sc.mode&&currentScope.groupId===sc.groupId&&
   s.network===sharedNetworkEpoch&&s.revision===groupDirectoryRevision&&selected?.role===role&&navigator.onLine===onlineAtStart&&(!visibleOnly||noteViewActive()&&$('noteEditor').hidden&&cloudView?.kind!=='note');};
- const markReady=()=>{notePageReady={uid:s.uid,epoch:s.epoch,group:sc.groupId,role,online:onlineAtStart,mode:sc.mode,index:loadIndex,at:Date.now()};};
+ const markReady=()=>{notePageReady={uid:s.uid,epoch:s.epoch,network:s.network,group:sc.groupId,role,online:onlineAtStart,mode:sc.mode,index:loadIndex,at:Date.now()};};
  let page;
  if(!navigator.onLine){
   const allowed=()=>!navigator.onLine&&stillCurrent();
@@ -2186,10 +2198,10 @@ function taskCategory(item){
  if(days!==null&&days<=3)return 'soon';
  return 'open';
 }
-async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
+async function loadTasks({reset=true,reuse=false,focusItem=null,listOnly=false}={}){
  // Leaving the Tasks page does not cancel a server write, but it stops
  // gathering names and extension details for an invisible list.
- const taskListVisible=()=>lastAppTab==='Tasks'&&!localPrivateMode;
+ const taskListVisible=()=>lastAppTab==='Tasks'&&!localPrivateMode&&(!listOnly||taskPlainListActive());
  if(!taskListVisible())return;
  const offlineTicket=++taskOfflineTicket;
  if(!navigator.onLine){
@@ -2260,7 +2272,7 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
  let verifiedRoster=null;
  if(ownerMembers&&taskSelected.role==='ADMIN')try{verifiedRoster=await verifiedTaskRoster(taskGroupId);check(s);}catch{check(s);}
  if(!pageStillCurrent())return;
- const reuseExisting=!focusItem&&reuse&&taskPageData?.uid===uid&&taskPageData.epoch===epoch&&
+ const reuseExisting=!focusItem&&reuse&&taskPageData?.uid===uid&&taskPageData.epoch===epoch&&taskPageData.network===s.network&&
   taskPageData.groupId===taskGroupId&&taskPageData.status===taskStatus&&taskPageData.index===taskPageIndex;
  const priorAt=reuseExisting?taskPageData.at:null;
  const pageRequests=reuseExisting&&taskPageData.requests instanceof Map?taskPageData.requests:new Map();
@@ -2528,7 +2540,7 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
   (sections.get(taskCategory(item))||nextRender).append(box);
  }
  if(!pageStillCurrent())return;
- taskPageData=focusItem?null:{uid,epoch,groupId:taskGroupId,role:taskSelected.role,status:taskStatus,index:taskPageIndex,page,requests:pageRequests,at:priorAt??Date.now()};
+ taskPageData=focusItem?null:{uid,epoch,network:s.network,groupId:taskGroupId,role:taskSelected.role,status:taskStatus,index:taskPageIndex,page,requests:pageRequests,at:priorAt??Date.now()};
  taskHasMore=page.hasMore;taskCursors[taskStatus][taskPageIndex+1]=page.cursor;
  $('taskPrev').disabled=!!focusItem||taskPageIndex===0;$('taskNext').disabled=!!focusItem||!taskHasMore;
  $('taskPageStatus').textContent=focusItem?'通知指定任務｜返回列表請點上方狀態頁籤':
