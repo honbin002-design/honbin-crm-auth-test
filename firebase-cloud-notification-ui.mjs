@@ -9,7 +9,7 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
   throw Error('NOTIFICATION_CONTROLLER_CONTEXT_REQUIRED');
  const source=notificationSource({db,sdk,currentUid,maxGroups:10,size:8});
  const markers=notificationReadMarkers({storage,uid});
- let entries=[],last=0,busy=false,stopped=false,timer=null,onlyUnread=false;
+ let entries=[],last=0,busy=false,stopped=false,started=false,timer=null,onlyUnread=false;
  let returnContext=null,returnElement=null;
  const scroller=()=>{
   if(typeof window==='undefined')return null;
@@ -172,34 +172,44 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
   void refresh({quiet:true}).catch(error=>{if(identity())setStatus(
    '通知更新失敗：'+safeText(error?.code||error?.message||error))});
  };
+ function releaseTimer(){if(timer!==null){clearInterval(timer);timer=null;}}
+ function syncVisibleTimer(initial=false){
+  if(!identity()||document.hidden){releaseTimer();return;}
+  if(timer===null)timer=setInterval(visibility,300000);
+  if(initial!==true)visibility();
+ }
  function start(){
-  if(!identity())return;
+  if(!identity()||started)return;
+  started=true;
   $('notificationOverview').hidden=true;
   $('notificationCenter').hidden=true;
   $('refreshCloud').disabled=false;
   $('refreshCloud').onclick=refreshAll;
   $('toggleNotifications').onclick=()=>{
+   if(!identity())return;
    clearReturn();
    if(typeof closeNotifications==='function')closeNotifications();
    else if(typeof restoreTab==='function')restoreTab('Notes');
   };
-  function filter(unread){onlyUnread=unread;for(const [id,on] of [['showAllNotifications',!unread],['showUnreadNotifications',unread]])$(id)?.setAttribute('aria-pressed',String(on));render();}
+  function filter(unread){if(!identity())return;onlyUnread=unread;for(const [id,on] of [['showAllNotifications',!unread],['showUnreadNotifications',unread]])$(id)?.setAttribute('aria-pressed',String(on));render();}
   if($('showAllNotifications'))$('showAllNotifications').onclick=()=>filter(false);
   if($('showUnreadNotifications'))$('showUnreadNotifications').onclick=()=>filter(true);
   $('markNotificationsRead').onclick=()=>{
+   if(!identity())return;
    const saved=markers.markAll(entries.map(x=>x.id));
    render();setStatus(saved?'已將目前通知全部標示已讀。':
     '目前已標示已讀，但本機儲存不可用，重新開啟後可能重置。');
   };
-  document.addEventListener('visibilitychange',visibility);
-  timer=setInterval(visibility,300000);
-  void refresh({quiet:true}).catch(error=>{
+  document.addEventListener('visibilitychange',syncVisibleTimer);
+  syncVisibleTimer(true);
+  if(!document.hidden)void refresh({quiet:true}).catch(error=>{
    if(identity())setStatus('暫時無法讀取通知：'+safeText(error?.code||error?.message||error));
   });
  }
  function stop(){
-  stopped=true;clearReturn();clearInterval(timer);
-  document.removeEventListener('visibilitychange',visibility);
+  if(stopped)return;
+  stopped=true;clearReturn();releaseTimer();
+  document.removeEventListener('visibilitychange',syncVisibleTimer);
   $('refreshCloud').disabled=true;
   $('notificationOverview').hidden=true;
   $('notificationList').replaceChildren();
