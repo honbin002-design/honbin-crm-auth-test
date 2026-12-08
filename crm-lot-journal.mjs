@@ -1,0 +1,253 @@
+// Uses existing authorized shared notes; no database, rule or index migration.
+const kinds=Object.freeze({in:{title:'進貨 Lot 紀錄',date:'進貨日期',product:'進貨品號'},out:{title:'出貨 Lot 紀錄',date:'銷貨日期',product:'出貨品號'}});
+const FLAG='HONBIN_LOT_JOURNAL_V1\n',ID=/^crmLotV1_(in|out)_(\d{4}-\d{2}-\d{2})$/;
+const ROW_ID=/^[A-Za-z0-9_-]{1,100}$/;
+export const HOME_OWNER='Iy5BWeZ17KW3Ost0m38LEhcjO9F3';
+const reader=new Set(['VIEWER','EDITOR','ADMIN']),writer=new Set(['EDITOR','ADMIN']);
+const norm=x=>String(x??'').normalize('NFKC').trim().toLocaleLowerCase('zh-TW');
+export function isLotNotebook(g,owner=HOME_OWNER){
+ return !!g&&g.ownerUid===owner&&['鴻繽','鴻繽記事簿'].includes(String(g.name??'').normalize('NFKC').trim())&&reader.has(g.role);
+}
+export function lotDocument(id){
+ const m=String(id??'').match(ID);return m&&dateValue(m[2])?{kind:m[1],date:m[2]}:null;
+}
+export function dateValue(value){
+ const s=String(value??'');if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return '';
+ const t=Date.parse(s+'T00:00:00Z');return Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===s?s:'';
+}
+function personText(v,label,max){
+ const s=String(v??'').normalize('NFKC').trim();
+ if(!s||s.length>max||/[\r\n\x00-\x1f]/.test(s))throw Error('請填寫有效的'+label+'（最多 '+max+' 字）。');
+ return s;
+}
+function quantity(v){
+ const s=String(v??'').normalize('NFKC').trim();
+ if(!/^(?:0|[1-9]\d{0,8})(?:\.\d{1,6})?$/.test(s)||!/[1-9]/.test(s))
+  throw Error('數量須大於 0，最多 9 位整數及 6 位小數。');
+ return s.replace(/(\.\d*?[1-9])0+$|\.0+$/,'$1');
+}
+function rowFields(kind,row){
+ if(!Object.hasOwn(kinds,kind))throw Error('未支援的批號類別。');
+ const date=dateValue(row.date);if(!date)throw Error('請選擇有效的'+kinds[kind].date+'。');
+ return {date,product:personText(row.product,'品號',100),qty:quantity(row.qty),lot:personText(row.lot,'Lot No',120),
+  ...(kind==='out'?{customer:personText(row.customer,'客戶',120)}:{})};
+}
+function packed(kind,date,rows){
+ const body=FLAG+JSON.stringify({kind,date,rows});
+ if(body.length>29500)throw Error('此日期的批號資料已達容量上限，沒有覆蓋既有資料。');
+ return body;
+}
+function unpack(id,data){
+ const meta=lotDocument(id);
+ if(!meta||data?.deleted||typeof data?.content!=='string'||!data.content.startsWith(FLAG))
+  throw Error('這筆批號資料格式不符或已停止使用，沒有覆蓋既有資料。');
+ let p;try{p=JSON.parse(data.content.slice(FLAG.length));}catch{}
+ if(!p||p.kind!==meta.kind||p.date!==meta.date||!Array.isArray(p.rows))throw Error('批號資料格式不符。');
+ const ids=new Set();
+ return p.rows.map(r=>{
+  if(!r||!ROW_ID.test(r.id)||ids.has(r.id)||r.date!==p.date)throw Error('批號資料格式不符。');
+  ids.add(r.id);return {id:r.id,...rowFields(meta.kind,r)};
+ });
+}
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+// Append to the existing shared note collection with its existing rules and revision checks.
+ // A ledger row is a record, not a push message; no notification event is created for routine entries.
+export function lotNoteStore({db,sdk,validAccess}){
+ const assertCurrent=c=>{if(!validAccess(c))throw Error('帳號、記事簿或連線已切換，請重新查詢。');};
+ const ref=(c,id)=>sdk.doc(db,'groups',c.groupId,'notes',id);
+ const conflict=()=>Object.assign(Error('NOTE_VERSION_CONFLICT'),{code:'NOTE_VERSION_CONFLICT'});
+ const write=(c,id,expected,title,content)=>{
+  if(!writer.has(c.role)||!lotDocument(id))throw Error('這本記事簿目前沒有編輯權限。');
+  return sdk.runTransaction(db,async tx=>{
+   assertCurrent(c);const d=ref(c,id),snap=await tx.get(d);assertCurrent(c);
+   const old=snap.exists()?snap.data():null;
+   if(expected===null){
+    if(old)throw conflict();
+    const now=sdk.Timestamp.now();
+    tx.set(d,{ownerUid:c.uid,groupId:c.groupId,title,content,createdAt:now,updatedAt:now,version:1,deleted:false});
+   }else{
+    if(!old||old.deleted||old.groupId!==c.groupId||old.version!==expected)throw conflict();
+    tx.update(d,{title,content,updatedAt:sdk.Timestamp.now(),version:expected+1});
+   }
+  });
+ };
+ return {
+  readRange:async(c,first,last)=>{
+   assertCurrent(c);const key=sdk.documentId(),col=sdk.collection(db,'groups',c.groupId,'notes');
+   const result=await sdk.getDocsFromServer(sdk.query(col,sdk.where(key,'>=',first),sdk.where(key,'<=',last),sdk.orderBy(key),sdk.limit(94)));
+   if(result.metadata?.fromCache)throw Error('未能從伺服器確認批號紀錄。');
+   assertCurrent(c);return result.docs.map(n=>({id:n.id,data:n.data()}));
+  },
+  readDay:async(c,noteId)=>{
+   assertCurrent(c);const n=await sdk.getDocFromServer(ref(c,noteId));
+   if(n.metadata?.fromCache)throw Error('未能從伺服器確認批號紀錄。');
+   assertCurrent(c);return n.exists()?n.data():null;
+  },
+  createDay:(c,id,title,content)=>write(c,id,null,title,content),
+  updateDay:(c,id,version,title,content)=>write(c,id,version,title,content)
+ };
+}
+export function lotRecords({getAccess,validAccess,readRange,readDay,createDay,updateDay}){
+ async function context(write=false){
+  const c=await getAccess();
+  if(!c||!validAccess(c)||!reader.has(c.role)||(write&&!writer.has(c.role)))
+   throw Error(write?'這本記事簿目前沒有編輯權限。':'目前沒有鴻繽記事簿的存取權。');
+  return c;
+ }
+ const assertLive=c=>{if(!validAccess(c))throw Error('帳號、記事簿或連線已切換，請重新查詢。');};
+ return {
+  async find(kind,from,to){
+   from=dateValue(from);to=dateValue(to);
+   if(!from||!to||from>to)throw Error('請輸入有效的查詢日期範圍。');
+   if((Date.parse(to)-Date.parse(from))/86400000>92)throw Error('單次最多查 93 天，請縮短日期範圍。');
+   if(!Object.hasOwn(kinds,kind))throw Error('未支援的批號類別。');
+   const c=await context();assertLive(c);
+   const docs=await readRange(c,'crmLotV1_'+kind+'_'+from,'crmLotV1_'+kind+'_'+to);assertLive(c);
+   if(docs.length>93)throw Error('查詢結果超過限制，請縮短日期範圍。');
+   const rows=[],unreadable=[];
+   for(const doc of docs){
+    const m=lotDocument(doc.id);
+    if(!m||m.kind!==kind||m.date<from||m.date>to)continue;
+    if(doc.data?.deleted)continue;
+    try{rows.push(...unpack(doc.id,doc.data));}catch{unreadable.push(m.date);}
+   }
+   rows.sort((a,b)=>b.date.localeCompare(a.date));
+   return {rows,unreadable};
+  },
+  async save(kind,input,id,previous=null){
+   if(!ROW_ID.test(id)||previous&&previous.id!==id)throw Error('批號識別不符。');
+   const row={id,...rowFields(kind,input)},dayId='crmLotV1_'+kind+'_'+row.date;
+   if(previous&&previous.date!==row.date)throw Error('既有紀錄不能直接跨日搬移。請核對原日期。');
+   const c=await context(true),title=kinds[kind].title+'｜'+row.date;
+   for(let attempt=0;attempt<3;attempt++){
+    assertLive(c);const old=await readDay(c,dayId);assertLive(c);
+    const rows=old?unpack(dayId,old):[];
+    const existing=rows.find(r=>r.id===row.id);
+    if(existing&&same(existing,row))return row; // an earlier save already took effect
+    if(previous&&(!existing||!same(existing,previous))||!previous&&existing)
+     throw Error('這筆紀錄已由其他成員修改，請重新查詢後再編輯。輸入內容已保留。');
+    const next=previous?rows.map(r=>r.id===id?row:r):[...rows,row];
+    try{
+     if(old)await updateDay(c,dayId,old.version,title,packed(kind,row.date,next));
+     else await createDay(c,dayId,title,packed(kind,row.date,next));
+     assertLive(c);return row;
+    }catch(e){
+     if(e?.code!=='NOTE_VERSION_CONFLICT'||attempt===2)throw e;
+    }
+   }
+  }
+ };
+}
+export function matchingLots(rows,filter){
+ const wants=['customer','product','lot'].map(k=>[k,norm(filter[k])]);
+ return rows.filter(row=>wants.every(([k,q])=>!q||norm(row[k]).includes(q)));
+}
+const micro=str=>{const [integer,decimal='']=str.split('.');return BigInt(integer)*1000000n+BigInt(decimal.padEnd(6,'0'));};
+function decimal(n){const rest=(n%1000000n).toString().padStart(6,'0').replace(/0+$/,'');return (n/1000000n).toString()+(rest?'.'+rest:'');}
+export function lotTotals(rows){
+ const by=new Map();
+ for(const row of rows){
+  const key=norm(row.product),prev=by.get(key)||{product:row.product,count:0,quantity:0n};
+  prev.count++;prev.quantity+=micro(row.qty);by.set(key,prev);
+ }
+ return [...by.values()].sort((a,b)=>a.product.localeCompare(b.product,'zh-TW')).map(r=>({...r,quantity:decimal(r.quantity)}));
+}
+export function mountLotJournal({root,db,today,back,canEdit,onReady=()=>{}}){
+ const $=id=>root.querySelector('#'+id),el=(tag,label)=>{const n=document.createElement(tag);if(label!==undefined)n.textContent=label;return n;};
+ let kind='in',generation=0,rows=[],unsent=null,resolved=null,loading=false,saving=false,dirty=false,active=false;
+ const start=$('lotFrom'),end=$('lotTo'),form=$('lotForm'),records=$('lotRows'),state=$('lotStatus');
+ const field=id=>$(id).value.trim(),say=t=>{state.textContent=t;};
+ const filter=()=>({product:field('lotFilterProduct'),customer:kind==='out'?field('lotFilterCustomer'):'',lot:field('lotFilterNumber')});
+ const button=(name,fn)=>{const b=el('button',name);b.type='button';b.className='alt';b.onclick=fn;return b;};
+ function display(){
+  const hits=matchingLots(rows,filter()),out=kind==='out';
+  records.replaceChildren();
+  $('lotCount').textContent=hits.length+' 筆符合｜已讀 '+rows.length+' 筆';
+  const stats=$('lotTotals');stats.replaceChildren();
+  for(const x of lotTotals(hits)){const r=el('li');r.append(el('strong',x.product),document.createTextNode('｜'+x.count+' 筆｜合計 '+x.quantity));stats.append(r);}
+  if(!hits.length){$('lotPage').textContent='';$('lotPrev').disabled=$('lotNext').disabled=true;records.append(el('p',rows.length?'沒有符合條件的批號。':'這段日期沒有紀錄。'));return;}
+  const t=el('table'),head=el('thead'),tr=el('tr'),body=el('tbody');
+  const names=[kinds[kind].date,...(out?['客戶']:[]),'品號','數量','Lot No',...(canEdit()?['操作']:[])];
+  for(const name of names){const th=el('th',name);th.scope='col';tr.append(th);}head.append(tr);
+  // Keep the browser responsive. Statistics cover every matching row, not just this page.
+  let page=Math.min(Number($('lotPage').dataset.index||0),Math.ceil(hits.length/50)-1);
+  $('lotPage').dataset.index=page;$('lotPage').textContent='第 '+(page+1)+'／'+Math.ceil(hits.length/50)+' 頁';
+  $('lotPrev').disabled=page<=0;$('lotNext').disabled=(page+1)*50>=hits.length;
+  for(const row of hits.slice(page*50,(page+1)*50)){
+   const line=el('tr');for(const v of [row.date,...(out?[row.customer]:[]),row.product,row.qty,row.lot])line.append(el('td',v));
+   if(canEdit()){const q=el('td');q.append(button('編輯',()=>openForm(row)));line.append(q);}body.append(line);
+  }
+  t.append(head,body);records.append(t);
+ }
+ function clearResults(){rows=[];records.replaceChildren();$('lotTotals').replaceChildren();$('lotCount').textContent='尚未查詢';$('lotPage').textContent='';$('lotPage').dataset.index=0;$('lotPrev').disabled=$('lotNext').disabled=true;}
+ function canDiscard(){return !dirty||confirm('這筆批號紀錄尚未儲存。確定離開輸入畫面？');}
+ function closeForm(){form.hidden=true;form.reset();dirty=false;unsent=null;resolved=null;}
+ function openForm(row){
+  if(!canEdit()||saving||!canDiscard())return;
+  form.hidden=false;form.reset();dirty=false;resolved=row||null;unsent=row?.id||crypto.randomUUID();
+  $('lotDate').value=row?.date||today();$('lotDate').readOnly=!!row;
+  $('lotProduct').value=row?.product||'';$('lotCustomer').value=row?.customer||'';
+  $('lotQty').value=row?.qty||'';$('lotNumber').value=row?.lot||'';
+  $('lotFormTitle').textContent=row?'編輯批號紀錄':'新增'+kinds[kind].title;
+  $('lotProduct').focus();
+ }
+ async function search(){
+  if(!active||saving)return;
+  const g=++generation;loading=true;clearResults();$('lotFind').disabled=true;say('正在從伺服器查詢…');
+  try{
+   const result=await db.find(kind,start.value,end.value);if(!active||g!==generation)return;
+   rows=result.rows;display();say(result.unreadable.length?'部分日期格式異常，未列入統計：'+result.unreadable.join('、'):'查詢完成。統計只含目前條件。');
+  }catch(e){if(active&&g===generation)say(e.message||'讀取失敗，請重試。');}
+  finally{if(g===generation){loading=false;$('lotFind').disabled=false;}}
+ }
+ function renderKind(){
+  const out=kind==='out';
+  $('lotIn').setAttribute('aria-pressed',String(!out));$('lotOut').setAttribute('aria-pressed',String(out));
+  $('lotTitle').textContent=kinds[kind].title;
+  $('lotDateLabel').textContent=kinds[kind].date;
+  $('lotProductLabel').textContent=kinds[kind].product;
+  $('lotFilterProductLabel').textContent=kinds[kind].product;
+  $('lotCustomerWrap').hidden=!out;$('lotCustomer').required=out;$('lotFilterCustomerWrap').hidden=!out;
+  $('lotAdd').hidden=!canEdit();$('lotAdd').disabled=saving;
+  $('lotRole').textContent=canEdit()?'鴻繽記事簿成員可查閱。':'你可以查閱與統計，這個帳號是唯讀。';
+ }
+ function select(next,initial){
+  if(saving||!canDiscard())return false;
+  closeForm();kind=next;clearResults();renderKind();
+  if(initial?.date){start.value=initial.date;end.value=initial.date;}
+  void search();return true;
+ }
+ $('lotIn').onclick=()=>{if(kind!=='in')select('in');};$('lotOut').onclick=()=>{if(kind!=='out')select('out');};
+ $('lotBack').onclick=()=>{if(!saving&&canDiscard())back();};
+ $('lotFind').onclick=()=>void search();
+ $('lotAdd').onclick=()=>openForm(null);
+ $('lotCancel').onclick=()=>{if(!saving&&canDiscard())closeForm();};
+ form.addEventListener('input',()=>{dirty=true;});
+ form.onsubmit=async e=>{
+  e.preventDefault();if(!active||saving||!canEdit()||!unsent)return;
+  const expected=generation;const input={date:field('lotDate'),product:field('lotProduct'),customer:field('lotCustomer'),qty:field('lotQty'),lot:field('lotNumber')};
+  saving=true;$('lotSave').disabled=true;say('正在儲存…');
+  try{
+   const saved=await db.save(kind,input,unsent,resolved);
+   if(!active||expected!==generation)return;
+   closeForm();if(saved.date<start.value||saved.date>end.value){start.value=saved.date;end.value=saved.date;}
+   saving=false;await search();if(active)say('已儲存批號紀錄。 '+state.textContent);
+  }catch(error){if(active)say(error.message||'未確認儲存結果。可用原內容重試。');}
+  finally{saving=false;$('lotSave').disabled=false;}
+ };
+ for(const id of ['lotFilterProduct','lotFilterCustomer','lotFilterNumber'])$(id).oninput=()=>{
+  if(loading)return;$('lotPage').dataset.index=0;display();
+ };
+ for(const [id,delta] of [['lotPrev',-1],['lotNext',1]])$(id).onclick=()=>{
+  $('lotPage').dataset.index=Math.max(0,Number($('lotPage').dataset.index||0)+delta);display();
+ };
+ return {
+  show(initial=null){
+   active=true;root.hidden=false;start.value=today().slice(0,7)+'-01';end.value=today();
+   onReady();return select(initial?.kind||'in',initial);
+  },
+  active:()=>active,
+  busy:()=>saving,
+  close(){active=false;generation++;root.hidden=true;closeForm();for(const id of ['lotFilterProduct','lotFilterCustomer','lotFilterNumber'])$(id).value='';clearResults();say('');}
+ };
+}
