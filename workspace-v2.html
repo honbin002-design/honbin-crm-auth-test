@@ -1266,23 +1266,51 @@ function renderCentralAttachment(body,file,noteId,uploadedFile,previews){
  if(preview&&previews)previews.set(figure,load);
  else if(preview)Promise.resolve().then(()=>{if(figure.isConnected)void load()});
 }
-function renderNoteBody(body,content,noteId,toggle=null){
- const previews=new Map();
- for(const [i,block] of parseNote(content,isNoteAttachment).entries()){
-  if(block.type!=='attachment'){renderRichBlock(body,block,{onStockToggle:toggle?((row,expected,next)=>toggle(i,row,expected,next)):null});continue}
+function appendNoteViewBlock(body,block,i,noteId,toggle,previews){
+  if(block.type!=='attachment'){renderRichBlock(body,block,{onStockToggle:toggle?((row,expected,next)=>toggle(i,row,expected,next)):null});return}
   const line=block.line;
   const attachment=attachmentLine(line);
-  if(attachment){renderCentralAttachment(body,attachment,noteId,undefined,previews);continue}
+  if(attachment){renderCentralAttachment(body,attachment,noteId,undefined,previews);return}
   const photo=photoLine(line);
-  if(!photo)continue;
+  if(!photo)return;
   const figure=mk('figure');figure.className='drive-photo';
   const image=document.createElement('img');image.src=photo.thumbnail;image.alt='Google Drive 照片';image.loading='lazy';image.referrerPolicy='no-referrer';
   const help=mk('small','若預覽無法顯示，請在 Google Drive 開啟並確認檔案分享權限。');
   image.onerror=()=>{image.hidden=true;help.textContent='此裝置無法預覽，請在 Google Drive 開啟照片。'};
   const link=mk('a','在 Google Drive 開啟原檔');link.href=photo.url;link.target='_blank';link.rel='noopener noreferrer';
   figure.append(image,help,link);body.append(figure);
+}
+// Paint the page and the back control before building heavy tables and previews.
+function scheduleNoteView(body,item,toggle,scopeAtOpen){
+ const ss=session(),previews=new Map();
+ let frame=0,active=true,blocks=null,index=0,stopPreviews=null;
+ const canPaint=()=>{const now=scope();return active&&body.isConnected&&ss.epoch===epoch&&ss.uid===uid&&
+  ss.uid===auth?.currentUser?.uid&&now.mode===scopeAtOpen.mode&&now.groupId===scopeAtOpen.groupId};
+ const status=mk('p','正在載入記事內容…');status.className='hint';status.setAttribute('role','status');body.append(status);
+ function step(){
+  if(!canPaint())return;
+  try{
+   if(!blocks)blocks=parseNote(item.content||'',isNoteAttachment);
+   const chunk=document.createDocumentFragment(),started=performance.now();
+   let count=0;
+   while(index<blocks.length&&count<6&&(count===0||performance.now()-started<8)){
+    appendNoteViewBlock(chunk,blocks[index],index,item.id,toggle,previews);
+    index++;count++;
+   }
+   body.insertBefore(chunk,status);
+   if(index<blocks.length){frame=requestAnimationFrame(step);return}
+   for(const [label,value] of [['建立時間',item.createdAt],['更新時間',item.updatedAt]]){
+    if(value?.toDate)body.append(mk('small',label+'：'+value.toDate().toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})));
+   }
+   if(scopeAtOpen.mode==='SHARED'&&item.groupId)body.append(noteHistory(item));
+   stopPreviews=activateNotePreviews(previews);status.remove();
+  }catch(error){
+   previews.clear();
+   status.textContent='記事內容未完整顯示，請返回列表後重試。';
+  }
  }
- return previews;
+ frame=requestAnimationFrame(()=>{if(canPaint())frame=requestAnimationFrame(step)});
+ return ()=>{active=false;cancelAnimationFrame(frame);stopPreviews?.();previews.clear()};
 }
 function mergeReadNoteHistory(existing,lines){
  const byVersion=new Map();
@@ -1334,7 +1362,7 @@ function openNoteView(item){
  if(authenticated&&auth?.currentUser?.uid===uid&&activeScope.mode==='SHARED'&&activeScope.groupId===item.groupId)
   localPrefs.recent('notes',JSON.stringify([item.groupId,item.id]),item.title||'未命名記事');
  const mayQuick=authenticated&&navigator.onLine&&activeScope.mode==='SHARED'&&activeScope.groupId===item.groupId&&mayWrite();
- const previews=renderNoteBody(body,item.content||'',item.id,mayQuick?async(block,row,expected,next)=>{
+ const toggle=mayQuick?async(block,row,expected,next)=>{
   if(quickStockBusy||busy||!navigator.onLine||!authenticated||!mayWrite()||!body.isConnected||scope().groupId!==activeScope.groupId)return false;
   quickStockBusy=true;let ss;
   try{
@@ -1349,13 +1377,9 @@ function openNoteView(item){
    return true;
   }catch(err){if(body.isConnected&&(!ss||ss.uid===uid))say(err?.code==='NOTE_VERSION_CONFLICT'?'這篇記事已有較新版本，請重新整理再勾選。':'未能確認完成狀態：'+String(err?.message||err));return false}
   finally{quickStockBusy=false}
- }:null);
- for(const [label,value] of [['建立時間',item.createdAt],['更新時間',item.updatedAt]]){
-  if(value?.toDate)body.append(mk('small',label+'：'+value.toDate().toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})));
- }
- if(scope().mode==='SHARED'&&item.groupId)body.append(noteHistory(item));
+ }:null;
  showCloudRecord({kind:'note',item,body,canEdit:mayWrite(),onEdit:()=>openEditor(item)});
- cloudView.stopPreviews=activateNotePreviews(previews);
+ cloudView.stopPreviews=scheduleNoteView(body,item,toggle,activeScope);
 }
 function editCloudRecord(){
  const view=cloudView;if(!view?.canEdit)return;
@@ -1473,6 +1497,18 @@ async function loadNotes({reset=true}={}){
  items=all;renderNotes();
  // Preview reads are scheduled only when an article actually opens.
 }
+// Delegated once, including taps on empty space or other note menus.
+function dismissNoteCardMenus(event){
+ const keyboard=event.type==='keydown';
+ if(keyboard&&event.key!=='Escape')return;
+ for(const menu of $('notesList').querySelectorAll('.note-card-menu[open]')){
+  if(!keyboard&&menu.contains(event.target))continue;
+  menu.open=false;
+  if(keyboard&&menu.contains(document.activeElement)){menu.querySelector('summary')?.focus();event.preventDefault()}
+ }
+}
+document.addEventListener('pointerdown',dismissNoteCardMenus,true);
+document.addEventListener('keydown',dismissNoteCardMenus);
 function renderNotes(){
  const term=$('search').value.trim().toLowerCase(),root=$('notesList');root.replaceChildren();
  const visible=items.filter(x=>(x.title+' '+x.content).toLowerCase().includes(term)&&(!pinNotesOnly||isSharedPin(x)))
