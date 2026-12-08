@@ -1822,12 +1822,25 @@ function openEditor(item=null){
   }
  });
 }
-let noteReadGeneration=0,notePageReady=null,noteCursorScope='';const pendingNotePages=new Map();
+// Only join requests while they are in flight, within the same authorization
+// and connection generation. Once settled a manual refresh reads again.
+const sharedPageFlights=new Map();
+function shareWorkspacePage(key,verify,read){
+ let flight=sharedPageFlights.get(key);
+ if(!flight){
+  flight=Promise.resolve().then(()=>{verify();return read();}).finally(()=>{
+   if(sharedPageFlights.get(key)===flight)sharedPageFlights.delete(key);
+  });
+  sharedPageFlights.set(key,flight);
+ }
+ return flight;
+}
+let noteReadGeneration=0,notePageReady=null,noteCursorScope='';
 async function loadNotes({reset=true,visibleOnly=false}={}){
  if(visibleOnly&&(!noteViewActive()||!$('noteEditor').hidden||cloudView?.kind==='note'))return;
  if(cloudView?.kind==='note')closeCloudRecord();
  focusedNote=false;$('returnToSharedList').hidden=true;
- const readGeneration=++noteReadGeneration,s=session(),sc=scope(),role=selected?.role,onlineAtStart=navigator.onLine;
+ const readGeneration=++noteReadGeneration,s=groupDirectoryCheckpoint(),sc=scope(),role=selected?.role,onlineAtStart=navigator.onLine;
  const notesRoot=$('notesList');
  const scopeKey=JSON.stringify([s.uid,s.epoch,sc.mode,sc.groupId||'',navigator.onLine]);
  if(notesRoot.dataset.readScope!==scopeKey){
@@ -1842,7 +1855,7 @@ async function loadNotes({reset=true,visibleOnly=false}={}){
  const loadIndex=notePageIndex,cursor=noteCursors[loadIndex];
  const cacheScope=['notes',sc.mode,sc.groupId||'',loadIndex];
  const stillCurrent=()=>{check(s);const currentScope=scope();return readGeneration===noteReadGeneration&&notePageIndex===loadIndex&&currentScope.mode===sc.mode&&currentScope.groupId===sc.groupId&&
-  selected?.role===role&&navigator.onLine===onlineAtStart&&(!visibleOnly||noteViewActive()&&$('noteEditor').hidden&&cloudView?.kind!=='note');};
+  s.network===sharedNetworkEpoch&&s.revision===groupDirectoryRevision&&selected?.role===role&&navigator.onLine===onlineAtStart&&(!visibleOnly||noteViewActive()&&$('noteEditor').hidden&&cloudView?.kind!=='note');};
  const markReady=()=>{notePageReady={uid:s.uid,epoch:s.epoch,group:sc.groupId,role,online:onlineAtStart,mode:sc.mode,index:loadIndex,at:Date.now()};};
  let page;
  if(!navigator.onLine){
@@ -1864,13 +1877,14 @@ async function loadNotes({reset=true,visibleOnly=false}={}){
  }else{
   // Share only the in-flight read for this exact account, notebook and page.
   // The settled read is never reused, so explicit refresh still reads the server.
-  const key=JSON.stringify([s.uid,s.epoch,...cacheScope,cursor?.id??null]);
-  let flight=pendingNotePages.get(key);
-  if(!flight){
-   flight=Promise.resolve().then(()=>notes.listPage({...sc,cursor,size:10})).finally(()=>pendingNotePages.delete(key));
-   pendingNotePages.set(key,flight);
-  }
-  try{page=await flight}catch(error){if(!stillCurrent())return;notePageReady=null;$('notePageStatus').textContent='記事未更新，請重新整理重試。';throw error}
+  const key=JSON.stringify([s.uid,s.epoch,s.network,s.revision,role,...cacheScope,cursor?.id??null]);
+  try{
+   page=await shareWorkspacePage(key,()=>{
+    checkGroupDirectory(s);
+    const current=scope();
+    if(current.mode!==sc.mode||current.groupId!==sc.groupId||selected?.role!==role)throw Error('NOTE_SCOPE_CHANGED');
+   },()=>notes.listPage({...sc,cursor,size:10}));
+  }catch(error){if(!stillCurrent())return;notePageReady=null;$('notePageStatus').textContent='記事未更新，請重新整理重試。';throw error}
   if(!stillCurrent())return;void crmReadCache.put(cacheScope,{items:page.items});
  }
  if(!stillCurrent())return;
@@ -2201,7 +2215,7 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
  }
  taskFocused=!!focusItem;
  if(cloudView?.kind==='task')closeCloudRecord();
- const s=session(),root=$('tasksList');
+ const s=groupDirectoryCheckpoint(),root=$('tasksList');
  if(reset){taskPageIndex=0;taskCursors[taskStatus]=[null];taskPageData=null}
  $('taskOpenTab').classList.toggle('active',taskStatus==='OPEN');$('taskDoneTab').classList.toggle('active',taskStatus==='DONE');
  $('taskOpenTab').setAttribute('aria-pressed',String(taskStatus==='OPEN'&&!taskReviewOnly));$('taskDoneTab').setAttribute('aria-pressed',String(taskStatus==='DONE'&&!taskReviewOnly));
@@ -2209,7 +2223,7 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
  if(!TASK_RULES_ENABLED||!taskSelected){
   root.replaceChildren();root.append(mk('p',!taskSelected?'請先加入一個多人共用群組。':'目前無法讀取或發布任務，請聯絡管理員確認權限。'));return;
  }
- const taskGroupId=taskSelected.id,loadedStatus=taskStatus,loadedPageIndex=taskPageIndex;
+ const taskGroupId=taskSelected.id,loadedRole=taskSelected.role,loadedStatus=taskStatus,loadedPageIndex=taskPageIndex;
  const scopeKey=JSON.stringify([s.uid,s.epoch,taskGroupId,loadedStatus,loadedPageIndex,focusItem?.id||'']);
  if(root.dataset.readScope!==scopeKey){
   root.dataset.readScope=scopeKey;root.replaceChildren();taskHasMore=false;
@@ -2218,7 +2232,7 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
  }
  const pageStillCurrent=()=>taskListVisible()&&offlineTicket===taskOfflineTicket&&navigator.onLine&&
   uid===s.uid&&epoch===s.epoch&&auth?.currentUser?.uid===s.uid&&
-  taskSelected?.id===taskGroupId&&taskStatus===loadedStatus&&taskPageIndex===loadedPageIndex;
+  s.network===sharedNetworkEpoch&&s.revision===groupDirectoryRevision&&taskSelected?.id===taskGroupId&&taskSelected?.role===loadedRole&&taskStatus===loadedStatus&&taskPageIndex===loadedPageIndex;
  // TEST V3: emulator denial PASS and live extension readback PASS; actual writes subject to Firestore ACL.
  const canPublish=TASK_V3_RULES_ENABLED || ['ADMIN','EDITOR'].includes(taskSelected.role);
  $('taskPublish').disabled=!canPublish;
@@ -2237,8 +2251,12 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
  const priorAt=reuseExisting?taskPageData.at:null;
  const pageRequests=reuseExisting&&taskPageData.requests instanceof Map?taskPageData.requests:new Map();
  let page;
+ const cursor=taskCursors[loadedStatus][loadedPageIndex];
  try{page=focusItem?{items:[focusItem],cursor:null,hasMore:false}:
-  reuseExisting?taskPageData.page:await tasks.listPage(taskGroupId,{status:taskStatus,cursor:taskCursors[taskStatus][taskPageIndex],size:10});
+  reuseExisting?taskPageData.page:await shareWorkspacePage(JSON.stringify([s.uid,s.epoch,s.network,s.revision,loadedRole,'tasks',taskGroupId,loadedStatus,loadedPageIndex,cursor?.id??null]),()=>{
+   checkGroupDirectory(s);
+   if(!taskListVisible()||taskSelected?.id!==taskGroupId||taskSelected?.role!==loadedRole||taskStatus!==loadedStatus||taskPageIndex!==loadedPageIndex)throw Error('TASK_SCOPE_CHANGED');
+  },()=>tasks.listPage(taskGroupId,{status:loadedStatus,cursor,size:10}));
  }catch(error){if(!pageStillCurrent())return;$('taskPageStatus').textContent='任務未更新，請重新整理重試。';throw error}
  check(s);if(!pageStillCurrent())return;
  if(!reuseExisting)void crmReadCache.put(['tasks',taskGroupId,loadedStatus,focusItem?.id||loadedPageIndex],{items:page.items});
