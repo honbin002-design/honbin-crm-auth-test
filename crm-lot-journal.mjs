@@ -179,8 +179,8 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,onReady=()
  const $=id=>root.querySelector('#'+id),el=(tag,label)=>{const n=document.createElement(tag);if(label!==undefined)n.textContent=label;return n;};
  let kind='in',generation=0,rows=[],unsent=null,resolved=null,loading=false,saving=false,dirty=false,active=false;
  const start=$('lotFrom'),end=$('lotTo'),form=$('lotForm'),records=$('lotRows'),state=$('lotStatus');
- const field=id=>$(id).value.trim(),say=t=>{state.textContent=t;};
- const selector=$('lotFilterField'),keyword=$('lotFilterValue'),range=$('lotRange');
+ const field=id=>$(id).value.trim(),say=t=>{state.textContent=t;state.classList.toggle('lot-routine',t==='查詢完成。');};
+ const selector=$('lotFilterField'),keyword=$('lotFilterValue'),range=$('lotRange'),rangeFields=$('lotRangeFields'),pager=$('lotPager');
  const filter=()=>({by:selector.value,keyword:keyword.value.trim(),out:kind==='out'});
  const queryDays=()=>selector.value==='date'&&keyword.value?[keyword.value,keyword.value]:[start.value,end.value];
  let returnFocus=null;
@@ -189,7 +189,7 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,onReady=()
   keyword.type=day?'date':'search';if(previous!==keyword.type)keyword.value='';
   keyword.placeholder=({product:'輸入品號',lot:'輸入 Lot No',customer:'輸入客戶'})[selector.value]||(out?'客戶、品號或 Lot No':'品號或 Lot No');
   $('lotFilterLabel').textContent=day?kinds[kind].date:'關鍵字';
-  range.hidden=day;$('lotRangeHint').hidden=!day;
+  range.hidden=day;rangeFields.hidden=day||!range.open;
   const short=value=>value.slice(5).replace('-','/');
   $('lotRangeSummary').textContent=!dateValue(start.value)||!dateValue(end.value)?'查詢日期區間':start.value.slice(0,4)!==end.value.slice(0,4)
    ?'日期區間：'+start.value+' ～ '+end.value:'日期區間：'+short(start.value)+' ～ '+short(end.value);
@@ -271,23 +271,27 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,onReady=()
   $('lotCount').textContent=hits.length+' 筆符合｜已讀 '+rows.length+' 筆';
   const stats=$('lotTotals');stats.replaceChildren();
   for(const x of lotTotals(hits)){const r=el('li');r.append(el('strong',x.product),document.createTextNode('｜'+x.count+' 筆｜合計 '+x.quantity));stats.append(r);}
+  pager.hidden=hits.length<=50;
   if(!hits.length){$('lotPage').textContent='';$('lotPrev').disabled=$('lotNext').disabled=true;records.append(el('p',rows.length?'沒有符合條件的批號。':'這段日期沒有紀錄。'));return;}
   const t=el('table'),head=el('thead'),tr=el('tr'),body=el('tbody');
+  t.setAttribute('role','table');head.setAttribute('role','rowgroup');tr.setAttribute('role','row');body.setAttribute('role','rowgroup');
   const names=[kinds[kind].date,...(out?['客戶']:[]),'品號','數量','Lot No',...(canEdit()?['操作']:[])];
-  for(const name of names){const th=el('th',name);th.scope='col';tr.append(th);}head.append(tr);
+  for(const name of names){const th=el('th',name);th.scope='col';th.setAttribute('role','columnheader');tr.append(th);}head.append(tr);
   // Keep the browser responsive. Statistics cover every matching row, not just this page.
   let page=Math.min(Number($('lotPage').dataset.index||0),Math.ceil(hits.length/50)-1);
   $('lotPage').dataset.index=page;$('lotPage').textContent='第 '+(page+1)+'／'+Math.ceil(hits.length/50)+' 頁';
   $('lotPrev').disabled=page<=0;$('lotNext').disabled=(page+1)*50>=hits.length;
   for(const row of hits.slice(page*50,(page+1)*50)){
-   const line=el('tr');for(const v of [row.date,...(out?[row.customer]:[]),row.product,row.qty])line.append(el('td',v));
-   const lotCell=el('td');lotCell.append(el('div',row.lot));
+   const line=el('tr');line.setAttribute('role','row');
+   const cell=(key,val)=>{const n=el('td',val);n.dataset.col=key;n.setAttribute('role','cell');return n;};
+   for(const k of ['date',...(out?['customer']:[]),'product','qty'])line.append(cell(k,row[k]));
+   const lotCell=cell('lot');lotCell.append(el('div',row.lot));
    if(showMarks()){const status=el('span');status.className='lot-export-mark';visibleMarks.set(markKey(row),status);paintMark(status,exportMarks.get(markKey(row)));lotCell.append(status);}line.append(lotCell);
-   if(canEdit()){const q=el('td');q.append(button('編輯',trigger=>openForm(row,trigger)));line.append(q);}body.append(line);
+   if(canEdit()){const q=cell('actions');q.append(button('編輯',trigger=>openForm(row,trigger)));line.append(q);}body.append(line);
   }
   t.append(head,body);records.append(t);
  }
- function clearResults(){exportable=false;resetMarks();resetDrive();rows=[];visibleMarks.clear();records.replaceChildren();$('lotTotals').replaceChildren();$('lotCount').textContent='尚未查詢';$('lotPage').textContent='';$('lotPage').dataset.index=0;$('lotPrev').disabled=$('lotNext').disabled=true;}
+ function clearResults(){pager.hidden=true;exportable=false;resetMarks();resetDrive();rows=[];visibleMarks.clear();records.replaceChildren();$('lotTotals').replaceChildren();$('lotCount').textContent='尚未查詢';$('lotPage').textContent='';$('lotPage').dataset.index=0;$('lotPrev').disabled=$('lotNext').disabled=true;}
  function canDiscard(){return !dirty||confirm('這筆批號紀錄尚未儲存。確定離開輸入畫面？');}
  function closeForm({restore=false}={}){
   const trigger=returnFocus;returnFocus=null;
@@ -313,7 +317,7 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,onReady=()
   const g=++generation;loading=true;clearResults();$('lotFind').disabled=true;$('lotAdd').disabled=true;say('正在從伺服器查詢…');
   try{
    const result=await db.find(kind,from,to);if(!active||g!==generation)return;$('lotPage').dataset.index=page;
-   rows=result.rows;exportable=!result.unreadable.length&&rows.length>0;display();say(result.unreadable.length?'部分日期格式異常，未列入統計：'+result.unreadable.join('、'):'查詢完成。統計只含目前條件。');
+   rows=result.rows;exportable=!result.unreadable.length&&rows.length>0;display();say(result.unreadable.length?'部分日期格式異常，未列入統計：'+result.unreadable.join('、'):'查詢完成。');
   }catch(e){if(active&&g===generation)say(e.message||'讀取失敗，請重試。');}
   finally{if(g===generation){loading=false;$('lotFind').disabled=false;$('lotAdd').disabled=false;resetDrive();refreshMarks();}}
  }
@@ -328,7 +332,7 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,onReady=()
   if(out){const o=el('option','客戶');o.value='customer';selector.append(o);}
   $('lotCustomerWrap').hidden=!out;$('lotCustomer').required=out;renderFilter();
   $('lotAdd').hidden=!canEdit();$('lotAdd').disabled=saving;
-  $('lotRole').textContent=canEdit()?'鴻繽記事簿成員可查閱。':'你可以查閱與統計，這個帳號是唯讀。';
+  root.dataset.kind=kind;$('lotRole').hidden=canEdit();$('lotRole').textContent='唯讀｜可查詢與統計';
  }
  function select(next,initial){
   if(saving||!canDiscard())return false;
@@ -390,6 +394,7 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,onReady=()
   nextMarkPage='';resetDrive();$('lotPage').dataset.index=0;
   if(!loading)display();
  }
+ range.ontoggle=renderFilter;
  selector.onchange=()=>{renderFilter();updateFilter();};keyword.oninput=updateFilter;
  start.onchange=end.onchange=renderFilter;
  for(const [id,delta] of [['lotPrev',-1],['lotNext',1]])$(id).onclick=()=>{
@@ -401,7 +406,8 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,onReady=()
    onReady();return select(initial?.kind||'in',initial);
   },
   active:()=>active,
-  busy:()=>saving,
+  busy:()=>saving||driveSending,
+  canNavigate:()=>!saving&&!driveSending&&canDiscard(),
   close(){active=false;generation++;root.hidden=true;closeForm();selector.value='all';keyword.value='';range.open=false;renderFilter();clearResults();say('');}
  };
 }
