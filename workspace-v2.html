@@ -290,9 +290,26 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
 #lotJournalPanel .lot-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
 #lotJournalPanel .lot-tabs button{min-width:0;margin:0;line-height:1.2}
 #lotJournalPanel .lot-tabs button[aria-pressed=true]{background:#1e5184;color:#fff}
-#lotJournalPanel .lot-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 6px}
+#lotJournalPanel .lot-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px}
+#lotJournalPanel .lot-grid label{margin:3px 0 0}
+#lotJournalPanel #lotForm h3{margin:7px 0 5px}
+#lotJournalPanel .lot-editor-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 0 3px}
+#lotJournalPanel .lot-editor-actions:has(#lotDelete:not([hidden])){grid-template-columns:repeat(3,minmax(0,1fr))}
+#lotJournalPanel .lot-editor-actions button{min-width:0;margin:0;padding:5px}
+#lotJournalPanel #lotDelete{color:#992d36;background:#fff1f2;border:1px solid #e4acb1}
+#lotJournalPanel.lot-form-open :is(.lot-tabs,#lotRole,#lotBrowseControls,#lotBrowseResults){display:none}
+#lotJournalPanel #lotRange{margin-top:2px}
+#lotJournalPanel #lotRange summary{min-height:44px}
+#lotJournalPanel #lotRangeHint{margin:0 0 3px}
+#lotJournalPanel #lotStatus:empty{display:none}
+#lotJournalPanel #lotBrowseControls>.lot-grid:has(input[type=date]){grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+@media(max-width:480px){#lotJournalPanel #lotRange .lot-grid{grid-template-columns:1fr}}
+@media(max-width:360px){#lotJournalPanel #lotBrowseControls>.lot-grid:has(input[type=date]){grid-template-columns:1fr}}
 #lotJournalPanel .lot-grid>*{min-width:0}
-#lotJournalPanel input{width:100%;min-width:0;font-size:16px;min-height:44px}
+#lotJournalPanel :is(input,select){display:block;width:100%;max-width:100%;min-width:0;font-size:16px;min-height:44px}
+#lotJournalPanel input[type=date]{appearance:none;-webkit-appearance:none;text-align:start}
+#lotJournalPanel input[type=date]::-webkit-date-and-time-value{text-align:start;min-width:0}
+#lotJournalPanel input[readonly]{background:#edf2f8}
 #lotJournalPanel .lot-span{grid-column:1/-1}
 #lotJournalPanel .lot-results{max-width:100%;overflow:auto;scrollbar-width:thin}
 #lotJournalPanel :is(#lotDriveRows,#lotTotals) li{overflow-wrap:anywhere}
@@ -369,31 +386,37 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <div class="lot-heading"><button id="lotBack" type="button" class="alt">‹ 返回記事</button><h2 id="lotTitle">進貨 Lot 紀錄</h2></div>
   <p id="lotRole" class="hint"></p>
   <div class="lot-tabs" aria-label="批號紀錄類別"><button id="lotIn" type="button" class="alt" aria-pressed="true">進貨 Lot 紀錄</button><button id="lotOut" type="button" class="alt" aria-pressed="false">出貨 Lot 紀錄</button></div>
-  <div class="lot-grid">
-   <label>開始日期<input id="lotFrom" type="date"></label><label>結束日期<input id="lotTo" type="date"></label>
-   <label><span id="lotFilterProductLabel">進貨品號</span><input id="lotFilterProduct" type="search" maxlength="100"></label>
-   <label>Lot No<input id="lotFilterNumber" type="search" maxlength="120"></label>
-   <label id="lotFilterCustomerWrap" class="lot-span" hidden>客戶<input id="lotFilterCustomer" type="search" maxlength="120"></label>
+  <div id="lotBrowseControls">
+   <div class="lot-grid">
+    <label>查詢依據<select id="lotFilterField"><option value="all">全部</option><option value="product">品號</option><option value="lot">Lot No</option><option value="date">日期</option></select></label>
+    <label><span id="lotFilterLabel">關鍵字</span><input id="lotFilterValue" type="search" maxlength="120" autocomplete="off" placeholder="輸入品號或 Lot No" enterkeyhint="search"></label>
+   </div>
+   <details id="lotRange"><summary id="lotRangeSummary">查詢日期區間</summary><div class="lot-grid">
+    <label>開始日期<input id="lotFrom" type="date"></label><label>結束日期<input id="lotTo" type="date"></label>
+   </div></details>
+   <p id="lotRangeHint" class="hint" hidden>選日期後按「查詢」。</p>
+   <div class="lot-actions"><button id="lotFind" type="button" class="alt">查詢</button><button id="lotAdd" type="button" hidden>＋ 新增紀錄</button></div>
   </div>
-  <div class="lot-actions"><button id="lotFind" type="button" class="alt">查詢</button><button id="lotAdd" type="button" hidden>＋ 新增紀錄</button></div>
   <form id="lotForm" hidden>
    <h3 id="lotFormTitle"></h3>
    <div class="lot-grid">
-    <label><span id="lotDateLabel">進貨日期</span><input type="date" id="lotDate" required></label>
-    <label><span id="lotProductLabel">進貨品號</span><input id="lotProduct" type="text" maxlength="100" required></label>
+    <label class="lot-span"><span id="lotDateLabel">進貨日期</span><input type="date" id="lotDate" required></label>
+    <label class="lot-span"><span id="lotProductLabel">進貨品號</span><input id="lotProduct" type="text" maxlength="100" required></label>
     <label id="lotCustomerWrap" class="lot-span" hidden>客戶<input id="lotCustomer" maxlength="120"></label>
     <label>數量<input id="lotQty" inputmode="decimal" maxlength="16" required></label><label>Lot No<input id="lotNumber" maxlength="120" required></label>
    </div>
-   <div class="lot-actions"><button id="lotCancel" type="button" class="alt">取消</button><button id="lotSave" type="submit">儲存紀錄</button></div>
+   <div class="lot-editor-actions"><button id="lotCancel" type="button" class="alt">取消</button><button id="lotSave" type="submit">儲存紀錄</button><button id="lotDelete" type="button" hidden>刪除此筆</button></div>
   </form>
+  <p id="lotStatus" role="status" aria-live="polite"></p>
+  <div id="lotBrowseResults">
   <div id="lotDriveExport" role="region" hidden aria-label="匯出目前篩選結果">
    <div class="lot-actions"><button id="lotDrivePreview" class="alt" type="button">匯出</button><button id="lotDriveCheckMarks" class="alt" type="button" hidden>更新匯出標記</button><button id="lotDriveConfirm" type="button" hidden>確認</button><button id="lotDriveCancel" class="alt" type="button" hidden>取消</button></div>
    <p id="lotDriveStatus" role="status"></p><p id="lotDriveMarksStatus" class="hint" role="status"></p><ol id="lotDriveRows" hidden></ol>
   </div>
-  <p id="lotStatus" role="status" aria-live="polite"></p>
   <p id="lotCount" class="hint"></p><div id="lotRows" class="lot-results"></div>
   <div class="lot-actions"><button id="lotPrev" type="button" class="alt" disabled>上一頁</button><span id="lotPage"></span><button id="lotNext" type="button" class="alt" disabled>下一頁</button></div>
   <details><summary>查看符合條件的統計（依品號）</summary><ul id="lotTotals"></ul></details>
+  </div>
  </section>
  </section>
  <section class="panel" id="localPrivateNotesPanel" hidden aria-label="本機私人記事">
@@ -1938,7 +1961,7 @@ async function openLotJournal(deepId=null){
  const seq=++lotLaunch,checkpoint=groupDirectoryCheckpoint(),gid=selected.id;
  try{
   if(!$('noteEditor').hidden&&!await saveDraft())return;
-  if(!lotLoading)lotLoading=import('./crm-lot-journal.mjs?v=20261208-lotpage1').catch(e=>{lotLoading=null;throw e;});
+  if(!lotLoading)lotLoading=import('./crm-lot-journal.mjs?v=20261208-lotcompact2').catch(e=>{lotLoading=null;throw e;});
   const m=await lotLoading;if(seq!==lotLaunch||selected?.id!==gid)return;checkGroupDirectory(checkpoint);
   if(lastAppTab!=='Notes'||!m.isLotNotebook(selected))return;
   const initial=deepId?m.lotDocument(deepId):null;
