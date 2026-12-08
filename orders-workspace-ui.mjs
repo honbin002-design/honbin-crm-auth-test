@@ -562,6 +562,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
     else await newOrder();
    }
    if(!live(check)||group!==groupId)return;
+   orderServerPages.clear();
    if(quickContext){const done=quickDone;stopQuickLookups();quickContext=null;quickDone=null;container.classList.remove('show-order-quick');applyQuickOrderUI();clearView();done?.('saved');return;}
    await load(true);showStatus('訂貨已儲存，異動紀錄已寫入。');
   }catch(error){if(live(check))showStatus('儲存失敗：'+String(error?.code||error?.message||error),true)}
