@@ -1401,7 +1401,16 @@ let noteReadGeneration=0;const pendingNotePages=new Map();
 async function loadNotes({reset=true}={}){
  if(cloudView?.kind==='note')closeCloudRecord();
  focusedNote=false;$('returnToSharedList').hidden=true;
- const readGeneration=++noteReadGeneration,s=session(),sc=scope();if(sc.mode==='PRIVATE'){items=[];$('notesList').replaceChildren();return}if(sc.mode==='SHARED'&&!selected){$('notesList').textContent='尚未加入共用記事簿。';return}
+ const readGeneration=++noteReadGeneration,s=session(),sc=scope();
+ const notesRoot=$('notesList');
+ const scopeKey=JSON.stringify([s.uid,s.epoch,sc.mode,sc.groupId||'',navigator.onLine]);
+ if(notesRoot.dataset.readScope!==scopeKey){
+  notesRoot.dataset.readScope=scopeKey;
+  items=[];notesRoot.replaceChildren();noteHasMore=false;
+  $('notePrev').disabled=true;$('noteNext').disabled=true;
+  $('notePageStatus').textContent='正在讀取記事……';
+ }
+ if(sc.mode==='PRIVATE'){items=[];$('notesList').replaceChildren();return}if(sc.mode==='SHARED'&&!selected){$('notesList').textContent='尚未加入共用記事簿。';$('notePageStatus').textContent='';return}
  if(reset){notePageIndex=0;noteCursors=[null]}
  const loadIndex=notePageIndex,cursor=noteCursors[loadIndex];
  const cacheScope=['notes',sc.mode,sc.groupId||'',loadIndex];
@@ -1432,7 +1441,8 @@ async function loadNotes({reset=true}={}){
    flight=Promise.resolve().then(()=>notes.listPage({...sc,cursor,size:10})).finally(()=>pendingNotePages.delete(key));
    pendingNotePages.set(key,flight);
   }
-  page=await flight;if(!stillCurrent())return;void crmReadCache.put(cacheScope,{items:page.items});
+  try{page=await flight}catch(error){if(stillCurrent())$('notePageStatus').textContent='記事未更新，請重新整理重試。';throw error}
+  if(!stillCurrent())return;void crmReadCache.put(cacheScope,{items:page.items});
  }
  if(!stillCurrent())return;
  const all=page.items;noteHasMore=page.hasMore;noteCursors[loadIndex+1]=page.cursor;
@@ -1618,7 +1628,7 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
   const valid=()=>offlineTicket===taskOfflineTicket&&!navigator.onLine&&auth?.currentUser?.uid===account&&uid===account&&epoch===revision&&taskSelected?.id===group&&taskStatus===status&&taskPageIndex===index;
   if(!account||auth?.currentUser?.uid!==account)return;
   const root=$('tasksList'),message=$('taskPageStatus');
-  root.replaceChildren();message.textContent='正在查看這批本機任務…';
+  root.dataset.readScope='';root.replaceChildren();message.textContent='正在查看這批本機任務…';
   $('taskPublish').disabled=true;$('toggleTaskForm').hidden=true;
   $('taskPrev').disabled=index===0;$('taskNext').disabled=true;
   $('taskOpenTab').classList.toggle('active',status==='OPEN');$('taskDoneTab').classList.toggle('active',status==='DONE');
@@ -1656,7 +1666,15 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
   root.replaceChildren();root.append(mk('p',!taskSelected?'請先加入一個多人共用群組。':'目前無法讀取或發布任務，請聯絡管理員確認權限。'));return;
  }
  const taskGroupId=taskSelected.id,loadedStatus=taskStatus,loadedPageIndex=taskPageIndex;
- const pageStillCurrent=()=>taskSelected?.id===taskGroupId&&taskStatus===loadedStatus&&taskPageIndex===loadedPageIndex;
+ const scopeKey=JSON.stringify([s.uid,s.epoch,taskGroupId,loadedStatus,loadedPageIndex,focusItem?.id||'']);
+ if(root.dataset.readScope!==scopeKey){
+  root.dataset.readScope=scopeKey;root.replaceChildren();taskHasMore=false;
+  $('taskPrev').disabled=true;$('taskNext').disabled=true;
+  $('taskPageStatus').textContent='正在讀取任務……';
+ }
+ const pageStillCurrent=()=>offlineTicket===taskOfflineTicket&&navigator.onLine&&
+  uid===s.uid&&epoch===s.epoch&&auth?.currentUser?.uid===s.uid&&
+  taskSelected?.id===taskGroupId&&taskStatus===loadedStatus&&taskPageIndex===loadedPageIndex;
  // TEST V3: emulator denial PASS and live extension readback PASS; actual writes subject to Firestore ACL.
  const canPublish=TASK_V3_RULES_ENABLED || ['ADMIN','EDITOR'].includes(taskSelected.role);
  $('taskPublish').disabled=!canPublish;
@@ -1664,8 +1682,9 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
  if(!canPublish)setTaskForm(false);
  ensureTaskAssigneeChoices();
  if(!$('taskForm').hidden&&canPublish)void refreshTaskAssignees().catch(()=>{});
- if(taskSelected.role!=='ADMIN')
-  $('taskScopeHint').textContent+='｜非管理員可發布給自己或所有成員；指定其他成員請由管理員操作。';
+ const scopeHint=$('taskScopeHint'),publishHint='｜非管理員可發布給自己或所有成員；指定其他成員請由管理員操作。';
+ if(taskSelected.role!=='ADMIN'&&!scopeHint.textContent.endsWith(publishHint))
+  scopeHint.textContent+=publishHint;
  let verifiedRoster=null;
  if(ownerMembers&&taskSelected.role==='ADMIN')try{verifiedRoster=await verifiedTaskRoster(taskGroupId);check(s);}catch{check(s);}
  if(!pageStillCurrent())return;
@@ -1673,17 +1692,13 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
   taskPageData.groupId===taskGroupId&&taskPageData.status===taskStatus&&taskPageData.index===taskPageIndex;
  const priorAt=reuseExisting?taskPageData.at:null;
  const pageRequests=reuseExisting&&taskPageData.requests instanceof Map?taskPageData.requests:new Map();
- const page=focusItem?{items:[focusItem],cursor:null,hasMore:false}:
-  reuseExisting?taskPageData.page:await tasks.listPage(taskGroupId,{status:taskStatus,cursor:taskCursors[taskStatus][taskPageIndex],size:10});check(s);
- if(!pageStillCurrent())return;
+ let page;
+ try{page=focusItem?{items:[focusItem],cursor:null,hasMore:false}:
+  reuseExisting?taskPageData.page:await tasks.listPage(taskGroupId,{status:taskStatus,cursor:taskCursors[taskStatus][taskPageIndex],size:10});
+ }catch(error){if(pageStillCurrent())$('taskPageStatus').textContent='任務未更新，請重新整理重試。';throw error}
+ check(s);if(!pageStillCurrent())return;
  if(!reuseExisting)void crmReadCache.put(['tasks',taskGroupId,loadedStatus,focusItem?.id||loadedPageIndex],{items:page.items});
- root.replaceChildren();
- taskPageData=focusItem?null:{uid,epoch,groupId:taskGroupId,status:taskStatus,index:taskPageIndex,page,requests:pageRequests,at:priorAt??Date.now()};
- taskHasMore=page.hasMore;taskCursors[taskStatus][taskPageIndex+1]=page.cursor;
- $('taskPrev').disabled=!!focusItem||taskPageIndex===0;$('taskNext').disabled=!!focusItem||!taskHasMore;
- $('taskPageStatus').textContent=focusItem?'通知指定任務｜返回列表請點上方狀態頁籤':
-  (taskStatus==='OPEN'?'進行中':'已完成')+'｜第 '+(taskPageIndex+1)+' 批｜每批最多 10 筆';
- $('taskFilterSummary').hidden=true;
+ const nextRender=document.createDocumentFragment();
  const fieldIndex=new Map();
  const categories=[
   {key:'pending',label:'延期待審'},
@@ -1700,11 +1715,15 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
   const section=mk('section');section.className='task-section';
   section.dataset.category=category.key;
   section.append(mk('h3',category.label+'（'+matching.length+'）'));
-  root.append(section);sections.set(category.key,section);
+  nextRender.append(section);sections.set(category.key,section);
  }
+ // Resolve each participant once for this render, including shared cards.
+ const renderNames=new Map();
  async function displayName(id){
   if(!id)return '所有成員';
-  const name=await nicknameFor(id).catch(()=>'');check(s);
+  let pending=renderNames.get(id);
+  if(!pending){pending=Promise.resolve().then(()=>nicknameFor(id)).catch(()=>'');renderNames.set(id,pending);}
+  const name=await pending;check(s);
   if(id===uid){
    const email=auth?.currentUser?.email||'';
    return name?(email?name+'（'+email+'）':name):(email||'本人（UID '+id.slice(0,8)+'…）');
@@ -1719,8 +1738,9 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
   if(!pageStillCurrent())return;
   fieldIndex.set(item.id,{publisher,executor,content:item.title+' '+(item.description||'')+' '+(item.completionReply||'')});
  }
- if(!page.items.length)root.append(mk('p','目前批次沒有任務。'));
+ if(!page.items.length)nextRender.append(mk('p','目前批次沒有任務。'));
  for(const item of page.items){
+  if(!pageStillCurrent())return;
   const category=taskCategory(item),box=mk('article');box.className='task-card';box.dataset.taskId=item.id;box.dataset.category=category;
   const done=item.status==='DONE',detail=mk('div'),body=detail;
   let openTaskHistory=()=>{};
@@ -1796,6 +1816,7 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
     // not the task assignee or the current viewer. Open-to-all tasks can
     // be extended by any ACTIVE member, so these identities may differ.
     try{
+     if(!pageStillCurrent())return;
      const requestKey=JSON.stringify([item.id,item.extensionPendingId]);
      const requests=pageRequests.has(requestKey)?pageRequests.get(requestKey):await extensions.list({groupId:taskGroupId,taskId:item.id});check(s);
      pageRequests.set(requestKey,requests);
@@ -1927,8 +1948,16 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
    }
   }
   box.append(detail);
-  (sections.get(taskCategory(item))||root).append(box);
+  (sections.get(taskCategory(item))||nextRender).append(box);
  }
+ if(!pageStillCurrent())return;
+ taskPageData=focusItem?null:{uid,epoch,groupId:taskGroupId,status:taskStatus,index:taskPageIndex,page,requests:pageRequests,at:priorAt??Date.now()};
+ taskHasMore=page.hasMore;taskCursors[taskStatus][taskPageIndex+1]=page.cursor;
+ $('taskPrev').disabled=!!focusItem||taskPageIndex===0;$('taskNext').disabled=!!focusItem||!taskHasMore;
+ $('taskPageStatus').textContent=focusItem?'通知指定任務｜返回列表請點上方狀態頁籤':
+  (taskStatus==='OPEN'?'進行中':'已完成')+'｜第 '+(taskPageIndex+1)+' 批｜每批最多 10 筆';
+ $('taskFilterSummary').hidden=true;
+ root.replaceChildren(nextRender);
  filterLoadedTasks();
 }
 $('verifyTaskV3Read').onclick=()=>run(async()=>{
