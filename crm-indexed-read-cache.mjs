@@ -22,11 +22,34 @@ export function createIndexedReadCache({indexedDB,currentUid,now=Date.now,maxAge
   });
  }
  const fresh=(x,uid)=>x&&x.uid===uid&&Number.isFinite(x.at)&&now()-x.at<=maxAge&&x.at<=now();
- async function list(){
+ async function selectedRows(uid,kinds){
+  const db=await open();if(currentUid()!==uid)return [];
+  return new Promise((resolve,reject)=>{
+   const t=db.transaction('snapshots','readonly'),store=t.objectStore('snapshots'),index=store.index('account'),rows=[];
+   const keys=typeof index.getAllKeys==='function'?index.getAllKeys(uid):null;
+   if(!keys){
+    const r=index.getAll(uid);r.onsuccess=()=>{rows.push(...r.result);};
+   }else keys.onsuccess=()=>{
+    if(currentUid()!==uid)return;
+    for(const key of keys.result){
+     if(!Array.isArray(key)||key[0]!==uid)continue;
+     try{
+      const scope=JSON.parse(key[1]);if(!scopeOK(scope)||!kinds.has(scope[0]))continue;
+      const r=store.get(key);r.onsuccess=()=>{if(r.result)rows.push(r.result);};
+     }catch{}
+    }
+   };
+   t.oncomplete=()=>resolve(rows);t.onabort=()=>reject(t.error||Error('CACHE_ABORT'));t.onerror=()=>reject(t.error);
+  });
+ }
+ async function list(kinds=null){
   const uid=currentUid();if(!uid)return [];
+  const chosen=Array.isArray(kinds)?new Set(kinds):null;
+  if(chosen&&!chosen.size)return [];
   try{
-   const rows=await tx('readonly',s=>s.index('account').getAll(uid));if(currentUid()!==uid)return [];
-   return rows.filter(x=>fresh(x,uid)).flatMap(x=>{try{const scope=JSON.parse(x.scope);return scopeOK(scope)?[{...x,scope}]:[];}catch{return [];}})
+   const rows=chosen?await selectedRows(uid,chosen):await tx('readonly',s=>s.index('account').getAll(uid));
+   if(currentUid()!==uid)return [];
+   return rows.filter(x=>fresh(x,uid)).flatMap(x=>{try{const scope=JSON.parse(x.scope);return scopeOK(scope)&&(!chosen||chosen.has(scope[0]))?[{...x,scope}]:[];}catch{return [];}})
     .sort((a,b)=>b.at-a.at);
   }catch{return []}
  }
@@ -73,11 +96,12 @@ export function createIndexedReadCache({indexedDB,currentUid,now=Date.now,maxAge
 export function migratingReadCache({primary,legacy,currentUid}){
  async function get(scope){const uid=currentUid();if(!uid)return null;const hit=await primary.get(scope);if(currentUid()!==uid)return null;const old=legacy.get(scope);if(hit&&(!old||old.uid!==uid||hit.at>=old.at))return hit;if(!old||old.uid!==uid)return null;await primary.put(scope,old.value,old.at);return currentUid()===uid?old:null}
  async function put(scope,value){const uid=currentUid();if(!uid)return false;const ok=await primary.put(scope,value);if(currentUid()!==uid)return false;return ok||legacy.put(scope,value)}
- async function list(){
+ async function list(kinds=null){
   const uid=currentUid();if(!uid)return [];
-  const p=await primary.list();if(currentUid()!==uid)return [];
+  const p=await primary.list(kinds);if(currentUid()!==uid)return [];
+  const chosen=Array.isArray(kinds)?new Set(kinds):null;
   const rows=new Map(p.map(x=>[JSON.stringify(x.scope),x]));
-  for(const x of legacy.list()){const key=JSON.stringify(x.scope),old=rows.get(key);if(!old||x.at>old.at)rows.set(key,x);}
+  for(const x of legacy.list(kinds)){if(x.uid!==uid||!scopeOK(x.scope)||chosen&&!chosen.has(x.scope[0]))continue;const key=JSON.stringify(x.scope),old=rows.get(key);if(!old||x.at>old.at)rows.set(key,x);}
   return [...rows.values()].sort((a,b)=>b.at-a.at);
  }
  async function update(scope,merge,validate){
