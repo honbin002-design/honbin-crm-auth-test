@@ -269,11 +269,15 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
 #app .daily-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:4px 0}
 #app .daily-filters button{min-height:44px;padding:4px;border-radius:8px}
 #app .daily-filters button[aria-pressed=false]{background:#e7eefb;color:#235088}
-#app .compact-group-row:has(.work-more){grid-template-columns:minmax(0,1fr) 44px!important}
-#app .work-more{position:relative;min-width:44px}
-#app .work-more summary{display:grid;place-items:center;min-height:44px;list-style:none;border-radius:8px;background:#e7eefb;color:#235088;font-size:21px;cursor:pointer}
-#app .work-more>div{z-index:5;position:absolute;right:0;background:#fff;min-width:126px;border:1px solid #cad8ea;border-radius:8px;padding:3px}
-#app .work-more>div>button{width:100%;min-height:44px;white-space:nowrap}
+#app .compact-group-row:has(.work-more){grid-template-columns:minmax(0,1fr) var(--daily-control)!important}
+#app .work-more{position:relative;min-width:var(--daily-control)}
+#app .work-more>summary{display:grid;place-items:center;min-height:var(--daily-control);list-style:none;border-radius:8px;background:#e7eefb;color:#235088;font-size:21px;cursor:pointer}
+#app .work-more>summary::-webkit-details-marker{display:none}
+#app .work-more[open]>div{z-index:5;position:absolute;inset-inline-end:0;background:#fff;width:min(13rem,calc(100vw - 24px));border:1px solid #cad8ea;border-radius:8px;padding:3px}
+#app .work-more:not([open])>div{display:none}
+#app .work-more>div>button{width:100%;min-height:var(--daily-control);white-space:normal;overflow-wrap:anywhere}
+#notebookFullName{display:block;margin:1px 5px 4px;color:#43566d;font-size:.88rem;line-height:1.3;overflow-wrap:anywhere}
+#notebookFullName:empty{display:none}
 #app #tasksPanel .list-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
 #app #tasksPanel #taskReviewTab[aria-pressed=true]{background:#205a9a;color:#fff}
 </style>
@@ -320,7 +324,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <div class="panel compact-note-scope"><div hidden>
    <button type="button" id="privateNotes" class="alt" hidden>私人記事（本機）</button><button type="button" id="sharedNotes" hidden>共用記事</button></div>
    <div id="groupWrap" hidden>
-  <div class="compact-group-row"><select id="group" aria-label="共用記事簿"></select><details id="notebookOptions" class="work-more"><summary aria-label="記事簿管理">⋯</summary><div><button class="alt" id="toggleNotebookCreate" type="button">新增記事簿</button><button class="alt" id="retireNotebook" type="button" hidden>停用記事簿</button></div></details></div><p class="hint" id="role"></p>
+  <div class="compact-group-row"><select id="group" aria-label="共用記事簿"></select><details id="notebookOptions" class="work-more"><summary aria-label="記事簿管理">⋯</summary><div><span id="notebookFullName"></span><button class="alt" id="toggleNotebookCreate" type="button">新增記事簿</button><button class="alt" id="retireNotebook" type="button" hidden>停用記事簿</button></div></details></div><p class="hint" id="role"></p>
   <form id="notebookCreateForm" hidden><label for="newNotebookName">記事簿名稱</label><input id="newNotebookName" maxlength="120" required placeholder="記事簿名稱"><div class="row"><button id="createNotebook" type="submit">建立記事簿</button><button id="cancelNotebookCreate" class="alt" type="button">取消</button></div></form>
   
   <p id="notebookActionStatus" class="hint" role="status" aria-live="polite"></p>
@@ -785,6 +789,7 @@ function resumeTaskTabRead(){
  });
 }
 function tab(name,{skipTaskLoad=false,skipNoteLoad=false,skipGroupRead=false,fromNotification=false,groupListReady=false}={}){
+ if(name!=='Notes')$('notebookOptions').open=false;
  if(name!=='Tasks'||skipTaskLoad||fromNotification)pendingTaskTabRead=null;
  if(name!=='Notes'||skipNoteLoad||fromNotification){pendingNoteTabRead=null;if(name!=='Notes')++noteReadGeneration;}
  if(localPrivateMode){localPrivateMode=false;localPrivate.hide();}
@@ -1633,17 +1638,17 @@ async function loadNotes({reset=true,visibleOnly=false}={}){
  return true;
 }
 // Delegated once, including taps on empty space or other note menus.
-function dismissNoteCardMenus(event){
+function dismissNotebookMenus(event){
  const keyboard=event.type==='keydown';
  if(keyboard&&event.key!=='Escape')return;
- for(const menu of $('notesList').querySelectorAll('.note-card-menu[open]')){
+ for(const menu of $('notesPanel').querySelectorAll(':is(.note-card-menu,.work-more)[open]')){
   if(!keyboard&&menu.contains(event.target))continue;
   menu.open=false;
   if(keyboard&&menu.contains(document.activeElement)){menu.querySelector('summary')?.focus();event.preventDefault()}
  }
 }
-document.addEventListener('pointerdown',dismissNoteCardMenus,true);
-document.addEventListener('keydown',dismissNoteCardMenus);
+document.addEventListener('pointerdown',dismissNotebookMenus,true);
+document.addEventListener('keydown',dismissNotebookMenus);
 function renderNotes(){
  const term=$('search').value.trim().toLowerCase(),root=$('notesList');
  const mode=$('mode').value,online=navigator.onLine,showDelete=online&&(mode==='PRIVATE'||selected?.role==='ADMIN');
@@ -1725,7 +1730,7 @@ async function openPushDeepLink(){
   if(!snap.exists()||snap.data().deleted){say('通知指定的記事已不存在或目前無法讀取。');return false}
   selected=group;$('mode').value='SHARED';$('groupWrap').hidden=false;
   $('privateNotes').classList.remove('active');$('sharedNotes').classList.add('active');
-  $('group').value=group.id;$('role').textContent='目前身分：'+notebookRoleLabel(group.role);
+  $('group').value=group.id;showNotebookScope(group);
   $('search').value='';tab('Notes',{fromNotification:true});focusedNote=true;items=[{id:snap.id,...snap.data()}];
   $('notePrev').disabled=true;$('noteNext').disabled=true;
   $('returnToSharedList').hidden=false;$('notePageStatus').textContent='通知指定記事';
@@ -1739,6 +1744,10 @@ async function openPushDeepLink(){
  }
  return true;
 }
+function showNotebookScope(group){
+ $('notebookFullName').textContent=group?.name||'';
+ $('role').textContent=group?'目前身分：'+notebookRoleLabel(group.role):'尚未加入共用記事簿。';
+}
 let groupReadFlight=null;
 async function loadGroups(verified){
  const s=session();let flight=groupReadFlight;if(!Array.isArray(verified)&&(!flight||flight.uid!==s.uid||flight.epoch!==s.epoch)){flight={...s,promise:Promise.resolve().then(()=>groups.listGroupsFromServer())};groupReadFlight=flight;const clear=()=>{if(groupReadFlight===flight)groupReadFlight=null};flight.promise.then(clear,clear)}const all=Array.isArray(verified)?verified:await flight.promise;check(s);groupItems=all;workspaceGroupListsAt={...s,at:Date.now()};
@@ -1747,7 +1756,7 @@ async function loadGroups(verified){
  const select=$('group');select.replaceChildren();
  for(const g of all){const o=mk('option',g.name);o.value=g.id;select.append(o)}
  if(selected)select.value=selected.id;
- $('role').textContent=selected?'目前身分：'+notebookRoleLabel(selected.role):'尚未加入共用記事簿。';
+ showNotebookScope(selected);
  taskSelected=all.find(g=>g.id===taskSelected?.id)||all.find(g=>g.id===readDefaultNotebook(localStorage,uid,'tasks'))||all[0]||null;
  const taskGroup=$('taskGroup');taskGroup.replaceChildren();
  for(const g of all){const opt=mk('option',g.name);opt.value=g.id;taskGroup.append(opt)}
@@ -2410,7 +2419,7 @@ async function loadReceivedInvitations(){
     $('mode').value='SHARED';$('groupWrap').hidden=false;
     $('privateNotes').classList.remove('active');$('sharedNotes').classList.add('active');
     $('group').value=joined.id;
-    $('role').textContent='目前身分：'+notebookRoleLabel(joined.role);
+    showNotebookScope(joined);
     clearEditor();tab('Notes');await loadNotes();check(checkpoint);
     inviteLoaded=false;ownerLoadDone=false;
     say('已成功加入共用記事簿「'+joined.name+'」，可以查看記事與任務。');
@@ -2880,7 +2889,7 @@ async function changeNoteMode(mode){
  $('mode').value=mode;
  $('privateNotes').classList.toggle('active',mode==='PRIVATE');
  $('sharedNotes').classList.toggle('active',mode==='SHARED');
- $('groupWrap').hidden=mode!=='SHARED';
+ $('groupWrap').hidden=mode!=='SHARED';$('notebookOptions').open=false;
  await runCachedRead(async()=>{await reload();say(mode==='PRIVATE'?'已切換私人記事。':'已切換共用記事。')});
 }
 $('privateNotes').onclick=openLocalPrivate;
@@ -2888,6 +2897,7 @@ $('sharedNotes').onclick=()=>changeNoteMode('SHARED');
 $('returnToSharedList').onclick=()=>runCachedRead(reload);
 $('group').onchange=()=>runCachedRead(async()=>{
  selected=groupItems.find(x=>x.id===$('group').value)||null;
+ showNotebookScope(selected);
  await reload();say('已切換共用記事簿。');
 });
 $('toggleNotebookCreate').onclick=()=>{
@@ -2897,6 +2907,7 @@ $('toggleNotebookCreate').onclick=()=>{
 };
 $('cancelNotebookCreate').onclick=()=>{
  $('notebookCreateForm').hidden=true;$('newNotebookName').value='';
+ $('notebookOptions').querySelector('summary')?.focus();
 };
 $('notebookCreateForm').onsubmit=event=>{
  event.preventDefault();void run(async()=>{
@@ -3296,7 +3307,7 @@ async function start(){
   $('ownerManagement').hidden=true;$('ownerMembers').replaceChildren();$('rulesOwnerLink').hidden=true;
   // Device/notification ACL probes are owner-only diagnostics, never public settings.
   $('liveRulesReadOnly').hidden=true;$('liveDenialReadOnly').hidden=true;$('pushWriteProbe').hidden=true;
-  closeCloudRecord(false);availableNoteDraft=null;$('resumeNoteDraft').hidden=true;$('deleteNoteDraft').hidden=true;
+  closeCloudRecord(false);$('notebookFullName').textContent='';availableNoteDraft=null;$('resumeNoteDraft').hidden=true;$('deleteNoteDraft').hidden=true;
   $('notesList').replaceChildren();$('tasksList').replaceChildren();
   $('defaultNotebookPanel').hidden=true;
   items=[];selected=null;taskSelected=null;groupItems=[];clearEditor();
