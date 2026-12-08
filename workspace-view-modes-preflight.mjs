@@ -27,7 +27,7 @@ const frames=new Map();let nextFrame=0;
 const flushPaint=()=>{for(let i=0;frames.size&&i<24;i++){const pending=[...frames];for(const [id,f] of pending){if(frames.delete(id))f();}}assert.equal(frames.size,0)};
 const sandbox={$,window,uid:'synthetic',epoch:1,auth:{currentUser:{uid:'synthetic'}},performance:{now:()=>0},closeNotebookMenus:()=>{},noteEditOrigin:null,photoLine,attachmentLine,offlineAttachments,globalRecordOrigin:false,authenticated:true,navigator:{onLine:true},scope:()=>({mode:'PRIVATE'}),document:{createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('fragment'),documentElement:{classList:{contains:()=>false}}},location:{origin:'https://synthetic.test'},
  requestAnimationFrame:f=>{frames.set(++nextFrame,f);return nextFrame;},cancelAnimationFrame:id=>frames.delete(id),mk:(tag,text='')=>Object.assign(new Element(tag),{textContent:text}),
- mayWrite:()=>writable,say:m=>messages.push(m),context:()=>({uid:'synthetic'}),session:()=>({uid:'synthetic',epoch:1}),check:()=>{},drafts:{read:async()=>draft},items:[],current:null,pendingId:null};
+ mayWrite:()=>writable,say:m=>messages.push(m),context:()=>({uid:'synthetic'}),session:()=>({uid:'synthetic',epoch:1}),check:()=>{},drafts:{read:async()=>draft},items:[],current:null,pendingId:null,selected:{name:'合成記事群組'},taskSelected:{name:'合成任務群組'}};
 const ctx=vm.createContext(sandbox);
 vm.runInContext(readFileSync('note-rich-editor.mjs','utf8').replaceAll('export function ','function '),ctx);
 vm.runInContext("const isNoteAttachment=line=>!!(attachmentLine(line)||photoLine(line)); const richEditor={load(){},focus(){}}; function setNoteContent(value){$('noteContent').value=value;richEditor.load(value)}",ctx);
@@ -38,6 +38,7 @@ ctx.note={id:'note-1',version:7,title:'檢視測試',content:'安全的合成內
 run('openNoteView(note)');flushPaint();
 assert.equal($('cloudRecordView').hidden,false);
 assert.equal($('cloudRecordView').dataset.mode,'view');
+assert.equal($('cloudRecordGroup').textContent,'群組：合成記事群組');
 assert.equal($('noteEditor').hidden,true,'title opens read-only view');
 assert.equal($('cloudRecordBody').querySelectorAll('input,textarea,select').length,0);
 assert.equal(ctx.current,null,'view does not establish edit version');
@@ -60,6 +61,7 @@ body.append(reply);home.append(body);ctx.body=body;
 ctx.task={id:'task-1',title:'指派任務'};
 run("showCloudRecord({kind:'task',item:task,body,canEdit:true})");
 assert.equal(run('taskEditAllowed(task)'),false,'view cannot submit task changes');
+assert.equal($('cloudRecordGroup').textContent,'群組：合成任務群組');
 run('editCloudRecord()');reply.value='尚未送出的回覆';
 const lazy=new Element('input');lazy.value='2026-11-01';ctx.lazy=lazy;run('body.append(taskEditControls(lazy))');lazy.value='2026-12-01';
 assert.equal(run('taskEditAllowed(task)'),true);
