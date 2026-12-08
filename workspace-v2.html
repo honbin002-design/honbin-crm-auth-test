@@ -626,9 +626,14 @@ function clearOrders(){
  $('ordersLoading').textContent='訂貨資料載入中……';$('ordersLoading').hidden=false;
 }
 function loadOrdersModule(){
- if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-ordercleanup1')
+ if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-orderoffline1')
   .catch(error=>{ordersModulePromise=null;throw error});
  return ordersModulePromise;
+}
+async function offlineOrderGroups(){
+ const ss=session(),proof=await crmReadCache.get(verifiedSessionScope);
+ check(ss);
+ return !navigator.onLine&&verifyOfflineSession(proof,auth.currentUser)?proof.value.groups:[];
 }
 async function ensureOrders(){
  if(ordersUi||ordersPromise)return ordersPromise;
@@ -639,7 +644,7 @@ async function ensureOrders(){
   try{
    const module=await loadOrdersModule();
    if(generation!==ordersGeneration||!authenticated||!auth?.currentUser)return;
-   instance=module.mountOrdersWorkspace({container:$('ordersMount'),embedded:document.documentElement.classList.contains('embedded'),revealControl:window.parent!==window?id=>window.parent.postMessage({type:'HONBIN_REVEAL_ORDER_CONTROL',id},location.origin):null,db,sdk,auth,groups,listVerifiedGroups:verifiedOrderGroups,defaultGroupId:readDefaultNotebook(localStorage,uid,'orders'),
+   instance=module.mountOrdersWorkspace({container:$('ordersMount'),embedded:document.documentElement.classList.contains('embedded'),revealControl:window.parent!==window?id=>window.parent.postMessage({type:'HONBIN_REVEAL_ORDER_CONTROL',id},location.origin):null,db,sdk,auth,groups,listVerifiedGroups:verifiedOrderGroups,listOfflineGroups:offlineOrderGroups,defaultGroupId:readDefaultNotebook(localStorage,uid,'orders'),
      onGroupReady:()=>{if(generation===ordersGeneration)$('ordersLoading').hidden=true}});
    ordersUi=instance;await instance.ready;
    if(generation===ordersGeneration)$('ordersLoading').hidden=true;
@@ -685,7 +690,11 @@ function tab(name,{skipTaskLoad=false,skipGroupRead=false,fromNotification=false
    $(n.toLowerCase()+'Panel')).hidden=n!==name;
  }
  $('notificationCenter').hidden=name!=='Notifications';
- if(name==='Orders'&&authenticated&&!fromNotification)void ensureOrders();
+ if(name==='Orders'&&authenticated&&!fromNotification){
+  if(navigator.onLine)void ensureOrders();
+  else if(ordersUi)void ordersUi.refresh();
+  else {$('ordersLoading').hidden=false;$('ordersLoading').textContent='目前離線，請開啟「已讀離線資料」查看已下載的訂貨。';}
+ }
  cloudNotifier?.onTabChange(name);
  if(name==='Tasks'&&authenticated&&!skipTaskLoad)void runCachedRead(async()=>{
   if(!navigator.onLine){await loadTasks();return;}

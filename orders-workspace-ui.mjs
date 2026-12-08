@@ -72,7 +72,7 @@ const markup=`<style>
  <label class="wide">備註<textarea name="note" rows="2" maxlength="2000"></textarea></label>
  </div><div class="actions"><button id="cancel" type="button">取消</button><button id="saveDraftQuick" type="button" hidden>存草稿</button><button id="save" type="submit" class="primary">儲存</button></div></form><details id="orderTemplates" open><summary>訂貨範本</summary><div class="actions"><button id="saveOrderTemplate" type="button">存成常用範本</button><button id="applyOrderTemplate" type="button">套用訂貨範本</button></div></details></section>`;
 
-export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedGroups,onGroupReady,defaultGroupId='',embedded=false,revealControl=null}){
+export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedGroups,listOfflineGroups,onGroupReady,defaultGroupId='',embedded=false,revealControl=null}){
  if(!container||!auth?.currentUser||!groups)throw Error('ORDER_AUTH_REQUIRED');
  const root=container.shadowRoot||container.attachShadow({mode:'open'});
  root.innerHTML=markup;
@@ -260,9 +260,21 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  async function load(reset=false){
   if(!groupId||disposed)return;
   if(loading&&!reset)return;
-  if(!navigator.onLine){const hit=await readCache.get(['orders',groupId,filter]);if(hit){items=hit.value.items;hasMore=false;render();showStatus('離線快取｜'+new Date(hit.at).toLocaleString('zh-TW'));}else showStatus('目前離線，尚無此篩選條件的快取。',true);return;}
-  if(reset){++epoch;items=[];cursor=null;hasMore=false;loading=false;clearView();render()}
-  const check=epoch,group=groupId;loading=true;$('more').disabled=true;showStatus('正在讀取訂貨……');
+  if(reset||!navigator.onLine){++epoch;items=[];cursor=null;hasMore=false;loading=false;clearView();render()}
+  const check=epoch,group=groupId,requestedFilter=filter;loading=true;$('more').disabled=true;showStatus('正在讀取訂貨……');
+  if(!navigator.onLine){
+   try{
+    const allowed=await listOfflineGroups?.();
+    if(!live(check)||group!==groupId||requestedFilter!==filter||navigator.onLine)return;
+    if(!allowed?.some(row=>row.id===group)){showStatus('離線｜此訂貨群組沒有有效的已核對存取權。',true);return;}
+    const hit=await readCache.get(['orders',group,requestedFilter]);
+    if(!live(check)||group!==groupId||requestedFilter!==filter||navigator.onLine)return;
+    if(Array.isArray(hit?.value?.items)){items=hit.value.items;hasMore=false;render();showStatus('離線快取｜'+new Date(hit.at).toLocaleString('zh-TW'));}
+    else showStatus('目前離線，尚無此篩選條件的快取。',true);
+   }catch(error){if(live(check))showStatus('離線訂貨快取暫時無法讀取。',true);}
+   finally{if(live(check)){loading=false;$('more').disabled=false}}
+   return;
+  }
   try{
    // Scan in update order so each status retains correct pagination without a new Firestore index.
    const batch=[];let scannedPages=0;
@@ -281,7 +293,13 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  }
  async function showDetail(id){
   const item=items.find(x=>x.id===id);if(!item)return;
-  clearView();editing=id;const check=epoch,group=groupId,d=item.details;
+  const check=epoch,group=groupId,offline=!navigator.onLine;
+  if(offline){
+   const allowed=await Promise.resolve().then(()=>listOfflineGroups?.()).catch(()=>null);
+   if(!live(check)||group!==groupId||navigator.onLine)return;
+   if(!allowed?.some(row=>row.id===group)){clearView();showStatus('離線｜此訂貨群組沒有有效的已核對存取權。',true);return;}
+  }
+  clearView();editing=id;const d=item.details;
   $('detail').innerHTML=`<h2>${escapeHtml(d.productName)}</h2>${orderLines(d).map((line,index)=>`<p>品號 ${index+1}：${escapeHtml(line.productName)} · 訂貨 ${escapeHtml(line.quantity)} ${escapeHtml(line.unit)} · 包裝 ${escapeHtml(line.specification||'—')} · 已到貨 ${escapeHtml(line.arrivedQuantity)} ${escapeHtml(line.unit)}</p>`).join('')}<p>供應商：${escapeHtml(d.supplierName)} · ${escapeHtml(orderStatusLabels[d.status])}</p><p>建立人：${escapeHtml(person(item.createdBy||d.requesterUid))} · 訂貨人：${escapeHtml(person(d.orderedByUid))}</p><p>訂貨日期：${escapeHtml(d.orderDate||'—')} · 預計交期：${escapeHtml(d.dueDate||'—')}</p><p>備註：${escapeHtml(d.note||'—')}</p><div class="actions"><button id="edit" class="primary">編輯</button><button id="arrivalQuick" type="button" ${arrivalOutstanding(d)?'':'hidden'}>登錄到貨</button><button id="copyOrder" type="button">複製為新草稿</button><button id="closeDetail">收合</button></div><h3>異動紀錄</h3><ol id="history" class="history"><li>讀取中……</li></ol>`;
   const card=[...$('list').querySelectorAll('button[data-id]')].find(x=>x.dataset.id===id);
   if(card){card.setAttribute('aria-expanded','true');card.after($('detail'))}
@@ -289,6 +307,16 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   $('edit').onclick=()=>openEditor(id);$('closeDetail').onclick=clearView;
   $('arrivalQuick').onclick=()=>openArrival(id);$('arrivalQuick').hidden=!canUpdate()||!arrivalOutstanding(d);
   $('copyOrder').onclick=()=>{openEditor(null,item);showStatus('已複製到新草稿，日期、到貨與狀態需重新確認。尚未送出。');};
+  $('edit').hidden=offline;
+  $('copyOrder').hidden=offline;
+  if(offline){
+   const history=await readCache.get(['history','orders',group,id]);
+   if(!live(check)||editing!==id||group!==groupId||navigator.onLine)return;
+   const lines=Array.isArray(history?.value?.lines)?history.value.lines.filter(text=>typeof text==='string'):[];
+   const box=$('history');box.replaceChildren();
+   for(const text of lines.length?lines:['尚無已讀的離線異動紀錄。']){const line=document.createElement('li');line.textContent=text;box.append(line);}
+   return;
+  }
   try{
    const history=await svc.listHistory(group,id);if(!live(check)||editing!==id||group!==groupId)return;
    await Promise.all([...new Set(history.flatMap(entry=>(entry.changes||orderChangeSummary(entry.before,entry.after)).filter(c=>c.field==='requesterUid'||c.field==='orderedByUid').flatMap(c=>[c.before,c.after])).filter(Boolean))].map(nameFor));
@@ -370,7 +398,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  async function initialize(){
   let list;
   try{list=await (listVerifiedGroups?.()||groups.listGroupsFromServer())}
-  catch(error){if(error?.code!=='permission-denied')throw error;await auth.currentUser?.getIdToken(true);list=await groups.listGroupsFromServer()}
+  catch(error){if(!navigator.onLine||error?.code!=='permission-denied')throw error;await auth.currentUser?.getIdToken(true);list=await groups.listGroupsFromServer()}
   if(disposed||auth.currentUser?.uid!==owner)throw Error('ACCOUNT_CHANGED');
   verifiedGroups=list;
   $('group').replaceChildren();
@@ -516,7 +544,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  const ready=initialize();
  async function openRecord(targetGroup,targetId){
   await ready;
-  if(disposed||saving||!$('editor').hidden||!auth.currentUser||auth.currentUser.uid!==owner||
+  if(!navigator.onLine||disposed||saving||!$('editor').hidden||!auth.currentUser||auth.currentUser.uid!==owner||
      !/^[A-Za-z0-9_-]{1,150}$/.test(targetId)||
      ![...$('group').options].some(option=>option.value===targetGroup))return false;
   if(groupId!==targetGroup){groupId=targetGroup;$('group').value=targetGroup;await load(true)}
