@@ -521,6 +521,26 @@ let auth,db,sdk,notes,groups,tasks,extensions,drafts,uid='',epoch=0,groupItems=[
 let ordersUi=null,ordersPromise=null,ordersGeneration=0,membershipProof=null,ordersModulePromise=null;
 let localPrivateMode=false,backupHostRequested=false,verifiedPrivateUid='',resumeLocalAfterAuth=false;
 let offlinePrivateResume=null,pendingQuickWorkspace=null;
+let offlineReconnectHandler=null;
+function clearOfflineReconnect(){
+ if(!offlineReconnectHandler)return;
+ window.removeEventListener('online',offlineReconnectHandler);offlineReconnectHandler=null;
+}
+function watchOfflineReconnect(account,generation,protectPrivate){
+ clearOfflineReconnect();
+ const resume=()=>{
+  if(offlineReconnectHandler!==resume)return;
+  if(generation!==epoch||auth?.currentUser?.uid!==account){clearOfflineReconnect();return;}
+  if(!navigator.onLine)return;
+  clearOfflineReconnect();
+  if(protectPrivate&&localPrivateMode){offlinePrivateResume={uid:account,generation};return;}
+  location.reload();
+ };
+ offlineReconnectHandler=resume;window.addEventListener('online',resume);
+ // The network can come back while the earlier IndexedDB verification is awaiting.
+ // Let the current UI handoff finish first (it can open an unsaved private editor).
+ if(navigator.onLine)queueMicrotask(resume);
+}
 function reopenSharedAfterOfflinePrivate(){
  const claim=offlinePrivateResume;
  if(!navigator.onLine||authenticated||!claim||claim.generation!==epoch||claim.uid!==auth?.currentUser?.uid)return false;
@@ -3127,7 +3147,7 @@ async function start(){
  try{drafts=makeDraftStore({factory:indexedDB})}catch{drafts=null}
  $('login').disabled=false;
  authSdk.onAuthStateChanged(auth,async user=>{
-  invalidateHostSearch();document.documentElement.classList.remove('crm-rechecking');$('retrySharedMembership').hidden=true;
+  clearOfflineReconnect();invalidateHostSearch();document.documentElement.classList.remove('crm-rechecking');$('retrySharedMembership').hidden=true;
   if(uid&&uid!==user?.uid)pendingQuickWorkspace=null;
   if(cloudNotifier){cloudNotifier.stop();cloudNotifier=null}
   $('offlineSessionSummary')?.remove();$('workOverview')?.remove();$('openWorkOverview').hidden=true;$('crmHealthStatus').textContent='';
@@ -3159,18 +3179,14 @@ async function start(){
     $('identity').textContent='離線｜'+user.email;
     await loadOfflineWorkspace(user.uid,hit,generation);
     if(generation!==epoch||auth.currentUser?.uid!==user.uid)return;
-    window.addEventListener('online',()=>{
-     if(generation!==epoch||auth.currentUser?.uid!==user.uid)return;
-     if(localPrivateMode){offlinePrivateResume={uid:user.uid,generation};return;}
-     location.reload();
-    },{once:true});
+    watchOfflineReconnect(user.uid,generation,true);
     if(resumeLocalAfterAuth)openLocalPrivate();
     if(pendingQuickWorkspace)void openPendingCachedSearch();if(queuedQuick)void launchQueuedQuick();void sendCachedHomeSummary();
     say('目前離線，恢復網路後將重新核對權限。');return;
    }
    $('app').hidden=false;tab('Settings');$('identity').textContent='離線，尚未核對帳號';
    $('openOfflineWorkspace').hidden=true;
-   window.addEventListener('online',()=>{if(generation===epoch&&auth.currentUser?.uid===user.uid)location.reload()},{once:true});
+   watchOfflineReconnect(user.uid,generation,false);
    say('離線權限尚未核對或已逾期，請先恢復網路。');return;
   }
   try{
