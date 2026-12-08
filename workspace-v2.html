@@ -546,6 +546,7 @@ import {firebaseConfig,firestoreReadyForRealData} from './notes-preview-config.m
 import {noteService} from './firebase-note-service.mjs?v=20261029-immutable-events-v1';
 import {addDrivePhoto,photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
 import {readDefaultNotebook,saveDefaultNotebook} from './notebook-default.mjs?v=20261113-sections';
+import {manualNoteSearch} from './crm-manual-note-search.mjs?v=20261208-manualnote1';
 import {centralDriveClient,attachmentLine,appendAttachment,attachmentError} from './crm-drive-client.mjs?v=20261208-lotdrive1';
 import {CRM_DRIVE_ENDPOINT} from './crm-drive-config.mjs?v=20261103-central-v1';
 import {groupService,normalizedEmail} from './firebase-group-service.mjs?v=20261116-deleted-invites-20261022-server-verified-invite-v3';
@@ -949,6 +950,7 @@ window.addEventListener('message',event=>{
  if(event.data?.type==='HONBIN_QUERY_QUOTE_DRAFT_IDENTITY')advertiseDraftIdentity();
  if(event.data?.type==='HONBIN_HOME_SUMMARY_ONLY')void sendCachedHomeSummary({force:true}).catch(()=>{});
  if(event.data?.type==='HONBIN_GLOBAL_CACHED_SEARCH')void cachedGlobalSearch(event.data);
+ if(event.data?.type==='HONBIN_MANUAL_NOTES_NEXT')void manualNoteNext(event.data);
  if(event.data?.type==='HONBIN_OPEN_GLOBAL_RECORD')void openGlobalCachedRecord(event.data);
  if(event.data?.type==='HONBIN_CLOUD_SETTINGS_SECTION'){
   if(authenticated){tab('Settings');selectCloudSettings(Object.hasOwn(settingsPanels,event.data.section)?event.data.section:'');}
@@ -999,6 +1001,7 @@ window.addEventListener('message',event=>{
 let queuedQuick=null,activeQuick=null,globalRecordOrigin=false,globalCacheEpoch=0,pinNotesOnly=false,taskReviewOnly=false;
 let hostCacheGeneration=0,activeSnapshotRead=null,lastHomeSummary=null,homeSummaryRequest=0,homeSummaryForced=false;
 function invalidateHostSearch(){
+ manualNotePages?.reset();
  globalCacheEpoch++;hostCacheGeneration++;activeSnapshotRead=null;lastHomeSummary=null;homeSummaryForced=false;
  if(window.parent!==window)window.parent.postMessage({type:'HONBIN_INVALIDATE_CLOUD_CACHE_VIEW'},location.origin);
 }
@@ -1178,6 +1181,42 @@ function isPrivateSearchHost(){
    /^\/-hongbin-personal-crm-beta\/(?:index\.html)?$/.test(window.parent.location.pathname);
  }catch{return false;}
 }
+const manualNotePages=manualNoteSearch({
+ getScope(){
+  if(!isPrivateSearchHost()||!navigator.onLine||!authenticated||localPrivateMode||!selected||!privateAccount()||document.documentElement.classList.contains('crm-rechecking'))return null;
+  const checkpoint=groupDirectoryCheckpoint(),groupId=selected.id;
+  const ready=notePageReady,verified=ready?.uid===uid&&ready.epoch===epoch&&ready.group===groupId&&ready.online&&ready.mode==='SHARED';
+  return {checkpoint,groupId,groupName:String(selected.name||'目前記事簿').slice(0,100),
+   key:[uid,epoch,sharedNetworkEpoch,groupDirectoryRevision].join('|'),index:verified?ready.index+1:0,
+   cursor:verified?noteCursors[ready.index+1]:null,hasMore:!verified||noteHasMore&&!!noteCursors[ready.index+1]};
+ },
+ verify(c){
+  try{checkGroupDirectory(c.checkpoint);return authenticated&&!!privateAccount()&&!localPrivateMode&&selected?.id===c.groupId;}
+  catch{return false;}
+ },
+ async read(c,cursor,size){
+  checkGroupDirectory(c.checkpoint);
+  // Enforce actual server-only reads. Query at most 11 docs, including the pagination sentinel.
+  const col=sdk.collection(db,'groups',c.groupId,'notes');
+  const q=sdk.query(col,sdk.orderBy('updatedAt','desc'),...(cursor?[sdk.startAfter(cursor)]:[]),sdk.limit(size+1));
+  const got=await sdk.getDocsFromServer(q);
+  if(got.metadata?.fromCache)throw Error('SEARCH_CACHE_ONLY');
+  checkGroupDirectory(c.checkpoint);
+  const page=got.docs.slice(0,size);
+  return {items:page.map(n=>({...n.data(),id:n.id})).filter(n=>!n.deleted&&n.groupId===c.groupId&&!String(n.id).startsWith('crmLotV1_')),cursor:page.at(-1)||null,hasMore:got.docs.length>size};
+ },
+ async remember(c,index,items){
+  checkGroupDirectory(c.checkpoint);
+  // Separate key avoids replacing the user's existing normal list or any previously read page.
+  if(!await crmReadCache.put(['notes','SHARED',c.groupId,'manual-search-'+index],{items}))throw Error('SEARCH_STORAGE_UNAVAILABLE');
+  checkGroupDirectory(c.checkpoint);
+ }
+});
+async function manualNoteNext(request){
+ if(!isPrivateSearchHost()||!Number.isSafeInteger(request.ticket)||!['all','notes'].includes(request.mode))return;
+ const reply=await manualNotePages.next({query:request.query,sessionId:request.searchSession});
+ window.parent.postMessage({type:'HONBIN_MANUAL_NOTES_RESULT',ticket:request.ticket,...reply},location.origin);
+}
 async function cachedGlobalSearch(request){
  const generation=++globalCacheEpoch,query=normalizeCachedTerm(request.query).slice(0,100);
  if(!Number.isSafeInteger(request.ticket)||!query)return;
@@ -1192,7 +1231,7 @@ async function cachedGlobalSearch(request){
  const shared=records.filter(r=>normalizeCachedTerm(r.title+' '+r.info+' '+r.groupName).includes(query)).slice(0,45)
   .map(({id,kind,group,title})=>({id,kind,group,title}));
  const results=[...personal.map(({id,title})=>({id,title,kind:'private-notes',group:''})),...shared].slice(0,45);
- window.parent.postMessage({type:'HONBIN_GLOBAL_CACHED_RESULTS',ticket:request.ticket,rows:results,at:records.reduce((n,x)=>Math.max(n,x.at),0)},location.origin);
+ window.parent.postMessage({type:'HONBIN_GLOBAL_CACHED_RESULTS',ticket:request.ticket,rows:results,manualNotes:!!(navigator.onLine&&authenticated&&selected&&!localPrivateMode&&isPrivateSearchHost()&&!document.documentElement.classList.contains('crm-rechecking')),at:records.reduce((n,x)=>Math.max(n,x.at),0)},location.origin);
 }
 
 async function openGlobalCachedRecord(request){
