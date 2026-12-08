@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="鴻繽記事">
 <link rel="stylesheet" href="./note-rich-editor.css?v=20261208-frozentables1">
 <style>
-:root{font:16px/1.55 -apple-system,BlinkMacSystemFont,"Noto Sans TC",sans-serif;color:#20334d;background:#f5f7fb}
+:root{font:100%/1.55 -apple-system,BlinkMacSystemFont,"Noto Sans TC",sans-serif;color:#20334d;background:#f5f7fb}
 *{box-sizing:border-box}html{scroll-padding-top:18px}body{max-width:760px;margin:auto;padding:16px 14px calc(100px + env(safe-area-inset-bottom));overflow-x:hidden}
 header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
 h1{font-size:1.3rem;margin:0}h2{font-size:1.05rem;margin:0 0 12px}
@@ -282,11 +282,22 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
 #app #tasksPanel #taskReviewTab[aria-pressed=true]{background:#205a9a;color:#fff}
 </style>
 <style>
+/* Keep one compact row at normal phone sizes, reflow instead of cutting labels at larger text sizes. */
+#app>.workspace-nav{container:workspace-shortcuts / inline-size}
 #app>.workspace-nav>.nav:has(#tabLot:not([hidden])){grid-template-columns:repeat(6,minmax(0,1fr)) var(--crm-control)}
-#app>.workspace-nav>.nav:has(#tabLot:not([hidden])) button{font-size:clamp(10px,3vw,14px)}
-#app>.workspace-nav>.nav #refreshCloud{font-size:21px}
-@media(max-width:375px){#app .workspace-wide-name{display:none}}
-@media(max-width:345px){#app>.workspace-nav>.nav:has(#tabLot:not([hidden])){grid-template-columns:repeat(7,minmax(44px,1fr));gap:0;overflow-x:auto}}
+#app>.workspace-nav>.nav button:not(#refreshCloud){font-size:clamp(.75rem,3.25vw,.875rem);min-height:var(--crm-control);height:auto;line-height:1.2;padding:5px 2px;white-space:normal}
+#app>.workspace-nav>.nav #tabLot{white-space:nowrap}
+#app>.workspace-nav>.nav #refreshCloud{height:auto;min-height:var(--crm-control);font-size:1.25rem}
+#app>.workspace-nav>.nav #refreshCloud[aria-busy=true]{font-size:0}
+#app>.workspace-nav #notificationCount{position:static;transform:none;min-width:0;padding:1px 3px;font-size:.65em;vertical-align:middle}
+#app>.workspace-nav #tabNotifications:has(#notificationCount:not([hidden])){padding:3px 2px;white-space:normal}
+@media(max-width:470px){#app .workspace-wide-name{display:none}}
+@container workspace-shortcuts (max-width:21.7rem){
+ #app>.workspace-nav>.nav,#app>.workspace-nav>.nav:has(#tabLot:not([hidden])){grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@container workspace-shortcuts (max-width:10.75rem){
+ #app>.workspace-nav>.nav,#app>.workspace-nav>.nav:has(#tabLot:not([hidden])){grid-template-columns:repeat(3,minmax(0,1fr))}
+}
 #lotPanel{min-width:0}
 #lotJournalPanel{padding:2px 4px;margin:0}
 #lotJournalPanel h2{margin:0}
@@ -372,7 +383,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
 <main id="app">
  <div id="quickEntryHeader" hidden><div><button type="button" class="alt" id="quickEntryBack">〈 返回</button><h2 id="quickEntryTitle"></h2></div><label id="quickNoteLocationLabel" hidden>儲存位置<select id="quickNoteLocation" aria-label="快速記事儲存位置"></select></label><div id="quickNoteTools" class="quick-notetools" hidden><button id="quickNotePhoto" type="button" class="alt">＋圖片</button><button id="quickNoteFile" type="button" class="alt">＋附件</button><button id="quickNoteTable" type="button" class="alt">＋表格</button><button id="quickNoteAdvanced" type="button" class="alt" aria-expanded="false">更多編輯</button></div></div>
  <div class="workspace-nav" id="workspaceNav"><div class="nav">
-  <button id="tabNotes" class="active" type="button">記事</button>
+  <button id="tabNotes" class="active" type="button" aria-current="page">記事</button>
   <button id="tabTasks" type="button">任務</button>
   <button id="tabOrders" type="button" aria-label="訂貨管理">訂貨<span class="workspace-wide-name">管理</span></button>
   <button id="tabLot" type="button" aria-label="Lot 紀錄" hidden>Lot紀錄</button>
@@ -973,6 +984,7 @@ function tab(name,{skipTaskLoad=false,skipNoteLoad=false,skipGroupRead=false,fro
  // notification panel floating over the notes or task content.
  for(const n of ['Notes','Tasks','Orders','Lot','Notifications','Settings']){
   $('tab'+n).classList.toggle('active',n===name);
+  if(n===name)$('tab'+n).setAttribute('aria-current','page');else $('tab'+n).removeAttribute('aria-current');
   (n==='Notifications'?$('notificationOverview'):
    $(n.toLowerCase()+'Panel')).hidden=n!==name;
  }
