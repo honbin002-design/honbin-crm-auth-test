@@ -1,4 +1,4 @@
-import {attachRelatedCandidates,candidateKey,rankedCandidates,shortBusinessName} from './crm-related-candidates.mjs?v=20261208-lotPicker2';
+import {attachRelatedCandidates,candidateKey,rankedCandidates,shortBusinessName} from './crm-related-candidates.mjs?v=20261208-lotTouchSafe1';
 import {stageSalesLotExport,confirmSalesLotExport,getSalesLotMarks} from './lot-drive-export.mjs?v=20261208-lotmarks1';
 // Uses existing authorized shared notes; no database, rule or index migration.
 const kinds=Object.freeze({in:{title:'進貨 Lot 紀錄',date:'進貨日期',product:'進貨品號'},out:{title:'出貨 Lot 紀錄',date:'銷貨日期',product:'出貨品號'}});
@@ -414,6 +414,7 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFo
  const maySuggest=()=>active&&!inBalance&&!form.hidden&&!saving&&canEdit();
  const lotField=$('lotNumber'),productField=$('lotProduct'),customerField=$('lotCustomer');
  const candidateStatus=$('lotCandidateStatus'),candidateMore=$('lotCandidateMore');
+ const salesCandidateDock=()=>kind==='out'?$('lotCandidateDock'):null;
  function syncCatalogStatus(){
   const visible=maySuggest()&&kind==='out';
   const text=catalogBusy?'正在讀取進貨候選…':catalogError?'進貨候選暫時讀不到。可手填或重試。':
@@ -444,12 +445,12 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFo
   return catalog&&!catalog.complete?'如無符合項目，可載入較早的進貨紀錄。':defaultHint;
  }
  const emptyHint=(data,what)=>data.rows?.length?data:{...data,hint:catalogHint(what)};
- const productCombo=attachRelatedCandidates(productField,{bounded:true,preferUp:true,enabled:maySuggest,toggleLabel:'顯示進貨品號候選',
+ const productCombo=attachRelatedCandidates(productField,{dock:salesCandidateDock,bounded:true,preferUp:true,enabled:maySuggest,toggleLabel:'顯示進貨品號候選',
   onOpen:()=>{if(kind==='out')void loadCatalog();},
   lookup:q=>{if(kind==='in')return rankedCandidates(masterCandidates('product',q),q);
    return emptyHint(rankedCandidates([...catalogIndex.values()].map(p=>({value:p.product})),q),'無符合的進貨品號，可直接手填。');
   }});
- const lotCombo=attachRelatedCandidates(lotField,{bounded:true,enabled:()=>maySuggest()&&kind==='out',toggleLabel:'顯示此品號的批號候選',
+ const lotCombo=attachRelatedCandidates(lotField,{dock:salesCandidateDock,bounded:true,enabled:()=>maySuggest()&&kind==='out',toggleLabel:'顯示此品號的批號候選',
   onOpen:()=>void loadCatalog(),
   onPick:item=>{selectedLot={product:candidateKey(productField.value),value:item.value};},
   lookup:q=>{
@@ -461,7 +462,7 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFo
   const full=String(value||'').trim(),display=shortName('customer',full);
   selectedCustomer=full&&display?{full,display}:null;customerField.value=display||full;
  }
- const customerCombo=attachRelatedCandidates(customerField,{bounded:true,preferUp:true,enabled:()=>maySuggest()&&kind==='out',lookup:q=>rankedCandidates(masterCandidates('customer',q),q),onPick:item=>setCustomer(item.value)});
+ const customerCombo=attachRelatedCandidates(customerField,{dock:salesCandidateDock,bounded:true,preferUp:true,enabled:()=>maySuggest()&&kind==='out',lookup:q=>rankedCandidates(masterCandidates('customer',q),q),onPick:item=>setCustomer(item.value)});
  customerField.addEventListener('input',()=>{if(selectedCustomer&&customerField.value!==selectedCustomer.display)selectedCustomer=null;});
  productField.addEventListener('input',()=>{
   if(selectedLot&&candidateKey(productField.value)!==selectedLot.product){

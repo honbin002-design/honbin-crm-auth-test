@@ -347,6 +347,12 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
 #lotJournalPanel .lot-candidate-field{position:relative;min-width:0;margin-top:3px}
 #lotJournalPanel .lot-candidate-field:has(.crm-candidate-toggle:not([hidden])) input{padding-inline-end:38px}
 #lotJournalPanel .lot-candidate-field .crm-candidate-toggle{position:absolute;inset-inline-end:0;top:0;width:38px;min-width:0;height:44px;min-height:44px;padding:0;background:transparent;color:#214a70;border:0}
+#lotJournalPanel #lotCandidateDock{margin-top:5px;min-width:0}
+#lotJournalPanel #lotCandidateDock[hidden]{display:none}
+#lotJournalPanel #lotCandidateDock .crm-candidate-docked{position:static;width:100%;box-sizing:border-box;min-height:0;height:94px;max-height:94px;margin:0;box-shadow:none;touch-action:pan-y}
+#lotJournalPanel #lotCandidateDock .crm-candidate-docked[hidden]{display:none!important}
+#lotJournalPanel #lotCandidateDock button[role=option]{width:100%;margin:0;border-radius:5px;border:0;border-bottom:1px solid #e0e8f0;padding:4px 7px;background:#fff;color:#142b43;text-align:start;touch-action:pan-y}
+#lotJournalPanel #lotCandidateDock button[role=option]:is(:hover,:focus-visible,[aria-selected=true]){background:#e4effc}
 #lotJournalPanel .lot-out-catalog-tools{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:5px;min-height:44px}
 #lotJournalPanel .lot-out-catalog-tools[hidden],#lotJournalPanel .lot-candidate-field .crm-candidate-toggle[hidden],#lotJournalPanel #lotCandidateMore[hidden]{display:none!important}
 #lotJournalPanel #lotCandidateStatus{flex:1 1 100px;margin:0;overflow-wrap:anywhere}
@@ -504,6 +510,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
     <div id="lotCustomerWrap" class="lot-customer" hidden><label for="lotCustomer"><span id="lotCustomerLabel">客戶</span></label><div class="lot-candidate-field"><input id="lotCustomer" aria-labelledby="lotCustomerLabel" maxlength="120"></div></div>
     <div class="lot-number"><label for="lotNumber"><span id="lotNumberLabel">Lot No</span></label><div class="lot-candidate-field"><input id="lotNumber" aria-labelledby="lotNumberLabel" maxlength="120" required></div></div>
    </div>
+   <div id="lotCandidateDock" hidden></div>
    <div class="lot-out-catalog-tools" id="lotCandidateTools" hidden><p id="lotCandidateStatus" class="hint" role="status" aria-live="polite"></p><button id="lotCandidateMore" class="alt" type="button" hidden>載入其餘候選</button></div>
    <div class="lot-editor-actions"><button id="lotCancel" type="button" class="alt">取消</button><button id="lotSave" type="submit">儲存紀錄</button><button id="lotDelete" type="button" hidden>刪除此筆</button></div>
   </form>
@@ -572,7 +579,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button data-settings-section="backup" type="button">備份與還原 ＞</button>
  </nav>
  <button id="backSettingsMenu" type="button" class="alt" hidden>〈 返回設定</button>
- <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/08 · lotLookupKey1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
+ <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/08 · lotTouchSafe1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
  <div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="quickNotePreference" hidden><summary>快速記事偏好</summary><label>預設儲存位置<select id="defaultQuickNoteLocation"></select></label></details><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
@@ -2194,7 +2201,7 @@ async function openLotJournal(deepId=null,expectedGroup=null){
  const seq=++lotLaunch,checkpoint=groupDirectoryCheckpoint(),gid=local.id;
  try{
   if(!$('noteEditor').hidden&&!await saveDraft())return false;
-  if(!lotLoading)lotLoading=import('./crm-lot-journal.mjs?v=20261208-lotLookupKey1').catch(e=>{lotLoading=null;throw e;});
+  if(!lotLoading)lotLoading=import('./crm-lot-journal.mjs?v=20261208-lotTouchSafe1').catch(e=>{lotLoading=null;throw e;});
   const [m,allowed]=await Promise.all([lotLoading,verifiedOrderGroups()]);
   if(seq!==lotLaunch||companyLotGroup()?.id!==gid)return false;checkGroupDirectory(checkpoint);
   const matching=allowed.filter(x=>m.isLotNotebook(x));if(matching.length!==1||matching[0].id!==gid)throw Error('目前無法核對鴻繽記事簿的權限。');

@@ -1,6 +1,6 @@
 // An accessible manual-entry field with a local, optional candidate menu.
 let sequence=0;
-const styled=new WeakSet(),boundedMenu=new WeakMap();
+const styled=new WeakSet(),boundedMenu=new WeakMap(),dockOwner=new WeakMap();
 function installStyle(input){
  const root=input.getRootNode();if(styled.has(root))return;
  const style=input.ownerDocument.createElement('style');
@@ -25,7 +25,7 @@ export function rankedCandidates(rows,query,limit=80){
  matched.sort((a,b)=>a.rank-b.rank);
  return {rows:matched.slice(0,limit),more:matched.length>limit};
 }
-export function attachRelatedCandidates(input,{lookup,enabled=()=>true,onOpen=()=>{},onPick=()=>{},inline=false,bounded=false,preferUp=false,toggleLabel=''}){
+export function attachRelatedCandidates(input,{lookup,enabled=()=>true,onOpen=()=>{},onPick=()=>{},inline=false,bounded=false,preferUp=false,toggleLabel='',dock=null}){
  const d=input.ownerDocument,anchor=input.parentElement,menu=d.createElement('div'),id='crm-related-'+(++sequence);
  installStyle(input);anchor.classList.add('crm-candidate-anchor');
  menu.id=id;menu.className='crm-candidate-popup'+(inline?' crm-candidate-inline':'');menu.setAttribute('role','listbox');menu.hidden=true;anchor.append(menu);
@@ -36,10 +36,26 @@ export function attachRelatedCandidates(input,{lookup,enabled=()=>true,onOpen=()
   toggle.setAttribute('aria-expanded','false');toggle.hidden=!enabled();anchor.insertBefore(toggle,menu);
  }
  let rows=[],active=-1,picking=false,composing=false,dismissed=false,outsidePointer=false,blurTimer=0;
- let signature='',forcedOpen=false;
+ let signature='',forcedOpen=false,docked=null,dockInteraction=false;
  const focus=()=>input.getRootNode().activeElement===input;
+ function releaseDock(){
+  if(docked&&dockOwner.get(docked)===menu){dockOwner.delete(docked);docked.hidden=true;}
+ }
+ function setDock(){
+  const next=typeof dock==='function'?dock():dock;
+  if(next===docked)return;
+  releaseDock();docked=next||null;dockInteraction=false;
+  menu.classList.toggle('crm-candidate-docked',!!docked);
+  menu.classList.remove('crm-candidate-up');menu.style.removeProperty('max-height');
+  (docked||anchor).append(menu);signature='';
+ }
+ function displayDock(){
+  if(!docked)return;
+  if(menu.hidden){releaseDock();return;}
+  dockOwner.set(docked,menu);docked.hidden=false;
+ }
  function place(){
-  if(!bounded||menu.hidden)return;
+  if(!bounded||menu.hidden||docked)return;
   const box=anchor.getBoundingClientRect(),form=anchor.closest('form')?.getBoundingClientRect(),win=d.defaultView;
   if(!form||!win||!box.height)return;
   let visibleTop=form.top,visibleBottom=form.bottom;
@@ -52,7 +68,7 @@ export function attachRelatedCandidates(input,{lookup,enabled=()=>true,onOpen=()
   menu.classList.toggle('crm-candidate-up',up);
   menu.style.maxHeight=Math.max(56,Math.min(170,up?above:below))+'px';
  }
- function close(hideForFocus=false){forcedOpen=false;if(boundedMenu.get(d)===close)boundedMenu.delete(d);if(hideForFocus)dismissed=true;menu.hidden=true;active=-1;input.removeAttribute('aria-activedescendant');input.setAttribute('aria-expanded','false');toggle?.setAttribute('aria-expanded','false');}
+ function close(hideForFocus=false){forcedOpen=false;if(boundedMenu.get(d)===close)boundedMenu.delete(d);if(hideForFocus)dismissed=true;menu.hidden=true;dockInteraction=false;releaseDock();active=-1;input.removeAttribute('aria-activedescendant');input.setAttribute('aria-expanded','false');toggle?.setAttribute('aria-expanded','false');}
  function choose(index){
   const item=rows[index];if(!item||!enabled())return;
   picking=true;input.value=item.value;
@@ -63,19 +79,26 @@ export function attachRelatedCandidates(input,{lookup,enabled=()=>true,onOpen=()
  function update(){
   const available=enabled();if(toggle)toggle.hidden=!available;
   if(!input.isConnected||!available||(!focus()&&!forcedOpen)||picking||composing||dismissed){if(!available)close();return;}
+  setDock();
   const data=lookup(input.value)||{},options=data.rows||[];
   const next=JSON.stringify([options.map(x=>[x.value,x.label]),!!data.more,data.hint||'']);
   if(next===signature&&!menu.hidden){place();return;}
   signature=next;rows=options;active=-1;
   input.removeAttribute('aria-activedescendant');menu.replaceChildren();
   for(let i=0;i<rows.length;i++){
-   const choice=d.createElement('div');choice.id=id+'-'+i;choice.role='option';choice.setAttribute('aria-selected','false');choice.textContent=rows[i].label;
-   usePress(choice,()=>choose(i));
+   const choice=d.createElement(docked?'button':'div');choice.id=id+'-'+i;choice.role='option';choice.setAttribute('aria-selected','false');choice.textContent=rows[i].label;
+   if(docked){
+    choice.type='button';choice.tabIndex=-1;
+    choice.addEventListener('mousedown',e=>e.preventDefault());
+    // Keep the row in place until the native click is delivered. Selecting on
+    // pointerup can remove the hit target before iOS sends its compatibility click.
+    choice.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();choose(i);});
+   }else usePress(choice,()=>choose(i));
    menu.append(choice);
   }
   if(data.more||data.hint){const n=d.createElement('div');n.className='crm-candidate-hint';n.textContent=data.hint||(data.more?'還有更多，請多輸入幾個字。':'');menu.append(n);}
   menu.hidden=!menu.childElementCount;input.setAttribute('aria-expanded',String(!menu.hidden));
-  toggle?.setAttribute('aria-expanded',String(!menu.hidden));place();
+  toggle?.setAttribute('aria-expanded',String(!menu.hidden));displayDock();place();
  }
  function usePress(node,press){
   let pointer=null,sawTouch=0;
@@ -105,11 +128,19 @@ export function attachRelatedCandidates(input,{lookup,enabled=()=>true,onOpen=()
   }
  };
  const type=()=>{if(!picking&&!composing)open();};
- const blur=()=>{clearTimeout(blurTimer);if(forcedOpen)return;if((inline||bounded)&&outsidePointer)blurTimer=setTimeout(()=>{outsidePointer=false;if(!focus())close();},350);else close();};
+ const blur=()=>{clearTimeout(blurTimer);if(forcedOpen||docked&&dockInteraction)return;if((inline||bounded)&&outsidePointer)blurTimer=setTimeout(()=>{outsidePointer=false;if(!focus())close();},350);else close();};
+ menu.addEventListener('pointerdown',()=>{if(docked)dockInteraction=true;},{capture:true});
  const begin=()=>{composing=true;close();};
  const end=()=>{composing=false;type();};
  const isOutside=e=>{const path=e.composedPath();return !path.includes(input)&&!path.includes(menu)&&!path.includes(toggle);};
- const outside=e=>{if(!isOutside(e))return;if(inline){outsidePointer=true;return;}if(bounded){close(true);return;}close(true);};
+ const outside=e=>{
+  if(!isOutside(e))return;
+  // The dock occupies physical space: do not move an outside tap target
+  // (for example 'load older lots') between pointerdown and its click.
+  if(docked&&!menu.hidden){dockInteraction=false;outsidePointer=true;return;}
+  if(inline){outsidePointer=true;return;}
+  close(true);
+ };
  const afterClick=e=>{if(!(inline||bounded)||!outsidePointer)return;outsidePointer=false;clearTimeout(blurTimer);if(isOutside(e))close(true);};
  const keys=e=>{
   if(composing||e.isComposing||!enabled())return;
