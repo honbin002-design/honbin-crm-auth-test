@@ -21,6 +21,19 @@ export function durablePrivateNotes({factory,currentUid}){
  function remove(id,expectedVersion){return transact(items=>{const old=items.find(x=>x.id===id);if(!old||old.deleted||old.version!==expectedVersion)throw Error('VERSION_CONFLICT');return items.map(x=>x.id===id?{...x,deleted:true,deletedAt:Date.now(),version:x.version+1}:x)})}
  function restore(id,expectedVersion){return transact(items=>{const old=items.find(x=>x.id===id);if(!old||!old.deleted||old.version!==expectedVersion)throw Error('VERSION_CONFLICT');return items.map(x=>x.id===id?{...x,deleted:false,deletedAt:null,updatedAt:Date.now(),version:x.version+1}:x)})}
  async function search(query='',{deleted=false}={}){const q=String(query).normalize('NFKC').toLocaleLowerCase('zh-TW').trim();return (await list()).filter(x=>Boolean(x.deleted)===deleted&&(!q||[x.title,x.content].some(v=>String(v||'').normalize('NFKC').toLocaleLowerCase('zh-TW').includes(q))))}
+ async function getOne(id){const item=(await transact()).find(x=>x.id===id);return item&&!item.deleted?decode(item):null;}
+ async function searchTitles(query=''){
+  const q=String(query).normalize('NFKC').toLocaleLowerCase('zh-TW').trim();
+  if(!q)return [];
+  const items=await transact(),out=[];
+  for(const item of items){
+   if(item.deleted||typeof item.id!=='string'||!/^[A-Za-z0-9_-]{1,150}$/.test(item.id))continue;
+   if([item.title,item.content].some(v=>String(v||'').normalize('NFKC').toLocaleLowerCase('zh-TW').includes(q)))
+    out.push({id:item.id,title:String(item.title||'未命名記事').slice(0,160)});
+   if(out.length>=15)break;
+  }
+  return out;
+ }
  async function draftTx(request,write=false){
   const uid=currentUid();if(!uid)throw Error('ACCOUNT_REQUIRED');
   const db=await open();if(currentUid()!==uid)throw Error('ACCOUNT_CHANGED');
@@ -48,5 +61,5 @@ export function durablePrivateNotes({factory,currentUid}){
   });
  }
  async function listDrafts(){const rows=await draftTx((store,uid)=>store.index('uid').getAll(uid));return rows.map(r=>decode(r.draft)).sort((a,b)=>b.savedAt-a.savedAt);}
- return Object.freeze({list,importNotes,save,remove,restore,search,saveDraft,dropDraft,listDrafts,importDrafts});
+ return Object.freeze({getOne,searchTitles,list,importNotes,save,remove,restore,search,saveDraft,dropDraft,listDrafts,importDrafts});
 }

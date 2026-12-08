@@ -1,5 +1,5 @@
 import {localPreferences} from './crm-local-preferences.mjs';
-import {durablePrivateNotes} from './crm-private-notes-db.mjs?v=20261208-webkit-bytes1';
+import {durablePrivateNotes} from './crm-private-notes-db.mjs?v=20261208-audit3';
 import {createRichEditor,richNotePlainText,parseNote,renderRichBlock} from './note-rich-editor.mjs?v=20261208-refine1';
 import {normalizePrivateNotes,exportPrivateNotes,readPrivateNotesBackup} from './crm-private-notes-transfer.mjs';
 import {attachmentLine} from './crm-drive-client.mjs?v=20261103-central-v1';
@@ -151,7 +151,17 @@ export function mountPrivateNotes({root,currentUid,connected,readLegacy,notify=(
  });
  document.addEventListener('visibilitychange',()=>{if(document.hidden)persistDraft();});
  window.addEventListener('pagehide',persistDraft);
- return {quickStart(callback,seed=''){if(!enabled||!currentUid())return false;afterQuick=callback;begin(null);if(seed){editorValue(seed);flag()}return true;},show(){
+ return {async searchTitles(phrase,uid){
+  if(!uid||uid!==currentUid())return [];
+  const rows=await db.searchTitles(phrase);
+  return currentUid()===uid?rows:[];
+ },async openFromSearch(id,uid){
+  if(!enabled||!uid||uid!==currentUid())return false;
+  const t=alive();queryEpoch++;
+  const item=await db.getOne(id);check(t);
+  if(!item||item.deleted)return false;
+  showDetail(item);return true;
+ },quickStart(callback,seed=''){if(!enabled||!currentUid())return false;afterQuick=callback;begin(null);if(seed){editorValue(seed);flag()}return true;},show(){
   root.hidden=false;enabled=true;
   const logged=!!currentUid();$('localNoteControls').hidden=!logged;
   if(!logged){wipe();list.replaceChildren();say('請先在雲端設定登入本人的 Google 帳號。已登入並驗證後才會顯示本人記事。');return;}

@@ -353,7 +353,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button data-settings-section="backup" type="button">備份與還原 ＞</button>
  </nav>
  <button id="backSettingsMenu" type="button" class="alt" hidden>〈 返回設定</button>
- <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">目前版本：2026/12/08 · audit2</p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
+ <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">目前版本：2026/12/08 · audit3</p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
  <div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="quickNotePreference" hidden><summary>快速記事偏好</summary><label>預設儲存位置<select id="defaultQuickNoteLocation"></select></label></details><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
@@ -440,7 +440,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
 <button class="back-top alt" id="backTop" type="button" aria-label="回到頁首">↑ 頁首</button>
 <script type="module">
 import {createReadCache} from "./crm-offline-read-cache.mjs";
-import {mountPrivateNotes} from "./crm-private-notes-ui.mjs?v=20261208-flow6";
+import {mountPrivateNotes} from "./crm-private-notes-ui.mjs?v=20261208-audit3";
 import {readPrivateNotesArchive} from "./crm-private-notes-transfer.mjs";
 import {cachedWorkspaceIndex,cachedWorkOverview,matchesHomeMetric,renderOfflineWorkspace} from "./crm-offline-browser.mjs?v=20261208-audit1";
 import {durableDrafts} from './crm-durable-drafts.mjs?v=20261208-idb2';
@@ -931,18 +931,38 @@ async function globalCacheScope(){
  return {account,generation,proof,snapshots,allowed};
 }
 function normalizeCachedTerm(value){return String(value||'').normalize('NFKC').trim().toLocaleLowerCase('zh-Hant');}
+function isPrivateSearchHost(){
+ try{
+  return window.parent!==window&&window.parent.location.origin===location.origin&&
+   /^\/-hongbin-personal-crm-beta\/(?:index\.html)?$/.test(window.parent.location.pathname);
+ }catch{return false;}
+}
 async function cachedGlobalSearch(request){
  const generation=++globalCacheEpoch,query=normalizeCachedTerm(request.query).slice(0,100);
  if(!Number.isSafeInteger(request.ticket)||!query)return;
- const scope=await globalCacheScope();
- if(!scope||generation!==globalCacheEpoch||scope.account!==privateAccount()||scope.generation!==epoch)return;
- const records=cachedWorkspaceIndex(scope.snapshots,scope.allowed),mode=request.mode;
- const results=records.filter(r=>(mode==='all'||mode===r.kind)&&normalizeCachedTerm(r.title+' '+r.info+' '+r.groupName).includes(query)).slice(0,45)
+ const account=privateAccount(),sessionEpoch=epoch,mode=request.mode;
+ if(!account)return;
+ const [scope,personal]=await Promise.all([
+  globalCacheScope(),
+  isPrivateSearchHost()&&['all','notes','private-notes'].includes(mode)?localPrivate.searchTitles(query,account).catch(()=>[]):[]
+ ]);
+ if(generation!==globalCacheEpoch||account!==privateAccount()||sessionEpoch!==epoch)return;
+ const records=scope?cachedWorkspaceIndex(scope.snapshots,scope.allowed):[];
+ const shared=records.filter(r=>(mode==='all'||mode===r.kind)&&normalizeCachedTerm(r.title+' '+r.info+' '+r.groupName).includes(query)).slice(0,45)
   .map(({id,kind,group,title})=>({id,kind,group,title}));
+ const results=[...personal.map(({id,title})=>({id,title,kind:'private-notes',group:''})),...shared].slice(0,45);
  window.parent.postMessage({type:'HONBIN_GLOBAL_CACHED_RESULTS',ticket:request.ticket,rows:results,at:records.reduce((n,x)=>Math.max(n,x.at),0)},location.origin);
 }
+
 async function openGlobalCachedRecord(request){
  const {kind,group,id}=request;
+ if(kind==='private-notes'){
+  const actor=privateAccount();
+  if(!isPrivateSearchHost()||!actor||typeof id!=='string'||!/^[A-Za-z0-9_-]{1,150}$/.test(id))return;
+  globalRecordOrigin=true;openLocalPrivate();
+  if(!await localPrivate.openFromSearch(id,actor))say('找不到本帳號的這則私人記事。');
+  return;
+ }
  if(!['notes','tasks','orders'].includes(kind)||!['string'].includes(typeof group)||!/^[A-Za-z0-9_-]{1,150}$/.test(group)||typeof id!=='string'||!/^[A-Za-z0-9_-]{1,150}$/.test(id))return;
  const scope=await globalCacheScope();if(!scope||!cachedWorkspaceIndex(scope.snapshots,scope.allowed).some(r=>r.kind===kind&&r.group===group&&r.id===id))return;
  globalRecordOrigin=true;
