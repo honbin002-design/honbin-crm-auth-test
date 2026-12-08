@@ -1,0 +1,37 @@
+name: Isolated stale task foreground validation
+on:
+  push:
+    branches: ['qa/task-return-fallback-20261209']
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch exact public releases for fixture only
+        run: |
+          mkdir cloud-tree shell-tree
+          curl --retry 3 -fsSL https://codeload.github.com/honbin002-design/honbin-crm-auth-test/tar.gz/b8ba073aa58d8cf901f673a85a051caef3edfe33 | tar xz --strip-components=1 -C cloud-tree
+          curl --retry 3 -fsSL https://codeload.github.com/honbin002-design/-hongbin-personal-crm-beta/tar.gz/17691b8ba20085f2cef94142ecf995ff19f70222 | tar xz --strip-components=1 -C shell-tree
+      - name: Install pinned test browser
+        env:
+          CRM_ENGINE: ${{ matrix.engine }}
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund --no-save --package-lock=false --prefix ./qa/test-runtime playwright@1.62.1
+          ./qa/test-runtime/node_modules/.bin/playwright install --with-deps "$CRM_ENGINE"
+      - name: Verify old task revalidation without a real backend
+        env:
+          CRM_ENGINE: ${{ matrix.engine }}
+        run: |
+          NODE_PATH="$PWD/qa/test-runtime/node_modules" node qa/task-return/browser.cjs
