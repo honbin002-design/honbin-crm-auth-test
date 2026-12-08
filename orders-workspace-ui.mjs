@@ -70,6 +70,11 @@ const markup=`<style>
  :host(.show-order-quick) #form>.actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:6px}
  :host(.show-order-quick) #form>.actions button{min-height:44px;padding:4px 2px}
  :host(.show-order-quick) #form label:has(input[name=productName]){grid-column:1/-1}
+ :host(.show-order-quick) #form .fields :is(input,select,textarea):not([type=radio]){min-width:0;max-width:100%;box-sizing:border-box}
+ :host(.show-order-quick) #orderStatusField>span{display:block;font-size:.84rem;margin-bottom:3px}
+ :host(.show-order-quick) .statusChoices{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(70px,5em)),1fr));gap:4px}
+ #completedOrderHint{display:none;margin:3px 0 0}
+ :host(.show-order-quick) #orderStatusField:has(input[value=RECEIVED]:checked) #completedOrderHint{display:block}
  .order-advanced summary{min-height:40px;align-content:center}
  :host(.show-order-quick) #editIdentity,:host(.show-order-quick) #editTitle{display:none}
  </style>
@@ -83,8 +88,8 @@ const markup=`<style>
  <section id="editor" class="detail" hidden><div id="quickOrderPick" hidden><div class="quick-order-grid"><label>客戶（挑品用）<input id="quickCustomer" type="text" list="quickCustomerList" placeholder="搜尋名稱／簡稱"></label><label>最近訂貨<select id="quickOrderRecent"><option value="">不帶入</option></select></label></div><datalist id="quickCustomerList"></datalist><datalist id="quickProductList"></datalist><label id="quickAllProducts"><input id="quickOrderIncludeAll" type="checkbox"> 同時顯示其他客戶品項</label></div><h2 id="editTitle">新增訂貨</h2><p id="editIdentity" class="identity"></p><form id="form"><div class="fields">
  <label>品號 1<input name="productName" maxlength="120" required></label>
  <label>訂貨數量 1<input inputmode="decimal" name="quantity" type="number" step="any" min="0.001" required></label><label>單位<input name="unit" maxlength="20" value="KG" required></label>
- <label>供應商<input name="supplierName" maxlength="120" required></label><label>需求日期<input name="dueDate" type="date"></label><details class="wide order-advanced" id="orderAdvanced" open><summary>其他欄位</summary><div class="fields"><label>包裝<input name="specification" maxlength="200"></label><label>訂貨日期<input name="orderDate" type="date"></label><div class="wide"><span>訂貨狀態（點選）</span><div class="statusChoices" role="radiogroup" aria-label="訂貨狀態"><label><input type="radio" name="status" value="PENDING" checked>待訂貨</label><label><input type="radio" name="status" value="ORDERED">已訂貨</label><label><input type="radio" name="status" value="PARTIAL">部分到貨</label><label><input type="radio" name="status" value="RECEIVED">已完成</label></div></div>
- <label>已到貨數量<input name="arrivedQuantity" type="number" step="any" min="0" value="0"></label></div></details>
+ <label>供應商<input name="supplierName" maxlength="120" required></label><label>需求日期<input name="dueDate" type="date"></label><details class="wide order-advanced" id="orderAdvanced" open><summary>其他欄位</summary><div class="fields"><label>包裝<input name="specification" maxlength="200"></label><label>訂貨日期<input name="orderDate" type="date"></label><div class="wide" id="orderStatusField"><span>訂貨狀態（點選）</span><div class="statusChoices" role="radiogroup" aria-label="訂貨狀態"><label><input type="radio" name="status" value="PENDING" checked>待訂貨</label><label><input type="radio" name="status" value="ORDERED">已訂貨</label><label><input type="radio" name="status" value="PARTIAL">部分到貨</label><label><input type="radio" name="status" value="RECEIVED">已完成</label></div><p id="completedOrderHint" class="hint">送出後，此單所有品號會記為全數到貨。</p></div>
+ <label id="orderArrivedLabel">已到貨數量<input name="arrivedQuantity" type="number" step="any" min="0" value="0"></label></div></details>
  <div class="wide" id="orderExtra"><strong>同筆訂貨的其他品號</strong><div id="extraLines"></div><button id="addLine" type="button">＋ 增加品號</button><p class="hint">每筆最多 10 個品號，各品號可填不同數量、包裝與到貨數量。</p></div>
  <label class="wide">備註<textarea name="note" rows="2" maxlength="2000"></textarea></label>
  </div><div class="actions"><button id="cancel" type="button">取消</button><button id="saveDraftQuick" type="button" hidden>存草稿</button><button id="save" type="submit" class="primary">儲存</button></div></form><details id="orderTemplates" open><summary>訂貨範本</summary><div class="actions"><button id="saveOrderTemplate" type="button">存成常用範本</button><button id="applyOrderTemplate" type="button">套用訂貨範本</button></div></details></section>`;
@@ -177,7 +182,11 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
   root.querySelector('#quickOrderPick').hidden=!quickContext;
   root.querySelector('#saveDraftQuick').hidden=!quickContext;
   $('orderTemplates').open=!quickContext;
- $('save').textContent=quickContext?'送出訂貨':'儲存';$('orderAdvanced').open=!quickContext;
+  const advanced=$('orderAdvanced'),statusField=$('orderStatusField');
+  if(quickContext)advanced.before(statusField);
+  else $('orderArrivedLabel').before(statusField);
+  $('save').textContent=quickContext?'送出訂貨':'儲存';
+  advanced.open=!quickContext||$('form').elements.namedItem('status').value==='PARTIAL';
   if(!quickContext){$('form').elements.namedItem('productName').removeAttribute('list');return;}
   $('form').elements.namedItem('productName').setAttribute('list','quickProductList');
   $('quickCustomer').value=quickContext.customer||'';
@@ -551,6 +560,7 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
  $('form').addEventListener('change',event=>{
   const form=$('form'),status=form.elements.namedItem('status');
   if(event.target.name==='status'){
+   if(quickContext&&status.value==='PARTIAL')$('orderAdvanced').open=true;
    const arrived=form.elements.namedItem('arrivedQuantity');
    if(['PENDING','ORDERED'].includes(status.value)){
     arrived.value='0';$('extraLines').querySelectorAll('[data-field="arrivedQuantity"]').forEach(x=>x.value='0');
