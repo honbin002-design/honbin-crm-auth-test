@@ -228,15 +228,20 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  const person=id=>id?(names.get(id)||(id===owner?(auth.currentUser?.displayName||auth.currentUser?.email||'本人'):'成員（'+id.slice(0,8)+'…）')):'—';
  const actorValue=(field,value)=>field==='requesterUid'||field==='orderedByUid'?person(value):field==='status'?(orderStatusLabels[value]||value):field==='lineItems'?(Array.isArray(value)&&value.length?value.map(line=>line.productName+' '+line.quantity+' '+line.unit).join('、'):'—'):String(value??'（空）');
  const canUpdate=()=>navigator.onLine&&verifiedGroups.some(g=>g.id===groupId&&['ADMIN','EDITOR'].includes(g.role));
+ let orderListMarkup=null;
  function render(){
   const term=$('search').value.trim().toLocaleLowerCase('zh-Hant');
   const shown=items.filter(x=>visibleArrivalShortcut(x,arrivalMode)&&[x.details.productName,x.details.specification,x.details.supplierName,x.details.note,...orderExtraLines(x.details).flatMap(line=>[line.productName,line.specification]),person(x.createdBy||x.details.requesterUid),person(x.details.orderedByUid),person(x.updatedBy)]
    .join(' ').toLocaleLowerCase('zh-Hant').includes(term));
-  const detail=$('detail');$('detailHome').append(detail);
-  $('list').innerHTML=shown.map(x=>`<article class="order-entry"><button class="card" data-id="${escapeHtml(x.id)}"><span class="row"><strong>${escapeHtml(x.details.productName)}${orderExtraLines(x.details).length?' 等 '+(orderExtraLines(x.details).length+1)+' 項':''}</strong><span class="pill">${escapeHtml(orderStatusLabels[x.details.status]||x.details.status)}</span></span><span class="meta">${escapeHtml(x.details.supplierName)} · ${escapeHtml(x.details.quantity)} ${escapeHtml(x.details.unit)}</span><span class="meta">訂貨 ${escapeHtml(x.details.orderDate||'—')}｜需求 ${escapeHtml(x.details.dueDate||'—')}</span></button>${canUpdate()&&arrivalOutstanding(x.details)?`<button type="button" class="arrival-row-action" data-arrive="${escapeHtml(x.id)}">到貨</button>`:''}</article>`).join('');
-
-  if(!shown.length)$('list').innerHTML=`<p class="empty">${items.length?'沒有符合的訂貨':'尚無訂貨紀錄'}</p>`;
-  if(!detail.hidden&&editing){const card=[...$('list').querySelectorAll('button[data-id]')].find(x=>x.dataset.id===editing);if(card){card.setAttribute('aria-expanded','true');card.after(detail)}else clearView()}
+  const allowArrival=canUpdate();
+  const nextMarkup=shown.length?shown.map(x=>`<article class="order-entry"><button class="card" data-id="${escapeHtml(x.id)}"><span class="row"><strong>${escapeHtml(x.details.productName)}${orderExtraLines(x.details).length?' 等 '+(orderExtraLines(x.details).length+1)+' 項':''}</strong><span class="pill">${escapeHtml(orderStatusLabels[x.details.status]||x.details.status)}</span></span><span class="meta">${escapeHtml(x.details.supplierName)} · ${escapeHtml(x.details.quantity)} ${escapeHtml(x.details.unit)}</span><span class="meta">訂貨 ${escapeHtml(x.details.orderDate||'—')}｜需求 ${escapeHtml(x.details.dueDate||'—')}</span></button>${allowArrival&&arrivalOutstanding(x.details)?`<button type="button" class="arrival-row-action" data-arrive="${escapeHtml(x.id)}">到貨</button>`:''}</article>`).join(''):`<p class="empty">${items.length?'沒有符合的訂貨':'尚無訂貨紀錄'}</p>`;
+  // An equivalent filter or late profile nickname response need not detach
+  // visible buttons and their focused or expanded record.
+  if(nextMarkup!==orderListMarkup){
+   const detail=$('detail');$('detailHome').append(detail);
+   $('list').innerHTML=nextMarkup;orderListMarkup=nextMarkup;
+   if(!detail.hidden&&editing){const card=[...$('list').querySelectorAll('button[data-id]')].find(x=>x.dataset.id===editing);if(card){card.setAttribute('aria-expanded','true');card.after(detail)}else clearView()}
+  }
   $('more').hidden=!hasMore;
  }
  for(const [id,kind] of [['arrivalToday','today'],['arrivalLate','late']])$(id).onclick=()=>{
