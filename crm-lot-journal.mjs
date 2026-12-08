@@ -161,9 +161,9 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,onReady=()
  const filter=()=>({product:field('lotFilterProduct'),customer:kind==='out'?field('lotFilterCustomer'):'',lot:field('lotFilterNumber')});
  let driveStage=null,driveRevision=0,driveSending=false,exportable=false;
  const drivePanel=$('lotDriveExport'),mayExport=()=>!!(drivePanel&&lotExport?.allowed()&&active&&kind==='out'&&exportable&&!loading);
- const exportMarks=new Map(),markKey=row=>row.date+'|'+row.id;let markRevision=0,markBusy=false;
+ const exportMarks=new Map(),markKey=row=>row.date+'|'+row.id;let markRevision=0,markBusy=false,markPageInFlight='',nextMarkPage='';
  const showMarks=()=>typeof lotExport?.statusSend==='function'&&kind==='out';
- function stopMarks(){markRevision++;markBusy=false;const refresh=$('lotDriveCheckMarks');if(refresh)refresh.disabled=false;if($('lotDriveMarksStatus'))$('lotDriveMarksStatus').textContent='';}
+ function stopMarks(){markRevision++;markBusy=false;markPageInFlight='';nextMarkPage='';const refresh=$('lotDriveCheckMarks');if(refresh)refresh.disabled=false;if($('lotDriveMarksStatus'))$('lotDriveMarksStatus').textContent='';}
  function resetMarks(){stopMarks();exportMarks.clear();}
  let visibleMarks=new Map();
  function refreshVisibleMarks(){
@@ -175,19 +175,26 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,onReady=()
   if(mark?.at&&Number.isFinite(Date.parse(mark.at)))node.title='最近匯出：'+new Date(mark.at).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'});
   else node.removeAttribute('title');
  }
+ const markPageKey=()=>JSON.stringify([$('lotPage').dataset.index||'0',filter()]);
  function refreshMarks(){
-  if(!showMarks()||!mayExport()||markBusy)return;
+  if(!showMarks()||!mayExport())return;
+  const pageKey=markPageKey();
+  if(markBusy){nextMarkPage=pageKey===markPageInFlight?'':pageKey;return;}
   const hits=matchingLots(rows,filter()),page=Number($('lotPage').dataset.index||0);
   const batch=hits.slice(page*50,(page+1)*50);if(!batch.length)return;
   const ticket=++markRevision,gid=lotExport.groupId(),live=()=>mayExport()&&markRevision===ticket&&lotExport.groupId()===gid;
-  const status=$('lotDriveMarksStatus');markBusy=true;$('lotDriveCheckMarks').disabled=true;
+  const status=$('lotDriveMarksStatus');markBusy=true;markPageInFlight=pageKey;$('lotDriveCheckMarks').disabled=true;
   status.textContent='正在核對這一頁的匯出標記…';
   void getSalesLotMarks(batch,{groupId:gid,statusSend:lotExport.statusSend,contextValid:live}).then(marks=>{
    if(!live())return;
    for(const mark of marks)exportMarks.set(markKey(mark),mark);
    status.textContent=marks.some(m=>m.status==='unknown')?'部分標記未能確認，請勿把它當作未匯出。':'';
    refreshVisibleMarks();
-  }).catch(()=>{if(live())status.textContent='暫時無法核對匯出標記。'}).finally(()=>{if(markRevision===ticket){markBusy=false;$('lotDriveCheckMarks').disabled=false;}});
+  }).catch(()=>{if(live())status.textContent='暫時無法核對匯出標記。'}).finally(()=>{
+   if(markRevision!==ticket)return;
+   const queued=nextMarkPage;nextMarkPage='';markPageInFlight='';markBusy=false;$('lotDriveCheckMarks').disabled=false;
+   if(queued&&queued===markPageKey())refreshMarks();
+  });
  }
 
  function resetDrive(){
@@ -302,7 +309,7 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,onReady=()
   finally{saving=false;$('lotSave').disabled=false;}
  };
  for(const id of ['lotFilterProduct','lotFilterCustomer','lotFilterNumber'])$(id).oninput=()=>{
-  if(loading)return;resetDrive();$('lotPage').dataset.index=0;display();
+  if(loading)return;nextMarkPage='';resetDrive();$('lotPage').dataset.index=0;display();
  };
  for(const [id,delta] of [['lotPrev',-1],['lotNext',1]])$(id).onclick=()=>{
   $('lotPage').dataset.index=Math.max(0,Number($('lotPage').dataset.index||0)+delta);display();refreshMarks();
