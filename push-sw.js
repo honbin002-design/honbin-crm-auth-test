@@ -72,7 +72,7 @@ self.addEventListener('notificationclick',event=>{
  })());
 });
 
-const SHELL_CACHE='honbin-workspace-static-20261208-audit6';
+const SHELL_CACHE='honbin-workspace-static-20261208-audit8';
 self.addEventListener('fetch',event=>{
  const req=event.request;if(req.method!=='GET')return;
  const u=new URL(req.url);

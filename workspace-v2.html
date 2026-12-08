@@ -2632,7 +2632,7 @@ $('noteAttachmentFiles').onchange=uploadSelectedAttachments;
 $('addNotePhoto').onclick=()=>{try{if($('mode').value!=='SHARED'||!mayWrite())throw Error('只有共用記事的編輯者可加入照片');setNoteContent(addDrivePhoto($('noteContent').value,$('notePhotoUrl').value));$('notePhotoUrl').value='';saveDraft();$('noteTiming').textContent='已加入照片連結；按「儲存」後共用成員才會看到。';}catch(error){say(String(error?.message||error))}};
 $('closeNote').onclick=async()=>{if(activeQuick?.kind==='note'&&!clipboardImages.length){if(await saveDraft())closeQuickFlow('cancelled');return;}if(clipboardImages.length&&!confirm('尚有貼上圖片未上傳，返回將捨棄這些圖片，確定？'))return;const ss=session();if(await saveDraft()!==true){say('草稿尚未確認保存，請先保留編輯畫面。');return}check(ss);const origin=noteEditOrigin;clearEditor();if(origin)openNoteView(origin);void restoreDraft().catch(()=>{});};
 $('saveNote').onclick=()=>run(async()=>{
- if(!mayWrite())throw Error('READ_ONLY');if(clipboardImages.length)throw Error('尚有貼上圖片未上傳，請先按上傳／重試。');const s=session(),sc=scope(),content=$('noteContent').value,title=$('noteTitle').value.trim()||(activeQuick?.kind==='note'?richNotePlainText(content,isNoteAttachment).split('\n').find(t=>t.trim())?.trim().slice(0,120)||'':'');
+ if(!mayWrite())throw Error('READ_ONLY');if(clipboardImages.length)throw Error('尚有貼上圖片未上傳，請先按上傳／重試。');const s=session(),sc=scope(),content=$('noteContent').value,title=$('noteTitle').value.trim()||(activeQuick?.kind==='note'?richNotePlainText(content,isNoteAttachment).split('\n').find(t=>t.trim())?.trim().slice(0,120)||(content.trim()?new Date().toLocaleDateString('zh-TW')+' 記事':''):'');
  if(!drafts)throw Error('LOCAL_DRAFT_UNAVAILABLE');
  if(!current&&!pendingId)pendingId=notes.newId(sc);
  if(content.length>30000)throw Error('記事內容超過 30000 字，請先縮短。');
