@@ -79,7 +79,10 @@ assert.match(page,/approvedDueDate=decision==='APPROVED'\?finalDate\.value:undef
 assert.match(page,/發布人核准完成日期：/);
 assert.match(page,/!taskSelected\|\|!\(TASK_V3_RULES_ENABLED\|\|\['ADMIN','EDITOR'\]/);
 assert.match(page,/const canPublish=TASK_V3_RULES_ENABLED/);
-assert.match(page,/class="task-scope"/);
+const taskScope=page.match(/<div class="task-scope(?: [^"]+)?"[^>]*>[\s\S]*?<\/div>/)?.[0];
+assert.ok(taskScope,'task group selector and return stay in the task scope row');
+assert.match(taskScope,/id="cancelTaskForm"/);
+assert.match(taskScope,/id="taskGroup"/);
 assert.doesNotMatch(page,/<p class="hint">有效群組成員可發布及查看任務/);
 assert.match(page,/id="tabOrders"/);
 assert.match(page,/id="ordersPanel"/);
