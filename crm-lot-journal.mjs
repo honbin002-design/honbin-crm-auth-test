@@ -1,4 +1,4 @@
-import {stageSalesLotExport,confirmSalesLotExport} from './lot-drive-export.mjs?v=20261208-lotdrive1';
+import {stageSalesLotExport,confirmSalesLotExport} from './lot-drive-export.mjs?v=20261208-lotdaily1';
 // Uses existing authorized shared notes; no database, rule or index migration.
 const kinds=Object.freeze({in:{title:'進貨 Lot 紀錄',date:'進貨日期',product:'進貨品號'},out:{title:'出貨 Lot 紀錄',date:'銷貨日期',product:'出貨品號'}});
 const FLAG='HONBIN_LOT_JOURNAL_V1\n',ID=/^crmLotV1_(in|out)_(\d{4}-\d{2}-\d{2})$/;
@@ -176,7 +176,7 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,onReady=()
     driveStage=staged;
     const list=$('lotDriveRows');for(const row of staged.preview)list.append(el('li',[row.date,row.customer,row.product,row.qty,row.lot].join('｜')));
     list.hidden=false;$('lotDriveConfirm').hidden=false;$('lotDriveCancel').hidden=false;
-    $('lotDriveStatus').textContent='核對 '+staged.preview.length+' 筆出貨紀錄，確認後才會送出。';
+    $('lotDriveStatus').textContent='核對 '+staged.preview.length+' 筆，按銷貨日期分成 '+staged.files.length+' 份 CSV，自動命名。確認後才會送到公司 Drive。';
    }catch(e){if(rev===driveRevision)$('lotDriveStatus').textContent=e.message||'目前無法匯出。';}
   };
   $('lotDriveConfirm').onclick=async()=>{
@@ -186,8 +186,8 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,onReady=()
    driveSending=true;$('lotDriveConfirm').disabled=true;
    try{
     const result=await confirmSalesLotExport(stage,{authorizedSend:p=>lotExport.send(p,contextValid),contextValid,groupId:gid});
-    if(contextValid()){resetDrive();$('lotDriveStatus').textContent='已送到待補登 Lot：'+result.rows+' 筆；尚未寫入 ERP。';}
-   }catch(e){if(contextValid()){$('lotDriveStatus').textContent=({LOT_SOURCE_CHANGED:'有紀錄已變更，請重新查詢後再次核對。',LOT_EXPORT_FORBIDDEN:'只有公司記事簿擁有者能匯出。',LOT_FOLDER_NOT_PRIVATE:'目標資料夾權限已變更，沒有匯出。',LOT_UNCONFIRMED_LIMIT:'有未確認的匯出，請先由管理員核對。',LOGIN_REQUIRED:'登入已到期，請重新登入再匯出。'}[e?.message]||'匯出未確認，請先至 Drive 核對，不要重複送出。');$('lotDriveConfirm').hidden=true;}}
+    if(contextValid()){resetDrive();$('lotDriveStatus').textContent='已送到待補登 Lot：'+result.rows+' 筆、'+result.files+' 份；尚未寫入 ERP。';}
+   }catch(e){if(contextValid()){$('lotDriveStatus').textContent=({LOT_SOURCE_CHANGED:'有紀錄已變更，請重新查詢後再次核對。',LOT_EXPORT_FORBIDDEN:'只有鴻繽記事簿的有效成員能匯出。',LOT_FOLDER_NOT_PRIVATE:'目標資料夾權限已變更，沒有匯出。',LOT_UNCONFIRMED_LIMIT:'有未確認的匯出，請先由管理員核對。',LOGIN_REQUIRED:'登入已到期，請重新登入再匯出。'}[e?.message]||'匯出未確認，請先至 Drive 核對，不要重複送出。');$('lotDriveConfirm').hidden=true;}}
    finally{driveSending=false;$('lotDriveConfirm').disabled=false;}
   };
  }
