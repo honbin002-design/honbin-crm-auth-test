@@ -1,9 +1,9 @@
-import {notificationSource,notificationTitle} from './firebase-inapp-notifications.mjs?v=20261208-notifycancel1';
+import {notificationSource,notificationTitle} from './firebase-inapp-notifications.mjs?v=20261208-uiFeedback1';
 import {notificationReadMarkers} from './notification-read-markers.mjs';
 // All data flows through signed-in Firestore's server-authorized group queries.
 // This is a foreground inbox, NOT a claim of lock-screen background delivery.
 const refreshControlOwners=new WeakMap();
-export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,refreshViews,openItem,storage,onStatus,getCurrentTab,restoreTab,openNotifications,closeNotifications}){
+export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,refreshViews,openItem,storage,onStatus,getCurrentTab,restoreTab,openNotifications,closeNotifications,returnAnchor}){
  const $=id=>document.getElementById(id);
  if(!uid||!db||!sdk||typeof currentUid!=='function'||typeof getGroups!=='function'||
   typeof refreshViews!=='function'||typeof openItem!=='function'||!storage)
@@ -64,7 +64,7 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
  function showReturnFor(item){
   const attr=item.tab==='Notes'?'noteId':'taskId';
   const listId=item.tab==='Notes'?'notesList':'tasksList';
-  const row=item.tab==='Orders'?$('ordersPanel'):
+  const row=typeof returnAnchor==='function'?returnAnchor(item):item.tab==='Orders'?$('ordersPanel'):
    [...($ (listId).querySelectorAll?.(item.tab==='Notes'?'[data-note-id]':'[data-task-id]')||[])]
     .find(element=>element.dataset?.[attr]===item.itemId);
   if(!row)return false;
@@ -82,7 +82,7 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
  }
  const identity=()=>!stopped&&currentUid()===uid;
  const safeText=value=>String(value??'');
- const setStatus=message=>{const node=$('notificationStatus');if(node.textContent!==message)node.textContent=message};
+ const setStatus=message=>{const node=$('notificationStatus');node.className=message.startsWith('已於 ')?'notification-update-sr':'hint';if(node.textContent!==message)node.textContent=message};
  function render(){
   const unread=markers.countUnread(entries);
   const badge=$('notificationCount'),count=String(unread);
@@ -111,6 +111,13 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
    const button=document.createElement('button');button.type='button';
    button.className='alt';button.textContent='查看';
    button.setAttribute('aria-label','查看'+notificationTitle(item.kind));
+   if(item.kind==='SHARED_NOTE_DELETED'){
+    button.textContent=markers.isRead(item.id)?'已確認':'確認';
+    button.setAttribute('aria-label','確認記事已刪除的通知');
+    button.disabled=markers.isRead(item.id);
+    button.onclick=()=>{if(identity()){markers.mark(item.id);render();onStatus('已標示為已讀。',{transient:true});}};
+    row.append(content,button);root.append(row);continue;
+   }
    button.onclick=async()=>{
     if(!identity())return;
     const host=scroller();
@@ -126,7 +133,7 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
       if(!showReturnFor(item)){
        // If the target vanished while opening, do not leave the user trapped.
        returnToNotifications();
-       onStatus('通知內容已變更，已返回通知清單。');
+       onStatus('通知內容已變更，已返回通知清單。',{transient:true});
        return;
       }
       markers.mark(item.id);render();
@@ -136,7 +143,7 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
       // A missing or revoked item must never strand the member on a
       // half-open detail page without notification navigation.
       if(typeof openNotifications==='function')openNotifications();
-      onStatus('通知內容已不存在或暫時無法開啟，已返回通知頁面。');
+      onStatus('這則通知的資料已不存在或無法開啟，已返回通知清單。',{transient:true});
      }
     }catch(error){
      if(identity()){
@@ -193,7 +200,7 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
    const inbox=await refresh({groups,quiet:true,full:true});if(!identity()||!ownsControl(b))return;
    const notice=inbox?inbox.partial?'部分通知未更新。':inbox.limited?'已更新前 10 個群組的通知。':'通知已更新。':'本次未更新通知，請稍後再試。';
    const view=page?.state==='updated'?'已更新'+safeText(page.view)+'。':page?.state==='preserved'?'保留目前的畫面與輸入，未重新載入這頁。':page?.state==='failed'?'目前頁面未能重新整理，請稍後再試。':'本次未重新載入目前頁面。';
-   onStatus(notice+view,{transient:!!inbox&&!inbox.partial&&!inbox.limited&&page?.state!=='failed'});
+   onStatus(notice+view,{transient:!!inbox&&!inbox.partial&&page?.state!=='failed'});
   }catch(error){if(identity()&&ownsControl(b))onStatus('重新整理失敗：'+safeText(error?.code||error?.message||error))}
   finally{
    manualRefresh=false;

@@ -115,7 +115,7 @@ const markup=`<style>
  <label class="wide">備註<textarea name="note" rows="2" maxlength="2000"></textarea></label>
  </div><div class="actions"><button id="saveDraftQuick" type="button" hidden>存草稿</button><button id="save" type="submit" class="primary">儲存</button></div></form><details id="orderTemplates" open><summary>訂貨範本</summary><div class="actions"><button id="saveOrderTemplate" type="button">存成常用範本</button><button id="applyOrderTemplate" type="button">套用訂貨範本</button></div></details></section>`;
 
-export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,auth,groups,listVerifiedGroups,listOfflineGroups,onGroupReady,defaultGroupId='',embedded=false,revealControl=null,masterCandidates=()=>[],shortName=(_,value)=>shortBusinessName(value)}){
+export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,auth,groups,listVerifiedGroups,listOfflineGroups,onGroupReady,defaultGroupId='',embedded=false,revealControl=null,onFeedback=null,masterCandidates=()=>[],shortName=(_,value)=>shortBusinessName(value)}){
  if(!container||!auth?.currentUser||!groups)throw Error('ORDER_AUTH_REQUIRED');
  const root=container.shadowRoot||container.attachShadow({mode:'open'});
  root.innerHTML=markup;
@@ -327,7 +327,14 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
  const names=new Map(),namesInFlight=new Map();let arrivalMode='',loadFailed=false,readHintTimer=0;
  const restoredFilter=prefs.read().views?.Orders?.filter;if(['all','PENDING','ORDERED','PARTIAL','RECEIVED'].includes(restoredFilter))filter=restoredFilter;
  const live=check=>!disposed&&auth.currentUser?.uid===owner&&check===epoch;
- const showStatus=(text,error=false)=>{clearTimeout(readHintTimer);$('status').textContent=text;$('status').classList.toggle('error',error)};
+ const showStatus=(text,error=false)=>{
+  clearTimeout(readHintTimer);
+  const routine=/^(?:到貨已確認。|已複製|已套用本機範本|已儲存本機範本|訂貨已送出|訂貨已儲存)/u.test(text);
+  if(onFeedback&&text&&(error||routine)){
+   $('status').textContent='';$('status').classList.remove('error');onFeedback(text,{transient:!error});return;
+  }
+  $('status').textContent=text;$('status').classList.toggle('error',error);
+ };
  const nameFor=async id=>{
   if(!id)return '—';if(names.has(id))return names.get(id);if(namesInFlight.has(id))return namesInFlight.get(id);
   const work=(async()=>{

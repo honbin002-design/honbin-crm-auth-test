@@ -18,7 +18,7 @@ export function deriveNotifications({uid,groups,streams,now=Date.now(),ageDays=3
  const min=now-Math.min(Math.max(ageDays,1),30)*86400000;
  const result=new Map();
  function append(kind,group,record,id,when,revision=''){
-  if(!permitted.has(kind)||!ID.test(id))return;
+  if(!permitted.has(kind)||!ID.test(id)||kind.startsWith('SHARED_NOTE')&&id.startsWith('crmLotV1_'))return;
   const at=timestamp(when);
   if(at<min||at>now+60000)return;
   const eventId=kind+':'+group.id+':'+id+(revision?':'+revision:'');

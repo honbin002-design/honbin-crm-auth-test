@@ -39,7 +39,7 @@ assert.match(page,/taskDrafts\.remove\(payload\.groupId,taskId\)/);
 assert.match(page,/setTaskForm\(false\)/);
 assert.match(page,/taskStatus='OPEN';taskPageIndex=0;taskPageData=null/);
 assert.match(page,/tab\('Tasks',\{skipTaskLoad:true\}\)/);
-assert.match(page,/feedback\.textContent=confirmation;feedback\.hidden=false/);
+assert.match(page,/feedback\.textContent=confirmation;feedback\.hidden=true;\s*say\(confirmation,\{transient:true\}\)/);
 assert.match(page,/showPublishedTaskList\(\)/);
 assert.match(page,/HONBIN_CLOUD_TASK_PUBLISHED/);
 assert.match(page,/請按「重新整理」，不要重新發布/);
@@ -321,7 +321,8 @@ const noteView=workspaceSource('function openNoteView(','function editCloudRecor
 assert.match(noteView,/const mayQuick=authenticated&&navigator\.onLine&&activeScope\.mode==='SHARED'&&activeScope\.groupId===item\.groupId&&mayWrite\(\)/);
 assert.match(noteView,/const toggle=mayQuick\?async\(block,row,expected,next\)=>/);
 assert.match(noteView,/if\([^\n]*!mayWrite\(\)[^\n]*scope\(\)\.groupId!==activeScope\.groupId\)return false/);
-assert.match(noteView,/scheduleNoteView\(body,item,toggle,activeScope\)/);
+assert.match(noteView,/getRecordLinks\(item\.content\);appendLinkedSummary\(body,linked\.links\)/);
+assert.match(noteView,/scheduleNoteView\(presented,\{\.\.\.item,content:linked\.body\},toggle,activeScope\)/);
 const notePaint=workspaceSource('function scheduleNoteView(','function mergeReadNoteHistory(');
 assert.match(notePaint,/ss\.uid===auth\?\.currentUser\?\.uid&&now\.mode===scopeAtOpen\.mode&&now\.groupId===scopeAtOpen\.groupId/);
 assert.match(notePaint,/parseNote\(item\.content\|\|'',isNoteAttachment\)/);

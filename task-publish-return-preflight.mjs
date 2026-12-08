@@ -9,6 +9,7 @@ function fragment(start,end){
  assert(a>=0&&b>a,'source fragment found: '+start);
  return html.slice(a,b);
 }
+const related=fragment('let taskRelated=null;','const taskDraftIds=');
 const helpers=fragment('function setTaskForm(open){',"$('toggleTaskForm').onclick=");
 const handler=fragment("$('taskForm').onsubmit=e=>{",'\nasync function checkPushReadiness()');
 function createHarness(failRefresh=false,online=true,{locked=false,badReceipt=false}={}){
@@ -46,7 +47,7 @@ function createHarness(failRefresh=false,online=true,{locked=false,badReceipt=fa
    newId:()=>{ids++;return 'task_id_1'},
    create:async payload=>{creations++;await write;return {id:badReceipt?'another-task':payload.taskId,alreadyCreated:false,payload}}
   },
-  say:m=>announcements.push(m),session:()=>({uid:'test'}),
+  say:(m,options)=>announcements.push({m,options}),session:()=>({uid:'test'}),
   check:()=>{},tab:(name,opts)=>opened.push({name,opts}),
   loadTasks:async()=>{refreshCount++;if(failRefresh)throw Error('synthetic refresh failure')},
   console
@@ -60,7 +61,7 @@ async function run(action){
  try{await action()}catch(e){say('操作未完成：'+String(e.message||e))}
  finally{busy=false}
 }
-`+helpers+handler,ctx);
+`+related+helpers+handler,ctx);
  return {ctx,node,messages,announcements,opened,
   submit(){node('taskForm').onsubmit({preventDefault(){}})},
   resolveWrite,rejectWrite,
@@ -83,7 +84,8 @@ async function flush(){await new Promise(resolve=>setImmediate(resolve))}
  assert.equal(t.state.taskStatus,'OPEN','task screen always resets to active task list');
  assert.equal(t.node('taskForm').hidden,true,'editor collapsed after server confirmation');
  assert.equal(t.node('taskTitle').value,'','stale text no longer re-publishable');
- assert.equal(t.node('taskPublishFeedback').hidden,false,'success notice persists');
+ assert.equal(t.node('taskPublishFeedback').hidden,true,'success does not reserve a permanent status row');
+ assert.equal(t.announcements.find(x=>x.m.includes('任務發布成功'))?.options?.transient,true,'success uses the floating feedback');
  assert.match(t.node('taskPublishFeedback').textContent,/任務發布成功/);
  assert.deepEqual(t.messages.map(x=>x.payload.type),['HONBIN_CLOUD_TASK_PUBLISHED']);
  assert.equal(t.state.refreshCount,1,'list refreshed once');
@@ -133,5 +135,5 @@ console.log('TASK_PUBLISH_SINGLE_SUBMISSION_RETURN_TO_LIST_AND_RETRY_ID_PASS');
  const t=createHarness();vm.runInContext('taskFilesUploading=true',t.ctx);
  t.submit();await flush();
  assert.equal(t.state.creations,0,'a still-uploading task attachment must not partially publish');
- assert.match(t.announcements.at(-1),/附件上傳確認/);
+ assert.match(t.announcements.at(-1)?.m,/附件上傳確認/);
 }

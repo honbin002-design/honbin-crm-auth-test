@@ -1,3 +1,4 @@
+import {getRecordLinks} from './crm-record-links.mjs?v=20261208-recordLinks1';
 function shortBusinessName(value){
  const original=String(value??'').trim(),short=original.replace(/(?:\s*(?:材料應用科技有限公司|交通工業製造|實業有限公司|股份有限公司|有限公司|工業公司|科技材料|工程行|代工所|企業社|實業社|電子|興業|企業|工業|國際|精密|材料))+$/u,'').trim();
  return short||original;
@@ -135,6 +136,7 @@ export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt
    const label=()=>pin.textContent=(preferences.read().pins||[]).includes(key)?'取消置頂':'置頂';label();pin.onclick=()=>{if(safe()&&preferences.pin(r.kind,idFor(r)))label();};area.append(pin);}
 
   const info=(label,v)=>{const s=str(v);if(s)area.append(node('p',label+'：'+s));};
+  const showOfflineLink=x=>{if(x?.customer)info('關聯客戶',shortBusinessName(x.customer.name));if(x?.product)info('關聯產品',x.product.code);};
   function showAttachment(file){
     const p=node('p',(file?.name||'舊 Drive 照片')+'：尚未確認離線副本。');area.append(p);
     if(file&&readCachedAttachment){
@@ -148,13 +150,15 @@ export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt
     }
   }
   if(r.kind==='notes'){
-   for(const block of parseNote(String(r.item.content||''),attached)){
+   const linked=getRecordLinks(r.item.content);showOfflineLink(linked.links);
+   for(const block of parseNote(linked.body,attached)){
     if(block.type!=='attachment'){renderRichBlock(area,block);continue;}
     showAttachment(attachmentLine(block.line));
    }
   }else if(r.kind==='tasks'){
    for(const [key,label] of [['status','狀態'],['dueDate','期限'],['executeDate','執行日'],['completionReply','完成回覆'],['extensionReason','延期原因'],['completedAt','完成時間']])info(label,r.item[key]);
-   for(const line of String(r.item.description||'').split('\n')){const file=attachmentLine(line);if(file)showAttachment(file);else info('說明',line);}
+   const linked=getRecordLinks(r.item.description);showOfflineLink(linked.links);
+   for(const line of linked.body.split('\n')){const file=attachmentLine(line);if(file)showAttachment(file);else info('說明',line);}
   }else{
    const d=r.item.details||r.item;
    for(const [key,label] of [['supplierName','供應商'],['status','狀態'],['orderDate','訂貨日'],['dueDate','預計交期'],['note','備註']])info(label,key==='supplierName'?shortBusinessName(d[key]):d[key]);
