@@ -1,13 +1,19 @@
 import {orderSnapshotItems} from './crm-order-read-archive.mjs?v=20261208-orderarchive1';
-import {parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261208-refine1';
+import {parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261208-frozentables1';
 import {attachmentLine} from './crm-drive-client.mjs?v=20261103-central-v1';
 import {photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
 const attached=line=>Boolean(attachmentLine(line)||photoLine(line));
 const val=o=>o&&typeof o==='object'&&!Array.isArray(o)?o:null;
-export function cachedWorkspaceIndex(snapshots,verifiedGroups){
+function workspaceSearchInfo(kind,item){
+ if(kind==='notes')return richNotePlainText(String(item.content||''),attached);
+ if(kind==='tasks')return [item.description,item.completionReply,item.status,item.dueDate].join(' ');
+ const data=val(item.details)||{},lines=[data,...(Array.isArray(data.lineItems)?data.lineItems:[])];
+ return [data.supplierName,data.note,data.status,...lines.flatMap(l=>[l?.productName,l?.specification,l?.quantity,l?.arrivedQuantity,l?.unit])].join(' ');
+}
+export function cachedWorkspaceIndex(snapshots,verifiedGroups,{kinds=null,includeInfo=true}={}){
  const groups=new Map((Array.isArray(verifiedGroups)?verifiedGroups:[]).map(g=>[String(g.id),String(g.name||g.id)]));const records=new Map(),seen=new Set();
  const orderRows=new Map();
- for(const row of snapshots||[]){
+ for(const row of (!kinds||kinds.includes('orders')?snapshots:[])||[]){
   if(row.scope?.[0]!=='orders'||!groups.has(row.scope[1]))continue;
   if(!orderRows.has(row.scope[1]))orderRows.set(row.scope[1],[]);
   orderRows.get(row.scope[1]).push(row);
@@ -16,7 +22,7 @@ export function cachedWorkspaceIndex(snapshots,verifiedGroups){
  for(const row of [...(snapshots||[])].sort((a,b)=>b.at-a.at)){
   const [kind,groupOrVisibility,maybeGroup]=row.scope||[];
   const group=kind==='notes'&&groupOrVisibility==='SHARED'?maybeGroup:['tasks','orders'].includes(kind)?groupOrVisibility:'';
-  if(!groups.has(group)||!Number.isFinite(row.at)||!Array.isArray(row.value?.items))continue;
+  if(kinds&&!kinds.includes(kind)||!groups.has(group)||!Number.isFinite(row.at)||!Array.isArray(row.value?.items))continue;
   for(const item of row.value.items){
    if(!val(item)||typeof item.id!=='string'||!item.id)continue;
    if(item.groupId&&item.groupId!==group)continue;
@@ -24,9 +30,8 @@ export function cachedWorkspaceIndex(snapshots,verifiedGroups){
    const chosen=kind==='orders'?bestOrders.get(group)?.get(item.id):item;
    if(!chosen)continue;seen.add(id);if(chosen.deleted)continue;
    const data=kind==='orders'?val(chosen.details)||{}:chosen;
-   const lines=kind==='orders'?[data,...(Array.isArray(data.lineItems)?data.lineItems:[])]:[];
    const title=String(chosen.title||data.productName||data.supplierName||chosen.id);
-   const info=kind==='notes'?richNotePlainText(String(item.content||''),attached):kind==='tasks'?[item.description,item.completionReply,item.status,item.dueDate].join(' '):[data.supplierName,data.note,data.status,...lines.flatMap(l=>[l.productName,l.specification,l.quantity,l.arrivedQuantity,l.unit])].join(' ');
+   const info=includeInfo?workspaceSearchInfo(kind,chosen):'';
    records.set(id,{kind,group,groupName:groups.get(group),id:item.id,title,info,at:kind==='orders'?chosen._offlineSeenAt:row.at,item:chosen});
   }
  }
@@ -52,7 +57,11 @@ export function matchesHomeMetric(row,metric,account,today){
  return metric==='open'||!!row.item.dueDate&&row.item.dueDate<today;
 }
 export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt,stillAllowed=()=>true,readCachedAttachment,preferences=null,account='',today='',initialQuery='',initialRecord=null,homeMetric=''}){
- const rows=cachedWorkspaceIndex(snapshots,verifiedGroups).map(row=>({...row,searchText:term(row.title+' '+row.info+' '+row.groupName)})),readHistory=new Map();
+ const rows=cachedWorkspaceIndex(snapshots,verifiedGroups,{includeInfo:false}),readHistory=new Map(),searchMemo=new WeakMap();
+ const searchable=row=>{
+  if(!searchMemo.has(row))searchMemo.set(row,term(row.title+' '+workspaceSearchInfo(row.kind,row.item)+' '+row.groupName));
+  return searchMemo.get(row);
+ };
  for(const snapshot of snapshots||[]){
   const [scope,kind,group,id]=snapshot.scope||[],key=JSON.stringify([kind,group,id]);
   if(scope!=='history'||!Array.isArray(snapshot.value?.lines)||!Number.isFinite(snapshot.at))continue;
@@ -118,16 +127,20 @@ export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt
   }
   return area;
  }
+ let paintedResult=null;
  function draw(){
   if(!safe())return;
   const q=term(search.value).trim();
   const prefs=preferences?.read()||{},pins=Array.isArray(prefs.pins)?prefs.pins:[],recent=new Map((Array.isArray(prefs.recent)?prefs.recent:[]).map((x,i)=>[JSON.stringify([x.kind,x.id]),i]));
   const key=x=>JSON.stringify([x.kind,idFor(x)]);
-  const hits=rows.filter(x=>matchesHomeMetric(x,homeMetric,account,today)&&(select.value==='all'||select.value===x.kind)&&(!q||x.searchText.includes(q))&&(view.value==='recent'?recent.has(key(x)):view.value==='pins'?pins.includes(key(x)):true));
+  const hits=rows.filter(x=>matchesHomeMetric(x,homeMetric,account,today)&&(select.value==='all'||select.value===x.kind)&&(!q||searchable(x).includes(q))&&(view.value==='recent'?recent.has(key(x)):view.value==='pins'?pins.includes(key(x)):true));
   if(view.value==='recent')hits.sort((a,b)=>recent.get(key(a))-recent.get(key(b)));else hits.sort((a,b)=>Number(pins.includes(key(b)))-Number(pins.includes(key(a)))||b.at-a.at);
+  const visible=hits.slice(0,240),stamp=JSON.stringify([hits.length,...visible.map(key)]);
+  if(stamp===paintedResult)return; // Same data and order: keep the expanded record and focus.
+  paintedResult=stamp;
   out.replaceChildren();
   if(!hits.length){out.append(node('p','沒有符合的已讀快取。'));return;}
-  for(const r of hits.slice(0,240)){const d=node('details'),s=node('summary',kinds[r.kind]+'｜'+r.title);d.append(s);d.addEventListener('toggle',()=>{if(d.open&&d.childElementCount===1){const body=recordView(r);if(body){preferences?.recent(r.kind,idFor(r),r.title);d.append(body);}}});out.append(d);}
+  for(const r of visible){const d=node('details'),s=node('summary',kinds[r.kind]+'｜'+r.title);d.append(s);d.addEventListener('toggle',()=>{if(d.open&&d.childElementCount===1){const body=recordView(r);if(body){preferences?.recent(r.kind,idFor(r),r.title);d.append(body);}}});out.append(d);}
   if(hits.length>240)out.append(node('p','符合 '+hits.length+' 筆。請用搜尋縮小範圍。'));
  }
  select.onchange=draw;view.onchange=draw;search.oninput=draw;

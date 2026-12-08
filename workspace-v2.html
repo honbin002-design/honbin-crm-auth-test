@@ -479,7 +479,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
 import {createReadCache} from "./crm-offline-read-cache.mjs";
 import {mountPrivateNotes} from "./crm-private-notes-ui.mjs?v=20261208-audit6";
 import {readPrivateNotesArchive} from "./crm-private-notes-transfer.mjs";
-import {cachedWorkspaceIndex,cachedWorkOverview,matchesHomeMetric,renderOfflineWorkspace} from "./crm-offline-browser.mjs?v=20261208-orderarchive1";
+import {cachedWorkspaceIndex,matchesHomeMetric,renderOfflineWorkspace} from "./crm-offline-browser.mjs?v=20261208-summaryfast1";
 import {durableDrafts} from './crm-durable-drafts.mjs?v=20261208-draftguard1';
 import {scopedTaskDrafts} from './crm-task-drafts.mjs?v=20261208-refine2';
 import {offlineAttachments} from './crm-offline-attachments.mjs?v=20261208-refine3';
@@ -597,7 +597,7 @@ function updateConnectivityNotice(){
  $('openWorkOverview').hidden=!navigator.onLine||!authenticated||localPrivateMode;
  el.textContent='目前離線：已顯示的資料可能不是最新版本，請恢復網路後再執行共用資料異動。';
 }
-window.addEventListener('offline',()=>{$('workOverview')?.remove();updateConnectivityNotice();});
+window.addEventListener('offline',()=>{$('workOverview')?.remove();invalidateHostSearch();updateConnectivityNotice();void sendCachedHomeSummary().catch(()=>{});});
 window.addEventListener('online',()=>{
  membershipProof=null;workspaceGroupListsAt=null;$('offlineSessionSummary')?.remove();updateConnectivityNotice();
  if(authenticated)void recheckSharedMembership();
@@ -632,7 +632,7 @@ function recheckSharedMembership(){
     if(lastAppTab==='Notes'&&notePageReady?.online!==true){pendingNoteTabRead={uid,epoch};resumeNoteTabRead();}
     if(lastAppTab==='Tasks'&&!$('tasksList').dataset.readScope&&$('taskForm').hidden){pendingTaskTabRead={uid,epoch};resumeTaskTabRead();}
    }
-   resumeTaskTabRead();resumeNoteTabRead();
+   resumeTaskTabRead();resumeNoteTabRead();void sendCachedHomeSummary().catch(()=>{});
    say(changed?'共用存取權已更新，只顯示仍可存取的群組。':'已恢復連線，保留目前畫面及草稿。');
   }catch(error){
    if(auth?.currentUser?.uid===checkpoint.uid&&epoch===checkpoint.epoch){
@@ -843,7 +843,7 @@ function advertiseDraftIdentity(){
 window.addEventListener('message',event=>{
  if(window.parent===window||event.source!==window.parent||event.origin!==location.origin||!document.documentElement.classList.contains('embedded'))return;
  if(event.data?.type==='HONBIN_QUERY_QUOTE_DRAFT_IDENTITY')advertiseDraftIdentity();
- if(event.data?.type==='HONBIN_HOME_SUMMARY_ONLY')void sendCachedHomeSummary();
+ if(event.data?.type==='HONBIN_HOME_SUMMARY_ONLY')void sendCachedHomeSummary({force:true}).catch(()=>{});
  if(event.data?.type==='HONBIN_GLOBAL_CACHED_SEARCH')void cachedGlobalSearch(event.data);
  if(event.data?.type==='HONBIN_OPEN_GLOBAL_RECORD')void openGlobalCachedRecord(event.data);
  if(event.data?.type==='HONBIN_CLOUD_SETTINGS_SECTION'){
@@ -893,8 +893,9 @@ window.addEventListener('message',event=>{
  }
 });
 let queuedQuick=null,activeQuick=null,globalRecordOrigin=false,globalCacheEpoch=0,pinNotesOnly=false,taskReviewOnly=false;
+let hostCacheGeneration=0,activeSnapshotRead=null,lastHomeSummary=null,homeSummaryRequest=0,homeSummaryForced=false;
 function invalidateHostSearch(){
- globalCacheEpoch++;
+ globalCacheEpoch++;hostCacheGeneration++;activeSnapshotRead=null;lastHomeSummary=null;homeSummaryForced=false;
  if(window.parent!==window)window.parent.postMessage({type:'HONBIN_INVALIDATE_CLOUD_CACHE_VIEW'},location.origin);
 }
 function orderQuickSeed(q){
@@ -1048,13 +1049,22 @@ async function launchQueuedQuick(){
   say(String(error?.message||error));closeQuickFlow('unavailable',false);
  }
 }
+function readCurrentSnapshots(account,generation,viewGeneration,online){
+ let work=activeSnapshotRead;
+ if(work&&work.account===account&&work.generation===generation&&work.viewGeneration===viewGeneration&&work.online===online)return work.promise;
+ work={account,generation,viewGeneration,online,promise:null};
+ work.promise=Promise.resolve().then(()=>crmReadCache.list()).finally(()=>{if(activeSnapshotRead===work)activeSnapshotRead=null;});
+ activeSnapshotRead=work;return work.promise;
+}
 async function globalCacheScope(){
- const account=privateAccount(),generation=epoch;if(!account)return null;
- const snapshots=await crmReadCache.list();if(account!==privateAccount()||generation!==epoch)return null;
+ const account=privateAccount(),generation=epoch,viewGeneration=hostCacheGeneration,online=navigator.onLine;
+ if(!account||online&&document.documentElement.classList.contains('crm-rechecking'))return null;
+ const snapshots=await readCurrentSnapshots(account,generation,viewGeneration,online);
+ if(account!==privateAccount()||generation!==epoch||viewGeneration!==hostCacheGeneration||online!==navigator.onLine)return null;
  const proof=snapshots.find(row=>row.scope.length===1&&row.scope[0]===verifiedSessionScope[0]);
- if(!navigator.onLine&&!verifyOfflineSession(proof,auth.currentUser))return null;
- if(navigator.onLine&&document.documentElement.classList.contains('crm-rechecking'))return null;
- const allowed=navigator.onLine?groupItems:proof.value.groups;
+ if(!online&&!verifyOfflineSession(proof,auth.currentUser))return null;
+ if(online&&document.documentElement.classList.contains('crm-rechecking'))return null;
+ const allowed=online?groupItems:proof.value.groups;
  return {account,generation,proof,snapshots,allowed};
 }
 function normalizeCachedTerm(value){return String(value||'').normalize('NFKC').trim().toLocaleLowerCase('zh-Hant');}
@@ -1070,12 +1080,12 @@ async function cachedGlobalSearch(request){
  const account=privateAccount(),sessionEpoch=epoch,mode=request.mode;
  if(!account)return;
  const [scope,personal]=await Promise.all([
-  globalCacheScope(),
+  ['all','notes','orders','tasks'].includes(mode)?globalCacheScope():null,
   isPrivateSearchHost()&&['all','notes','private-notes'].includes(mode)?localPrivate.searchTitles(query,account).catch(()=>[]):[]
  ]);
  if(generation!==globalCacheEpoch||account!==privateAccount()||sessionEpoch!==epoch)return;
- const records=scope?cachedWorkspaceIndex(scope.snapshots,scope.allowed):[];
- const shared=records.filter(r=>(mode==='all'||mode===r.kind)&&normalizeCachedTerm(r.title+' '+r.info+' '+r.groupName).includes(query)).slice(0,45)
+ const records=scope?cachedWorkspaceIndex(scope.snapshots,scope.allowed,{kinds:mode==='all'?null:[mode]}):[];
+ const shared=records.filter(r=>normalizeCachedTerm(r.title+' '+r.info+' '+r.groupName).includes(query)).slice(0,45)
   .map(({id,kind,group,title})=>({id,kind,group,title}));
  const results=[...personal.map(({id,title})=>({id,title,kind:'private-notes',group:''})),...shared].slice(0,45);
  window.parent.postMessage({type:'HONBIN_GLOBAL_CACHED_RESULTS',ticket:request.ticket,rows:results,at:records.reduce((n,x)=>Math.max(n,x.at),0)},location.origin);
@@ -1091,7 +1101,7 @@ async function openGlobalCachedRecord(request){
   return;
  }
  if(!['notes','tasks','orders'].includes(kind)||!['string'].includes(typeof group)||!/^[A-Za-z0-9_-]{1,150}$/.test(group)||typeof id!=='string'||!/^[A-Za-z0-9_-]{1,150}$/.test(id))return;
- const scope=await globalCacheScope();if(!scope||!cachedWorkspaceIndex(scope.snapshots,scope.allowed).some(r=>r.kind===kind&&r.group===group&&r.id===id))return;
+ const scope=await globalCacheScope();if(!scope||!cachedWorkspaceIndex(scope.snapshots,scope.allowed,{kinds:[kind],includeInfo:false}).some(r=>r.group===group&&r.id===id))return;
  globalRecordOrigin=true;
  if(!navigator.onLine){tab('Settings');await loadOfflineWorkspace(scope.account,scope.proof,scope.generation,'', {kind,group,id});return;}
  const previous=location.pathname+location.search+location.hash,url=new URL(location.href),tabName={notes:'Notes',tasks:'Tasks',orders:'Orders'}[kind];
@@ -1101,26 +1111,35 @@ async function openGlobalCachedRecord(request){
  catch(error){say('無法開啟此筆資料：'+String(error?.message||error));}
  finally{history.replaceState(null,'',previous);}
 }
-async function sendCachedHomeSummary(){
- const send=summary=>window.parent!==window&&window.parent.postMessage({type:'HONBIN_HOME_SUMMARY',summary},location.origin);
- if(!privateAccount())return send({});
- const account=privateAccount(),generation=epoch,snapshots=await crmReadCache.list();if(account!==privateAccount()||generation!==epoch)return;
- let verified=groupItems,confirmedAt=0;
- if(!navigator.onLine){
-  const proof=await crmReadCache.get(verifiedSessionScope);if(account!==privateAccount()||generation!==epoch)return;
-  if(!verifyOfflineSession(proof,auth.currentUser))return send({});
-  verified=proof.value.groups;confirmedAt=proof.at;
+async function sendCachedHomeSummary({force=false}={}){
+ if(window.parent===window)return;
+ if(force)homeSummaryForced=true;
+ const ticket=++homeSummaryRequest,account=privateAccount(),revision=hostCacheGeneration;
+ const current=()=>ticket===homeSummaryRequest&&revision===hostCacheGeneration&&account===privateAccount();
+ const send=summary=>{
+  if(!current())return;
+  const key=JSON.stringify(summary);
+  if(!homeSummaryForced&&key===lastHomeSummary)return;
+  homeSummaryForced=false;lastHomeSummary=key;window.parent.postMessage({type:'HONBIN_HOME_SUMMARY',summary},location.origin);
+ };
+ const scope=await globalCacheScope();if(!current())return;
+ if(!scope)return send({});
+ const {snapshots,allowed,proof}=scope;
+ // Counts need only the status/date fields. Do not parse rich-note text or
+ // build search metadata for every notification update or return to Home.
+ const rows=cachedWorkspaceIndex(snapshots,allowed,{kinds:['tasks','orders'],includeInfo:false}),today=taipeiDateKey();
+ let open=0,orders=0,overdue=0,at=navigator.onLine?0:proof.at;
+ for(const row of rows){
+  if(matchesHomeMetric(row,'open',account,today))open++;
+  if(matchesHomeMetric(row,'receiving',account,today))orders++;
+  if(matchesHomeMetric(row,'overdue',account,today))overdue++;
+  at=Math.max(at,row.at);
  }
- const rows=cachedWorkspaceIndex(snapshots,verified);
- const today=taipeiDateKey(),base=cachedWorkOverview(rows,account,today);
- const open=rows.filter(r=>matchesHomeMetric(r,'open',account,today)).length;
- const orders=rows.filter(r=>matchesHomeMetric(r,'receiving',account,today)).length;
- const at=rows.reduce((n,row)=>Math.max(n,row.at),confirmedAt);
- const allowedIds=new Set(verified.map(g=>g.id));
+ const allowedIds=new Set(allowed.map(g=>g.id));
  const hasTaskPage=snapshots.some(row=>row.scope[0]==='tasks'&&allowedIds.has(row.scope[1]));
  const hasOrderPage=snapshots.some(row=>row.scope[0]==='orders'&&allowedIds.has(row.scope[1]));
  const badge=$('notificationCount'),checkedNotifications=$('notificationStatus').textContent.startsWith('已於 ');
- send({open:hasTaskPage?open:null,orders:hasOrderPage?orders:null,overdue:hasTaskPage?base.overdueTasks:null,
+ send({open:hasTaskPage?open:null,orders:hasOrderPage?orders:null,overdue:hasTaskPage?overdue:null,
   unread:badge.hidden?(navigator.onLine&&checkedNotifications?0:null):Number(badge.textContent)||0,at});
 }
 const isNoteAttachment=line=>!!(attachmentLine(line)||photoLine(line));
@@ -1224,7 +1243,8 @@ function openWorkOverview(initialQuery='',homeMetric=''){return run(async()=>{
  const ss=session();
  if(!navigator.onLine||!authenticated||localPrivateMode)return;
  const available=await verifiedOrderGroups();check(ss);
- const snapshots=await crmReadCache.list();check(ss);
+ const scoped=await globalCacheScope();check(ss);if(!scoped)return;
+ const snapshots=scoped.snapshots;
  if(!navigator.onLine)return;
  await loadGroups(available);check(ss);tab('Settings',{skipGroupRead:true});$('workOverview')?.remove();
  const panel=document.createElement('section');panel.id='workOverview';panel.className='panel';
