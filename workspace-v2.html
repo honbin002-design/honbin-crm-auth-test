@@ -285,15 +285,18 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
 #notesPanel.lot-journal-open>:not(#lotJournalPanel){display:none!important}
 #lotJournalPanel{padding:6px 8px;margin:0}
 #lotJournalPanel h2{margin:0}
-#lotJournalPanel button{min-height:44px}
+#lotJournalPanel button{min-height:var(--crm-control,44px);max-width:100%;overflow-wrap:anywhere}
 #lotJournalPanel .lot-heading,#lotJournalPanel .lot-tabs,#lotJournalPanel .lot-actions{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin:3px 0}
-#lotJournalPanel .lot-tabs button{flex:1}
+#lotJournalPanel .lot-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+#lotJournalPanel .lot-tabs button{min-width:0;margin:0;line-height:1.2}
 #lotJournalPanel .lot-tabs button[aria-pressed=true]{background:#1e5184;color:#fff}
 #lotJournalPanel .lot-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 6px}
 #lotJournalPanel .lot-grid>*{min-width:0}
 #lotJournalPanel input{width:100%;min-width:0;font-size:16px;min-height:44px}
 #lotJournalPanel .lot-span{grid-column:1/-1}
-#lotJournalPanel .lot-results{max-width:100%;overflow:auto}
+#lotJournalPanel .lot-results{max-width:100%;overflow:auto;scrollbar-width:thin}
+#lotJournalPanel :is(#lotDriveRows,#lotTotals) li{overflow-wrap:anywhere}
+#lotJournalPanel td button{white-space:nowrap;width:max-content;padding-inline:5px}
 #lotJournalPanel .lot-export-mark{display:inline-block;margin-top:3px;padding:2px 5px;border-radius:4px;background:#eef2f6;color:#40546b;font-size:.72rem;line-height:1.25;white-space:normal}#lotJournalPanel .lot-export-mark[data-status="exported"]{background:#e5f5ea;color:#165437}#lotJournalPanel .lot-export-mark[data-status="changed"]{background:#fff0d3;color:#70410b}
 #lotJournalPanel table{border-collapse:collapse;width:100%;font-size:.88rem}
 #lotJournalPanel :is(th,td){text-align:left;padding:6px;border-bottom:1px solid #dbe4ee;overflow-wrap:anywhere}
@@ -1935,7 +1938,7 @@ async function openLotJournal(deepId=null){
  const seq=++lotLaunch,checkpoint=groupDirectoryCheckpoint(),gid=selected.id;
  try{
   if(!$('noteEditor').hidden&&!await saveDraft())return;
-  if(!lotLoading)lotLoading=import('./crm-lot-journal.mjs?v=20261208-lotmarks1').catch(e=>{lotLoading=null;throw e;});
+  if(!lotLoading)lotLoading=import('./crm-lot-journal.mjs?v=20261208-mobilelabels1').catch(e=>{lotLoading=null;throw e;});
   const m=await lotLoading;if(seq!==lotLaunch||selected?.id!==gid)return;checkGroupDirectory(checkpoint);
   if(lastAppTab!=='Notes'||!m.isLotNotebook(selected))return;
   const initial=deepId?m.lotDocument(deepId):null;
