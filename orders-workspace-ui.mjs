@@ -491,7 +491,13 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   await load(true);
  };
  $('refresh').hidden=embedded;root.querySelector('.toolbar').classList.toggle('embedded-toolbar',embedded);
- const refresh=()=>{if(saving||!$('editor').hidden){showStatus('保留未送出的訂貨，請先儲存或取消，再重新整理。');return;}return load(true)};
+ const refresh=({background=false}={})=>{
+  if(saving||!$('editor').hidden||!$('arrivalEditor').hidden||background&&!$('detail').hidden){
+   if(!background)showStatus('請先處理目前的訂貨表單，再重新整理。');
+   return;
+  }
+  return load(true);
+ };
  async function prepareNewOrderDraft(group,revision,{resumePending=false}={}){
   try{await drafts.refresh()}catch{if(live(revision))showStatus('本機訂貨草稿無法安全開啟。',true);return false;}
   if(!live(revision)||group!==groupId||!drafts.anchor(group))return false;
