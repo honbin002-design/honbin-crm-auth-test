@@ -674,7 +674,7 @@ import {groupService,normalizedEmail} from './firebase-group-service.mjs?v=20261
 import {makeDraftStore} from './firebase-offline-drafts.mjs';
 import {notebookRoleLabel} from './firebase-notebook-scope.mjs';
 import {taskService,taskCanComplete} from './firebase-task-service.mjs?v=20261021-paging';
-import {taskExtensionService} from './firebase-task-extension-service.mjs';
+import {taskExtensionService} from './firebase-task-extension-service.mjs?v=20261208-taskdetail1';
 import {ownerMemberService,isRootOwnerIdentity,ROOT_OWNER_EMAIL} from './firebase-owner-member-service.mjs';
 import {cloudNotificationController} from './firebase-cloud-notification-ui.mjs?v=20261208-notifycancel1';
 import {attachInstalledCRMPushBridge} from './firebase-installed-crm-push-bridge.mjs';
@@ -2381,12 +2381,12 @@ async function loadTasks({reset=true,reuse=false,focusItem=null,listOnly=false}=
   if(!pageStillCurrent())return;
   const category=taskCategory(item),box=mk('article');box.className='task-card';box.dataset.taskId=item.id;box.dataset.category=category;
   const done=item.status==='DONE',detail=mk('div'),body=detail;
-  let openTaskHistory=()=>{};
+  let openTaskHistory=()=>{},openPendingNotice=()=>{};
   box._taskSearchFields=fieldIndex.get(item.id);
   const heading=mk('h4'),title=mk('button',item.title);title.type='button';title.className='task-title-button';
   detail.id='task-detail-'+item.id;detail.className='task-detail-panel';detail.hidden=true;
   title.setAttribute('aria-label','檢視任務：'+item.title);
-  title.onclick=()=>{showCloudRecord({kind:'task',item,body:detail,canEdit:!done&&(taskCanComplete(item,uid)||!!item.extensionPendingId&&item.createdBy===uid)});openTaskHistory()};
+  title.onclick=()=>{showCloudRecord({kind:'task',item,body:detail,canEdit:!done&&(taskCanComplete(item,uid)||!!item.extensionPendingId&&item.createdBy===uid)});openPendingNotice();openTaskHistory()};
   heading.append(title);if(!['open','done'].includes(category))heading.append(Object.assign(mk('span',({pending:'延期待審',overdue:'已逾期',soon:'即將到期'})[category]),{className:'task-badge'}));box.append(heading);
   const summary=mk('div');summary.className='task-summary';
   for(const [label,value] of done
@@ -2450,28 +2450,35 @@ async function loadTasks({reset=true,reuse=false,focusItem=null,listOnly=false}=
    if(pending){
     const notice=mk('div');notice.className='task-alert';
     notice.append(mk('strong','延期申請待發布人審核；原截止日期仍有效。'));
-    // Show the actual applicant from the server-stored extension request,
-    // not the task assignee or the current viewer. Open-to-all tasks can
-    // be extended by any ACTIVE member, so these identities may differ.
-    try{
-     if(!pageStillCurrent())return;
-     const requestKey=JSON.stringify([item.id,item.extensionPendingId]);
-     const requests=pageRequests.has(requestKey)?pageRequests.get(requestKey):await extensions.list({groupId:taskGroupId,taskId:item.id});check(s);
-     if(!pageStillCurrent())return;
-     pageRequests.set(requestKey,requests);
-     const active=requests.find(req=>req.id===item.extensionPendingId&&req.status==='PENDING');
-     if(active){
-      notice.append(mk('p','延期申請人：'+await displayName(active.requestedBy)));
-      if(active.requestedAt?.toDate)
-       notice.append(mk('small','申請時間：'+active.requestedAt.toDate().toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})));
-      notice.append(mk('p','原截止日期：'+item.dueDate));
-      notice.append(mk('p','申請人建議日期：'+active.newDueDate));
-      notice.append(mk('p','延期原因：'+active.reason));
-     }else notice.append(mk('p','延期申請人：伺服器紀錄尚未核對，請開啟延期紀錄確認。'));
-    }catch(error){
-     check(s);if(!pageStillCurrent())return;
-     notice.append(mk('p','延期申請資料暫時無法讀取；請點「查看延期紀錄」重試。'));
-    }
+    // Open the summary immediately. Confirm that exact pending request only while
+    // the corresponding detail remains visible; read the full history on demand.
+    const facts=mk('div');facts.className='task-pending-facts';facts.setAttribute('aria-live','polite');notice.append(facts);
+    let pendingJob=null;
+    openPendingNotice=()=>{
+     const view=cloudView;
+     if(view?.body!==body||view.kind!=='task')return;
+     const current=()=>cloudView===view&&body.isConnected&&!$('cloudRecordView').hidden&&
+      lastAppTab==='Tasks'&&!localPrivateMode&&navigator.onLine&&auth?.currentUser?.uid===s.uid&&uid===s.uid&&epoch===s.epoch&&
+      s.network===sharedNetworkEpoch&&s.revision===groupDirectoryRevision&&taskSelected?.id===taskGroupId&&taskSelected?.role===loadedRole;
+     if(!current()||pendingJob?.view===view)return;
+     facts.textContent='正在核對此筆延期申請…';
+     const job={view};pendingJob=job;
+     void (async()=>{
+      try{
+       checkGroupDirectory(s);
+       const active=await extensions.getPending({groupId:taskGroupId,taskId:item.id,requestId:item.extensionPendingId});
+       if(!current())return;
+       if(!active||active.id!==item.extensionPendingId||active.status!=='PENDING'){facts.textContent='本次延期可能已有新狀態。可開啟延期紀錄，或返回列表重新整理。';return;}
+       const applicant=await displayName(active.requestedBy);
+       if(!current())return;
+       facts.replaceChildren(mk('p','延期申請人：'+applicant));
+       if(active.requestedAt?.toDate)facts.append(mk('small','申請時間：'+active.requestedAt.toDate().toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})));
+       facts.append(mk('p','原截止日期：'+item.dueDate),mk('p','申請人建議日期：'+active.newDueDate),mk('p','延期原因：'+active.reason));
+      }catch{
+       if(current())facts.textContent='延期申請暫時無法核對；可點「查看延期紀錄」重試。';
+      }finally{if(pendingJob===job)pendingJob=null;}
+     })();
+    };
     body.append(notice);
    }
    if(canExecute&&item.dueDate&&!pending){

@@ -10,6 +10,13 @@ export function taskExtensionService({db,sdk,currentUid,recordOriginalDueDate=fa
  const actor=()=>valid(currentUid(),'UID');
  const parent=(groupId,taskId)=>doc(db,'groups',valid(groupId,'GROUP_ID'),'tasks',valid(taskId,'TASK_ID'));
  const requests=(groupId,taskId)=>collection(db,'groups',valid(groupId,'GROUP_ID'),'tasks',valid(taskId,'TASK_ID'),'extensionRequests');
+ async function getPending({groupId,taskId,requestId}){
+  const uid=actor(),ref=doc(requests(groupId,taskId),valid(requestId,'REQUEST_ID')),snap=await getDocFromServer(ref);
+  if(actor()!==uid)throw Error('ACCOUNT_CHANGED');
+  if(snap.metadata?.fromCache)throw Error('EXTENSION_NOT_SERVER_VERIFIED');
+  const data=snap.exists()?snap.data():null;
+  return data?.status==='PENDING'?{...data,id:snap.id}:null;
+ }
  async function list({groupId,taskId}){
   const uid=actor(),snap=await getDocsFromServer(requests(groupId,taskId));
   if(actor()!==uid)throw Error('ACCOUNT_CHANGED');
@@ -87,5 +94,5 @@ export function taskExtensionService({db,sdk,currentUid,recordOriginalDueDate=fa
    effectiveDueDate:taskRead.data().dueDate,
    ...(decision==='APPROVED'?{approvedDueDate}:{})};
  }
- return Object.freeze({list,request,decide});
+ return Object.freeze({getPending,list,request,decide});
 }
