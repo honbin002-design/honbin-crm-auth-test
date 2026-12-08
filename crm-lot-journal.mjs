@@ -1,3 +1,4 @@
+import {stageSalesLotExport,confirmSalesLotExport} from './lot-drive-export.mjs?v=20261208-lotdrive1';
 // Uses existing authorized shared notes; no database, rule or index migration.
 const kinds=Object.freeze({in:{title:'進貨 Lot 紀錄',date:'進貨日期',product:'進貨品號'},out:{title:'出貨 Lot 紀錄',date:'銷貨日期',product:'出貨品號'}});
 const FLAG='HONBIN_LOT_JOURNAL_V1\n',ID=/^crmLotV1_(in|out)_(\d{4}-\d{2}-\d{2})$/;
@@ -152,12 +153,45 @@ export function lotTotals(rows){
  }
  return [...by.values()].sort((a,b)=>a.product.localeCompare(b.product,'zh-TW')).map(r=>({...r,quantity:decimal(r.quantity)}));
 }
-export function mountLotJournal({root,db,today,back,canEdit,onReady=()=>{}}){
+export function mountLotJournal({root,db,today,back,canEdit,lotExport,onReady=()=>{}}){
  const $=id=>root.querySelector('#'+id),el=(tag,label)=>{const n=document.createElement(tag);if(label!==undefined)n.textContent=label;return n;};
  let kind='in',generation=0,rows=[],unsent=null,resolved=null,loading=false,saving=false,dirty=false,active=false;
  const start=$('lotFrom'),end=$('lotTo'),form=$('lotForm'),records=$('lotRows'),state=$('lotStatus');
  const field=id=>$(id).value.trim(),say=t=>{state.textContent=t;};
  const filter=()=>({product:field('lotFilterProduct'),customer:kind==='out'?field('lotFilterCustomer'):'',lot:field('lotFilterNumber')});
+ let driveStage=null,driveRevision=0,driveSending=false,exportable=false;
+ const drivePanel=$('lotDriveExport'),mayExport=()=>!!(drivePanel&&lotExport?.allowed()&&active&&kind==='out'&&exportable&&!loading);
+ function resetDrive(){
+  if(!drivePanel)return;driveRevision++;driveStage=null;
+  $('lotDriveRows').replaceChildren();$('lotDriveRows').hidden=true;$('lotDriveConfirm').hidden=true;$('lotDriveCancel').hidden=true;$('lotDriveStatus').textContent='';
+  drivePanel.hidden=!mayExport();
+ }
+ if(drivePanel){
+  $('lotDriveCancel').onclick=resetDrive;
+  $('lotDrivePreview').onclick=async()=>{
+   if(!mayExport()||driveSending)return;resetDrive();const rev=driveRevision;
+   try{
+    const staged=await stageSalesLotExport(matchingLots(rows,filter()));
+    if(!mayExport()||rev!==driveRevision)return;
+    driveStage=staged;
+    const list=$('lotDriveRows');for(const row of staged.preview)list.append(el('li',[row.date,row.customer,row.product,row.qty,row.lot].join('｜')));
+    list.hidden=false;$('lotDriveConfirm').hidden=false;$('lotDriveCancel').hidden=false;
+    $('lotDriveStatus').textContent='核對 '+staged.preview.length+' 筆出貨紀錄，確認後才會送出。';
+   }catch(e){if(rev===driveRevision)$('lotDriveStatus').textContent=e.message||'目前無法匯出。';}
+  };
+  $('lotDriveConfirm').onclick=async()=>{
+   if(!mayExport()||driveSending||!driveStage)return;
+   const rev=driveRevision,gid=lotExport.groupId(),stage=driveStage;
+   const contextValid=()=>mayExport()&&rev===driveRevision&&gid===lotExport.groupId();
+   driveSending=true;$('lotDriveConfirm').disabled=true;
+   try{
+    const result=await confirmSalesLotExport(stage,{authorizedSend:p=>lotExport.send(p,contextValid),contextValid,groupId:gid});
+    if(contextValid()){resetDrive();$('lotDriveStatus').textContent='已送到待補登 Lot：'+result.rows+' 筆；尚未寫入 ERP。';}
+   }catch(e){if(contextValid()){$('lotDriveStatus').textContent=({LOT_SOURCE_CHANGED:'有紀錄已變更，請重新查詢後再次核對。',LOT_EXPORT_FORBIDDEN:'只有公司記事簿擁有者能匯出。',LOT_FOLDER_NOT_PRIVATE:'目標資料夾權限已變更，沒有匯出。',LOT_UNCONFIRMED_LIMIT:'有未確認的匯出，請先由管理員核對。',LOGIN_REQUIRED:'登入已到期，請重新登入再匯出。'}[e?.message]||'匯出未確認，請先至 Drive 核對，不要重複送出。');$('lotDriveConfirm').hidden=true;}}
+   finally{driveSending=false;$('lotDriveConfirm').disabled=false;}
+  };
+ }
+
  const button=(name,fn)=>{const b=el('button',name);b.type='button';b.className='alt';b.onclick=fn;return b;};
  function display(){
   const hits=matchingLots(rows,filter()),out=kind==='out';
@@ -179,7 +213,7 @@ export function mountLotJournal({root,db,today,back,canEdit,onReady=()=>{}}){
   }
   t.append(head,body);records.append(t);
  }
- function clearResults(){rows=[];records.replaceChildren();$('lotTotals').replaceChildren();$('lotCount').textContent='尚未查詢';$('lotPage').textContent='';$('lotPage').dataset.index=0;$('lotPrev').disabled=$('lotNext').disabled=true;}
+ function clearResults(){exportable=false;resetDrive();rows=[];records.replaceChildren();$('lotTotals').replaceChildren();$('lotCount').textContent='尚未查詢';$('lotPage').textContent='';$('lotPage').dataset.index=0;$('lotPrev').disabled=$('lotNext').disabled=true;}
  function canDiscard(){return !dirty||confirm('這筆批號紀錄尚未儲存。確定離開輸入畫面？');}
  function closeForm(){form.hidden=true;form.reset();dirty=false;unsent=null;resolved=null;}
  function openForm(row){
@@ -196,9 +230,9 @@ export function mountLotJournal({root,db,today,back,canEdit,onReady=()=>{}}){
   const g=++generation;loading=true;clearResults();$('lotFind').disabled=true;say('正在從伺服器查詢…');
   try{
    const result=await db.find(kind,start.value,end.value);if(!active||g!==generation)return;
-   rows=result.rows;display();say(result.unreadable.length?'部分日期格式異常，未列入統計：'+result.unreadable.join('、'):'查詢完成。統計只含目前條件。');
+   rows=result.rows;exportable=!result.unreadable.length&&rows.length>0;display();say(result.unreadable.length?'部分日期格式異常，未列入統計：'+result.unreadable.join('、'):'查詢完成。統計只含目前條件。');
   }catch(e){if(active&&g===generation)say(e.message||'讀取失敗，請重試。');}
-  finally{if(g===generation){loading=false;$('lotFind').disabled=false;}}
+  finally{if(g===generation){loading=false;$('lotFind').disabled=false;resetDrive();}}
  }
  function renderKind(){
   const out=kind==='out';
@@ -236,7 +270,7 @@ export function mountLotJournal({root,db,today,back,canEdit,onReady=()=>{}}){
   finally{saving=false;$('lotSave').disabled=false;}
  };
  for(const id of ['lotFilterProduct','lotFilterCustomer','lotFilterNumber'])$(id).oninput=()=>{
-  if(loading)return;$('lotPage').dataset.index=0;display();
+  if(loading)return;resetDrive();$('lotPage').dataset.index=0;display();
  };
  for(const [id,delta] of [['lotPrev',-1],['lotNext',1]])$(id).onclick=()=>{
   $('lotPage').dataset.index=Math.max(0,Number($('lotPage').dataset.index||0)+delta);display();

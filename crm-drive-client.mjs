@@ -58,5 +58,12 @@ export function centralDriveClient({endpoint,currentUser,fetchImpl=globalThis.fe
   const binary=atob(result.data),bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));
   if(bytes.length!==file.size)throw Error('附件大小核對失敗');return new Blob([bytes],{type:file.mime});
  }
- return Object.freeze({upload,read,check:scope=>request({action:'check',...scope},currentUser()?.uid)});
+ async function exportSalesLots(payload,context){
+  if(payload?.action!=='exportSalesLots'||payload?.mode!=='SHARED'||!context())throw Error('UPLOAD_CONTEXT_CHANGED');
+  const user=currentUser();if(!user)throw Error('LOGIN_REQUIRED');
+  const response=await request(payload,user.uid);
+  if(!context())throw Error('UPLOAD_CONTEXT_CHANGED');
+  return response.result;
+ }
+ return Object.freeze({upload,read,exportSalesLots,check:scope=>request({action:'check',...scope},currentUser()?.uid)});
 }

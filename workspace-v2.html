@@ -382,6 +382,10 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
    </div>
    <div class="lot-actions"><button id="lotCancel" type="button" class="alt">取消</button><button id="lotSave" type="submit">儲存紀錄</button></div>
   </form>
+  <div id="lotDriveExport" role="region" hidden aria-label="匯出目前篩選結果">
+   <div class="lot-actions"><button id="lotDrivePreview" class="alt" type="button">預覽匯出至 Drive</button><button id="lotDriveConfirm" type="button" hidden>確認匯出</button><button id="lotDriveCancel" class="alt" type="button" hidden>取消</button></div>
+   <p id="lotDriveStatus" role="status"></p><ol id="lotDriveRows" hidden></ol>
+  </div>
   <p id="lotStatus" role="status" aria-live="polite"></p>
   <p id="lotCount" class="hint"></p><div id="lotRows" class="lot-results"></div>
   <div class="lot-actions"><button id="lotPrev" type="button" class="alt" disabled>上一頁</button><span id="lotPage"></span><button id="lotNext" type="button" class="alt" disabled>下一頁</button></div>
@@ -542,7 +546,7 @@ import {firebaseConfig,firestoreReadyForRealData} from './notes-preview-config.m
 import {noteService} from './firebase-note-service.mjs?v=20261029-immutable-events-v1';
 import {addDrivePhoto,photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
 import {readDefaultNotebook,saveDefaultNotebook} from './notebook-default.mjs?v=20261113-sections';
-import {centralDriveClient,attachmentLine,appendAttachment,attachmentError} from './crm-drive-client.mjs?v=20261103-central-v1';
+import {centralDriveClient,attachmentLine,appendAttachment,attachmentError} from './crm-drive-client.mjs?v=20261208-lotdrive1';
 import {CRM_DRIVE_ENDPOINT} from './crm-drive-config.mjs?v=20261103-central-v1';
 import {groupService,normalizedEmail} from './firebase-group-service.mjs?v=20261116-deleted-invites-20261022-server-verified-invite-v3';
 import {makeDraftStore} from './firebase-offline-drafts.mjs';
@@ -1871,6 +1875,8 @@ async function openPushDeepLink({initialProof=null}={}){
  return true;
 }
 let lotUi=null,lotLoading=null,lotBound='',lotLaunch=0;
+const LOT_DRIVE_SYNC_ENABLED=true; // CRM writes only; ERP connection is not enabled.
+const lotDriveClient=centralDriveClient({endpoint:CRM_DRIVE_ENDPOINT,currentUser:()=>auth?.currentUser});
 function isCompanyLotNotebook(group){
  return !!group&&group.ownerUid==='Iy5BWeZ17KW3Ost0m38LEhcjO9F3'&&
   ['鴻繽','鴻繽記事簿'].includes(String(group.name||'').normalize('NFKC').trim())&&['VIEWER','EDITOR','ADMIN'].includes(group.role);
@@ -1889,7 +1895,7 @@ async function openLotJournal(deepId=null){
  const seq=++lotLaunch,checkpoint=groupDirectoryCheckpoint(),gid=selected.id;
  try{
   if(!$('noteEditor').hidden&&!await saveDraft())return;
-  if(!lotLoading)lotLoading=import('./crm-lot-journal.mjs?v=20261208-lotjournal1').catch(e=>{lotLoading=null;throw e;});
+  if(!lotLoading)lotLoading=import('./crm-lot-journal.mjs?v=20261208-lotdrive1').catch(e=>{lotLoading=null;throw e;});
   const m=await lotLoading;if(seq!==lotLaunch||selected?.id!==gid)return;checkGroupDirectory(checkpoint);
   if(lastAppTab!=='Notes'||!m.isLotNotebook(selected))return;
   const initial=deepId?m.lotDocument(deepId):null;
@@ -1907,6 +1913,7 @@ async function openLotJournal(deepId=null){
    ...m.lotNoteStore({db,sdk,validAccess:lotVisibleAccess})
   });
   if(!lotUi)lotUi=m.mountLotJournal({root:$('lotJournalPanel'),db:lotDb,today:taipeiDateKey,back:closeLotJournal,
+   lotExport:{allowed:()=>LOT_DRIVE_SYNC_ENABLED&&selected?.ownerUid===uid&&selected?.role==='ADMIN',groupId:()=>lotBound,send:(p,ok)=>lotDriveClient.exportSalesLots(p,ok)},
    canEdit:()=>lotBound===selected?.id&&isCompanyLotNotebook(selected)&&['ADMIN','EDITOR'].includes(selected.role)});
   closeCloudRecord();closeNotebookMenus();clearEditor();
   lotBound=gid;$('notesPanel').classList.add('lot-journal-open');$('lotJournalPanel').hidden=false;lotUi.show(initial);
