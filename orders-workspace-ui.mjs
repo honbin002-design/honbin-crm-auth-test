@@ -45,8 +45,13 @@ const markup=`<style>
  :host(.show-order-quick) .toolbar{grid-template-columns:1fr}
  :host(.show-order-quick) .toolbar label>span{position:static;width:auto;height:auto;overflow:visible;clip-path:none}
  :host(.show-order-quick) .detail{border:0;padding:4px}
- :host(.show-order-quick) .detail>div.actions{margin:1px 0 4px}
- :host(.show-order-quick) .detail>div.actions button{min-height:44px;padding:4px 7px}
+ :host(:not(.show-order-quick)) #orderTemplates>summary{display:none}
+ :host(.show-order-quick) :is(#orderTemplates,#orderAdvanced)>summary{min-height:44px;align-content:center;cursor:pointer;color:#194875}
+ :host(.show-order-quick) #orderTemplates>.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0 0 4px}
+ :host(.show-order-quick) #orderTemplates button{min-height:44px;padding:4px 7px}
+ :host(.show-order-quick) #orderExtra:not(:has(.lineRow))>:is(strong,.hint){display:none}
+ :host(.show-order-quick) #form>.actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:6px}
+ :host(.show-order-quick) #form>.actions button{min-height:44px;padding:4px 2px}
  :host(.show-order-quick) #form label:has(input[name=productName]){grid-column:1/-1}
  .order-advanced summary{min-height:40px;align-content:center}
  :host(.show-order-quick) #editIdentity,:host(.show-order-quick) #editTitle{display:none}
@@ -58,14 +63,14 @@ const markup=`<style>
  <section id="arrivalEditor" class="detail" hidden><h2>確認到貨</h2><p id="arrivalTitle"></p>
  <form id="arrivalForm"><div id="arrivalFields" class="fields"></div><div class="actions"><button id="saveArrival" type="submit" class="primary">確認到貨</button><button id="cancelArrival" type="button">返回</button></div></form></section>
  <div id="detailHome"><section id="detail" class="detail" hidden></section></div>
- <section id="editor" class="detail" hidden><div id="quickOrderPick" hidden><div class="quick-order-grid"><label>客戶（挑品用）<input id="quickCustomer" type="text" list="quickCustomerList" placeholder="搜尋名稱／簡稱"></label><label>最近訂貨<select id="quickOrderRecent"><option value="">不帶入</option></select></label></div><datalist id="quickCustomerList"></datalist><datalist id="quickProductList"></datalist><label id="quickAllProducts"><input id="quickOrderIncludeAll" type="checkbox"> 同時顯示其他客戶品項</label></div><h2 id="editTitle">新增訂貨</h2><p id="editIdentity" class="identity"></p><div class="actions"><button id="saveOrderTemplate" type="button">存成常用範本</button><button id="applyOrderTemplate" type="button">套用訂貨範本</button></div><form id="form"><div class="fields">
+ <section id="editor" class="detail" hidden><div id="quickOrderPick" hidden><div class="quick-order-grid"><label>客戶（挑品用）<input id="quickCustomer" type="text" list="quickCustomerList" placeholder="搜尋名稱／簡稱"></label><label>最近訂貨<select id="quickOrderRecent"><option value="">不帶入</option></select></label></div><datalist id="quickCustomerList"></datalist><datalist id="quickProductList"></datalist><label id="quickAllProducts"><input id="quickOrderIncludeAll" type="checkbox"> 同時顯示其他客戶品項</label></div><h2 id="editTitle">新增訂貨</h2><p id="editIdentity" class="identity"></p><form id="form"><div class="fields">
  <label>品號 1<input name="productName" maxlength="120" required></label>
  <label>訂貨數量 1<input inputmode="decimal" name="quantity" type="number" step="any" min="0.001" required></label><label>單位<input name="unit" maxlength="20" value="KG" required></label>
  <label>供應商<input name="supplierName" maxlength="120" required></label><label>需求日期<input name="dueDate" type="date"></label><details class="wide order-advanced" id="orderAdvanced" open><summary>其他欄位</summary><div class="fields"><label>包裝<input name="specification" maxlength="200"></label><label>訂貨日期<input name="orderDate" type="date"></label><div class="wide"><span>訂貨狀態（點選）</span><div class="statusChoices" role="radiogroup" aria-label="訂貨狀態"><label><input type="radio" name="status" value="PENDING" checked>待訂貨</label><label><input type="radio" name="status" value="ORDERED">已訂貨</label><label><input type="radio" name="status" value="PARTIAL">部分到貨</label><label><input type="radio" name="status" value="RECEIVED">已完成</label></div></div>
  <label>已到貨數量<input name="arrivedQuantity" type="number" step="any" min="0" value="0"></label></div></details>
- <div class="wide"><strong>同筆訂貨的其他品號</strong><div id="extraLines"></div><button id="addLine" type="button">＋ 增加品號</button><p class="hint">每筆最多 10 個品號，各品號可填不同數量、包裝與到貨數量。</p></div>
+ <div class="wide" id="orderExtra"><strong>同筆訂貨的其他品號</strong><div id="extraLines"></div><button id="addLine" type="button">＋ 增加品號</button><p class="hint">每筆最多 10 個品號，各品號可填不同數量、包裝與到貨數量。</p></div>
  <label class="wide">備註<textarea name="note" rows="2" maxlength="2000"></textarea></label>
- </div><div class="actions"><button id="saveDraftQuick" type="button" hidden>存草稿</button><button id="save" type="submit" class="primary">儲存</button><button id="cancel" type="button">取消</button></div></form></section>`;
+ </div><div class="actions"><button id="cancel" type="button">取消</button><button id="saveDraftQuick" type="button" hidden>存草稿</button><button id="save" type="submit" class="primary">儲存</button></div></form><details id="orderTemplates" open><summary>訂貨範本</summary><div class="actions"><button id="saveOrderTemplate" type="button">存成常用範本</button><button id="applyOrderTemplate" type="button">套用訂貨範本</button></div></details></section>`;
 
 export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedGroups,onGroupReady,defaultGroupId='',embedded=false,revealControl=null}){
  if(!container||!auth?.currentUser||!groups)throw Error('ORDER_AUTH_REQUIRED');
@@ -145,7 +150,8 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  function applyQuickOrderUI(){
   root.querySelector('#quickOrderPick').hidden=!quickContext;
   root.querySelector('#saveDraftQuick').hidden=!quickContext;
-  $('save').textContent=quickContext?'送出訂貨':'儲存';$('orderAdvanced').open=!quickContext;
+  $('orderTemplates').open=!quickContext;
+ $('save').textContent=quickContext?'送出訂貨':'儲存';$('orderAdvanced').open=!quickContext;
   if(!quickContext){$('form').elements.namedItem('productName').removeAttribute('list');return;}
   $('form').elements.namedItem('productName').setAttribute('list','quickProductList');
   $('quickCustomer').value=quickContext.customer||'';
