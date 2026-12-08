@@ -195,6 +195,17 @@ body{padding-top:10px}.panel{padding:14px;margin:10px 0}.panel h2{margin-bottom:
 
 @media(max-width:520px){.embedded body{padding:3px 4px 4px!important}}
 </style>
+<style id="crm-list-toolbar">
+#app .list-sr-heading{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#app .workspace-notes>.note-extra-actions:not(:has(>button:not([hidden]))){margin:0;padding:0;gap:0}
+#app .note-list-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;margin:0 0 4px;align-items:center}
+#app .note-list-controls input{min-width:0;margin:0}
+#app .note-list-controls button,#app .workspace-tasks #toggleTaskForm{min-height:44px;padding:4px 6px;white-space:nowrap;margin:0}
+#app #tasksPanel .list-controls{grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr) auto;padding:0 0 4px;align-items:center}
+#app #tasksPanel .list-controls:not(:has(#toggleTaskForm:not([hidden]))){grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr)}
+#app #tasksPanel .list-controls select,#app #tasksPanel .list-controls input,#app #notesPanel .note-list-controls input{min-height:44px;height:44px;margin:0}
+#app #tasksPanel .task-section h3{border:0;border-radius:0}
+</style>
 <style id="crm-quick-forms">
 #quickEntryHeader{padding:3px 8px 5px}#quickEntryHeader>div{display:flex;align-items:center;gap:8px}#quickEntryTitle{margin:0;font-size:1.12rem}#quickEntryBack{min-height:44px}#quickEntryHeader select{font-size:16px;width:100%}
 html:is(.quick-note,.quick-task,.quick-order) #workspaceNav{display:none!important}
@@ -289,8 +300,8 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <p id="notebookActionStatus" class="hint" role="status" aria-live="polite"></p>
  </div>
   </div>
-  <div class="panel workspace-notes"><div class="workspace-heading"><h2>記事列表</h2><button class="alt" id="returnToSharedList" type="button" hidden>返回共用記事列表</button><button class="alt" id="newNote">＋ 新記事</button><button class="alt" id="resumeNoteDraft" type="button" hidden>繼續編輯草稿</button><button class="alt" id="deleteNoteDraft" type="button" hidden>刪除草稿</button></div>
-  <input id="search" type="search" aria-label="搜尋目前這批記事" placeholder="搜尋這批記事"><div class="daily-filters" role="group" aria-label="共用記事篩選"><button id="noteShowAll" type="button" aria-pressed="true">全部</button><button id="noteShowPinned" type="button" aria-pressed="false">置頂</button><button id="noteUseTemplate" type="button">範本</button></div>
+  <div class="panel workspace-notes"><div class="workspace-heading note-extra-actions"><h2 class="list-sr-heading">共用記事列表</h2><button class="alt" id="returnToSharedList" type="button" hidden>返回共用記事列表</button><button class="alt" id="resumeNoteDraft" type="button" hidden>繼續編輯草稿</button><button class="alt" id="deleteNoteDraft" type="button" hidden>刪除草稿</button></div>
+  <div class="note-list-controls"><input id="search" type="search" aria-label="搜尋目前這批記事" placeholder="搜尋這批記事"><button class="alt" id="newNote">＋ 新記事</button></div><div class="daily-filters" role="group" aria-label="共用記事篩選"><button id="noteShowAll" type="button" aria-pressed="true">全部</button><button id="noteShowPinned" type="button" aria-pressed="false">置頂</button><button id="noteUseTemplate" type="button">範本</button></div>
   <div id="notesList"></div><div class="pager"><button class="alt" id="notePrev" type="button">上一批</button><span id="notePageStatus" role="status">第 1 批</span><button class="alt" id="noteNext" type="button">下一批</button></div><details class="compact-help"><summary>記事操作說明</summary><p class="hint">直接點標題開啟；搜尋只篩選目前批次，按「下一批」可查較舊記事。</p></details></div>
   <div class="panel" id="noteEditor" hidden><h2 id="noteHeading">新增記事</h2>
    <label for="noteTitle">標題</label><input id="noteTitle" maxlength="120">
@@ -322,9 +333,9 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <div class="panel workspace-tasks">
    <p id="taskPublishFeedback" class="status" role="status" aria-live="polite" hidden></p>
    <div class="task-scope"><label for="taskGroup">任務群組</label><select id="taskGroup" aria-describedby="taskScopeHint"></select><p class="hint" id="taskScopeHint">任務只屬於多人共用群組，與私人記事無關。</p></div>
-   <div class="workspace-heading"><h2>任務列表</h2><button id="toggleTaskForm" class="alt" type="button" aria-expanded="false" aria-controls="taskForm">＋ 發布任務</button></div>
+   <h2 class="list-sr-heading">任務列表</h2>
+   <div class="list-controls"><div><select id="taskSearchField" aria-label="搜尋欄位"><option value="all">全部欄位</option><option value="publisher">發布人</option><option value="executor">執行人</option><option value="content">任務名稱與內容</option></select></div><div><input id="taskSearch" type="search" aria-label="即時篩選目前這批任務" placeholder="搜尋任務"></div><button id="toggleTaskForm" class="alt" type="button" aria-label="發布新任務" aria-expanded="false" aria-controls="taskForm">＋ 任務</button></div>
    <div class="list-tabs" role="group" aria-label="任務狀態"><button id="taskOpenTab" type="button" class="active" aria-pressed="true">待辦</button><button id="taskReviewTab" type="button" aria-pressed="false">待審核</button><button id="taskDoneTab" type="button" aria-pressed="false">已完成</button></div>
-   <div class="list-controls"><div><select id="taskSearchField" aria-label="搜尋欄位"><option value="all">全部欄位</option><option value="publisher">發布人</option><option value="executor">執行人</option><option value="content">任務名稱與內容</option></select></div><div><input id="taskSearch" type="search" aria-label="即時篩選目前這批任務" placeholder="搜尋這批任務"></div></div>
    <p id="taskFilterSummary" class="hint" role="status" hidden></p><div id="tasksList"></div>
    <div class="pager"><button class="alt" id="taskPrev" type="button">上一批</button><span id="taskPageStatus" role="status">第 1 批</span><button class="alt" id="taskNext" type="button">下一批</button></div>
    <details class="compact-help"><summary>使用說明</summary><p class="hint">每批最多 10 筆；點任務標題看詳情與操作。搜尋目前批次，按「下一批」繼續查找更舊資料。</p></details>
@@ -2467,7 +2478,8 @@ $('discardTaskLocalDraft').onclick=async()=>{
 function setTaskForm(open){
  $('taskForm').hidden=!open;
  $('toggleTaskForm').setAttribute('aria-expanded',String(open));
- $('toggleTaskForm').textContent=open?'收起表單':'＋ 發布任務';
+ $('toggleTaskForm').textContent=open?'收起':'＋ 任務';
+ $('toggleTaskForm').setAttribute('aria-label',open?'收起任務表單':'發布新任務');
 }
 // A confirmed task write can never be interrupted by opening/cancelling the form.
 function showPublishedTaskList(){
