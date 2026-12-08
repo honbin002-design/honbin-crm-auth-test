@@ -1353,24 +1353,39 @@ function openEditor(item=null){
   }
  });
 }
+let noteReadGeneration=0;const pendingNotePages=new Map();
 async function loadNotes({reset=true}={}){
  if(cloudView?.kind==='note')closeCloudRecord();
  focusedNote=false;$('returnToSharedList').hidden=true;
- const s=session(),sc=scope();if(sc.mode==='PRIVATE'){items=[];$('notesList').replaceChildren();return}if(sc.mode==='SHARED'&&!selected){$('notesList').textContent='尚未加入共用記事簿。';return}
+ const readGeneration=++noteReadGeneration,s=session(),sc=scope();if(sc.mode==='PRIVATE'){items=[];$('notesList').replaceChildren();return}if(sc.mode==='SHARED'&&!selected){$('notesList').textContent='尚未加入共用記事簿。';return}
  if(reset){notePageIndex=0;noteCursors=[null]}
- const cacheScope=['notes',sc.mode,sc.groupId||'',notePageIndex];
+ const loadIndex=notePageIndex,cursor=noteCursors[loadIndex];
+ const cacheScope=['notes',sc.mode,sc.groupId||'',loadIndex];
+ const stillCurrent=()=>{check(s);const currentScope=scope();return readGeneration===noteReadGeneration&&notePageIndex===loadIndex&&currentScope.mode===sc.mode&&currentScope.groupId===sc.groupId;};
  let page;
- if(!navigator.onLine){const hit=await crmReadCache.get(cacheScope);if(!hit){updateConnectivityNotice();return}page={items:hit.value.items,hasMore:false,cursor:null};$('crmConnectivityNotice').hidden=false;$('crmConnectivityNotice').textContent='離線記事｜最後讀取 '+new Date(hit.at).toLocaleString('zh-TW');}
- else{page=await notes.listPage({...sc,cursor:noteCursors[notePageIndex],size:10});check(s);void crmReadCache.put(cacheScope,{items:page.items});}
- check(s);
- const all=page.items;noteHasMore=page.hasMore;noteCursors[notePageIndex+1]=page.cursor;
+ if(!navigator.onLine){
+  const hit=await crmReadCache.get(cacheScope);if(!stillCurrent())return;if(!hit){updateConnectivityNotice();return;}
+  page={items:hit.value.items,hasMore:false,cursor:null};$('crmConnectivityNotice').hidden=false;$('crmConnectivityNotice').textContent='離線記事｜最後讀取 '+new Date(hit.at).toLocaleString('zh-TW');
+ }else{
+  // Share only the in-flight read for this exact account, notebook and page.
+  // The settled read is never reused, so explicit refresh still reads the server.
+  const key=JSON.stringify([s.uid,s.epoch,...cacheScope,cursor?.id??null]);
+  let flight=pendingNotePages.get(key);
+  if(!flight){
+   flight=Promise.resolve().then(()=>notes.listPage({...sc,cursor,size:10})).finally(()=>pendingNotePages.delete(key));
+   pendingNotePages.set(key,flight);
+  }
+  page=await flight;if(!stillCurrent())return;void crmReadCache.put(cacheScope,{items:page.items});
+ }
+ if(!stillCurrent())return;
+ const all=page.items;noteHasMore=page.hasMore;noteCursors[loadIndex+1]=page.cursor;
  $('notePrev').disabled=notePageIndex===0;$('noteNext').disabled=!noteHasMore;
  $('notePageStatus').textContent='第 '+(notePageIndex+1)+' 批｜每批最多 10 筆';
  if(PROFILE_RULES_ENABLED){
   const actors=[...new Set(all.map(x=>x.ownerUid).filter(Boolean))];
   // Missing profiles are optional and do not block reading shared notes.
   await Promise.all(actors.map(actorUid=>nicknameFor(actorUid).catch(()=>{})));
-  check(s);
+  if(!stillCurrent())return;
  }
  items=all;renderNotes();
  // Preview reads are scheduled only when an article actually opens.
