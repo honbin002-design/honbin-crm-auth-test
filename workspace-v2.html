@@ -682,7 +682,29 @@ async function ensureOrders(){
  })();
  return ordersPromise;
 }
+let pendingTaskTabRead=null;
+function finishWorkspaceAction(){
+ busy=false;
+ resumeTaskTabRead();
+}
+function resumeTaskTabRead(){
+ if(busy||!pendingTaskTabRead)return;
+ const checkpoint=pendingTaskTabRead;pendingTaskTabRead=null;
+ const stillCurrent=()=>authenticated&&lastAppTab==='Tasks'&&!localPrivateMode&&uid===checkpoint.uid&&epoch===checkpoint.epoch&&auth?.currentUser?.uid===checkpoint.uid;
+ if(!stillCurrent())return;
+ void runCachedRead(async()=>{
+  try{
+   if(!navigator.onLine){await loadTasks();return;}
+   await loadGroups();if(!stillCurrent())return;
+   const ready=taskPageData,age=Date.now()-(ready?.at||0);
+   const useRecent=navigator.onLine&&!checkpoint.fromNotification&&!document.documentElement.classList.contains('crm-rechecking')&&
+    ready?.uid===uid&&ready.epoch===epoch&&ready.groupId===taskSelected?.id&&ready.status===taskStatus&&ready.index===taskPageIndex&&age>=0&&age<15000;
+   await loadTasks(useRecent?{reset:false,reuse:true}:{});
+  }catch(error){if(stillCurrent())throw error;}
+ });
+}
 function tab(name,{skipTaskLoad=false,skipGroupRead=false,fromNotification=false}={}){
+ if(name!=='Tasks'||skipTaskLoad||fromNotification)pendingTaskTabRead=null;
  if(localPrivateMode){localPrivateMode=false;localPrivate.hide();}
  updateConnectivityNotice();
  closeCloudRecord(false);clearEditor();
@@ -720,14 +742,10 @@ function tab(name,{skipTaskLoad=false,skipGroupRead=false,fromNotification=false
   else {$('ordersLoading').hidden=false;$('ordersLoading').textContent='目前離線，請開啟「已讀離線資料」查看已下載的訂貨。';}
  }
  cloudNotifier?.onTabChange(name);
- if(name==='Tasks'&&authenticated&&!skipTaskLoad)void runCachedRead(async()=>{
-  if(!navigator.onLine){await loadTasks();return;}
-  await loadGroups();if(lastAppTab!=='Tasks')return;
-  const ready=taskPageData,age=Date.now()-(ready?.at||0);
-  const useRecent=navigator.onLine&&!fromNotification&&!document.documentElement.classList.contains('crm-rechecking')&&
-   ready?.uid===uid&&ready.epoch===epoch&&ready.groupId===taskSelected?.id&&ready.status===taskStatus&&ready.index===taskPageIndex&&age>=0&&age<15000;
-  await loadTasks(useRecent?{reset:false,reuse:true}:{});
- });
+ if(name==='Tasks'&&authenticated&&!skipTaskLoad&&(!busy||changedTab)){
+  // Remember only the current tab's read, never queue a save or a group change.
+  pendingTaskTabRead={uid,epoch,fromNotification};resumeTaskTabRead();
+ }
  if(name==='Notes'&&authenticated&&!navigator.onLine&&!fromNotification)void runCachedRead(()=>loadNotes({reset:false}));
  if(name==='Settings'&&authenticated&&navigator.onLine){
   if(!skipGroupRead)void run(loadGroups);
@@ -2450,7 +2468,7 @@ $('ownerGroup').onchange=()=>run(async()=>{
 });
 $('ownerRefresh').onclick=()=>run(loadOwnerManagement);
 async function reload(){const s=session();if(navigator.onLine&&$('mode').value==='SHARED')await loadGroups();check(s);clearEditor();await loadNotes();check(s);if(navigator.onLine)await restoreDraft();check(s)}
-async function run(action){if(busy)return;if(!navigator.onLine){updateConnectivityNotice();say('目前離線，請恢復網路後再執行此操作。');return;}busy=true;try{await action()}catch(e){say('操作未完成：'+String(e?.code||e?.message||e))}finally{busy=false}}
+async function run(action){if(busy)return;if(!navigator.onLine){updateConnectivityNotice();say('目前離線，請恢復網路後再執行此操作。');return;}busy=true;try{await action()}catch(e){say('操作未完成：'+String(e?.code||e?.message||e))}finally{finishWorkspaceAction()}}
 async function exportCRMArchive(){
  if(busy||attachmentUploadBusy||!authenticated||!navigator.onLine)return;const checkpoint=session(),button=$('fullCRMBackup');
  if(!confirm('匯出本人私人記事及有權讀取的共用記事、訂貨、任務與本機文字資料？本次會使用必要免費讀取額度。包含可讀取的集中附件及本機草稿，舊式照片及部分歷史仍需另備份。'))return;
@@ -2513,7 +2531,7 @@ async function exportCRMArchive(){
  for(const f of verification.attachments){const bytes=Uint8Array.from(atob(f.data),c=>c.charCodeAt(0));const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');if(bytes.length!==f.size||hash!==f.sha256)throw Error('附件回讀核對失敗')}
  check(checkpoint);archive.verification={checkedAt:new Date().toISOString(),counts:true,attachmentHashes:true,restoreTested:false,externalPartsRequireReadback:parts.length>0};
  const json=JSON.stringify(archive,null,2);const blob=new Blob([json],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=(archive.complete?'鴻繽CRM移轉備份_':'鴻繽CRM部分備份_')+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);say((archive.complete?'備份已產生':'部分備份已產生，尚有缺項，不可作為改版放行依據')+'，請確認檔案已下載。私人記事 '+archive.privateNotes.length+' 筆；附件缺項 '+(archive.attachmentReferences.length+archive.attachmentErrors.length)+'，歷史缺項 '+archive.historyErrors.length+'。');
- }catch(e){say('備份未完成，未產生完整檔：'+String(e?.code||e?.message||e));alert('備份未完成：'+String(e?.code||e?.message||e))}finally{busy=false;button.disabled=!authenticated||!navigator.onLine;button.textContent='一鍵移轉備份'}
+ }catch(e){say('備份未完成，未產生完整檔：'+String(e?.code||e?.message||e));alert('備份未完成：'+String(e?.code||e?.message||e))}finally{button.disabled=!authenticated||!navigator.onLine;button.textContent='一鍵移轉備份';finishWorkspaceAction()}
 }
 $('fullCRMBackup').onclick=exportCRMArchive;
 async function verifyCRMBackup(files){
@@ -2781,7 +2799,7 @@ $('retireNotebook').onclick=()=>run(async()=>{
 async function runCachedRead(action){
  if(navigator.onLine)return run(action);
  if(busy)return;
- busy=true;try{await action()}catch(error){say('離線資料讀取未完成：'+String(error?.message||error))}finally{busy=false}
+ busy=true;try{await action()}catch(error){say('離線資料讀取未完成：'+String(error?.message||error))}finally{finishWorkspaceAction()}
 }
 $('taskGroup').onchange=()=>runCachedRead(async()=>{
  if(!await saveTaskDraft()){$('taskGroup').value=taskSelected?.id||'';return;}setTaskForm(false);taskDraftGroup='';$('taskForm').reset();
