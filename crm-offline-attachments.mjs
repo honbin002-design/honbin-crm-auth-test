@@ -12,7 +12,14 @@ function unpack(key){
  }catch{return null}
 }
 export function offlineAttachments({indexedDB,caches,estimate,lock,accountBudget=MAX_ACCOUNT,countLimit=24}){
- const queue=new Map();let dbPromise;
+ const queue=new Map(),byteTokens=new WeakMap();let dbPromise;
+ function blobToken(blob){
+  if(byteTokens.has(blob))return byteTokens.get(blob);
+  const token=globalThis.crypto?.randomUUID?.()||'';
+  const entry={token,written:false};
+  if(token)byteTokens.set(blob,entry);
+  return entry;
+ }
  function openDatabase(){
   if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{
    const request=indexedDB.open('honbin-crm-offline-attachments-v2',1);
@@ -29,7 +36,24 @@ export function offlineAttachments({indexedDB,caches,estimate,lock,accountBudget
   const info=await estimate?.().catch(()=>null);
   return !Number.isFinite(info?.quota)||!Number.isFinite(info?.usage)||info.quota-info.usage>=size+4*1024**2;
  }
- async function writeDatabase({account,key,scope,mime,blob,assert}){
+ // Same immutable Blob, exact cache key and recorded token: refresh only
+ // the small metadata row instead of reading and writing the entire file.
+ async function touchSameBlob({account,key,scope,mime,token,assert}){
+  if(!token||!still(assert))return false;
+  const db=await openDatabase();if(!still(assert))return false;
+  return new Promise((resolve,reject)=>{
+   const tx=db.transaction('metadata','readwrite'),meta=tx.objectStore('metadata'),entry=meta.get(key);let matched=false;
+   entry.onsuccess=()=>{
+    const value=entry.result;
+    if(!still(assert)||value?.account!==account||value.mime!==mime||value.size!==scope.size||value.token!==token)return;
+    meta.put({...value,at:Date.now()});matched=true;
+   };
+   tx.oncomplete=()=>resolve(matched&&still(assert));
+   tx.onabort=()=>reject(tx.error||Error('ATTACHMENT_TOUCH_ABORTED'));tx.onerror=()=>reject(tx.error);
+  });
+ }
+ async function writeDatabase({account,key,scope,mime,blob,token,canTouch,assert}){
+  if(canTouch&&await touchSameBlob({account,key,scope,mime,token,assert}))return true;
   if(!await storageFits(scope.size)||!still(assert))return false;
   const bytes=await blob.arrayBuffer(),db=await openDatabase();
   if(bytes.byteLength!==scope.size||!still(assert))return false;
@@ -43,7 +67,7 @@ export function offlineAttachments({indexedDB,caches,estimate,lock,accountBudget
     while((used>accountBudget||rows.length>=countLimit)&&rows.length){
      const old=rows.shift();used-=old.size;files.delete(old.key);meta.delete(old.key);
     }
-    files.put({account,bytes},key);meta.put({key,account,mime,size:scope.size,at:Date.now()});
+    files.put({account,bytes},key);meta.put({key,account,mime,size:scope.size,at:Date.now(),token});
    };
    tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('ATTACHMENT_STORE_ABORTED'));
    tx.onerror=()=>reject(tx.error);
@@ -66,13 +90,14 @@ export function offlineAttachments({indexedDB,caches,estimate,lock,accountBudget
  async function put({account,key,blob,mime,assert}){
   const scope=unpack(key);
   if(!indexedDB&&!caches||!scope||scope.account!==account||blob?.size!==scope.size||blob.type!==mime||scope.size>accountBudget||!still(assert))return false;
+  const source=blobToken(blob),token=source.token;
   const write=async()=>{
    try{
     if(!still(assert))return false;
-    if(indexedDB)return await writeDatabase({account,key,scope,mime,blob,assert});
+    if(indexedDB)return await writeDatabase({account,key,scope,mime,blob,token,canTouch:source.written,assert});
     const cache=await caches.open(CACHE);
-    const previous=await cache.match(key);
-    if(previous){const size=Number(previous.headers.get('content-length'));if(still(assert)&&size===scope.size&&previous.headers.get('content-type')===mime)return true;}
+    const previous=source.written?await cache.match(key):null;
+    if(previous){const size=Number(previous.headers.get('content-length'));if(token&&still(assert)&&size===scope.size&&previous.headers.get('content-type')===mime&&previous.headers.get('x-honbin-blob-token')===token)return true;}
     if(!await storageFits(scope.size))return false;
     const own=(await cache.keys()).flatMap(q=>{
      const candidate=unpack(q);
@@ -81,7 +106,7 @@ export function offlineAttachments({indexedDB,caches,estimate,lock,accountBudget
     if(!still(assert))return false;
     // Save first; even a browser quota error must not delete previous good files.
     const bytes=await blob.arrayBuffer();if(!still(assert)||bytes.byteLength!==scope.size)return false;
-    await cache.put(key,new Response(bytes,{headers:{'content-type':mime,'content-length':String(scope.size)}}));
+    await cache.put(key,new Response(bytes,{headers:{'content-type':mime,'content-length':String(scope.size),...(token?{'x-honbin-blob-token':token}:{})}}));
     if(!still(assert))return false;
     let used=own.reduce((n,x)=>n+x.size,scope.size);
     while((used>accountBudget||own.length>=countLimit)&&own.length&&still(assert)){
@@ -91,7 +116,7 @@ export function offlineAttachments({indexedDB,caches,estimate,lock,accountBudget
    }catch{return false}
   };
   const previous=queue.get(account)||Promise.resolve();
-  const result=previous.then(()=>typeof lock==='function'?lock('honbin-offline-attachments:'+account,write):write()).catch(()=>false);
+  const result=previous.then(()=>typeof lock==='function'?lock('honbin-offline-attachments:'+account,write):write()).then(ok=>{if(ok)source.written=true;return ok;}).catch(()=>false);
   queue.set(account,result);result.finally(()=>{if(queue.get(account)===result)queue.delete(account)});
   return result;
  }
