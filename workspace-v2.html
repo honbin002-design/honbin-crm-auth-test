@@ -1692,13 +1692,17 @@ function taskCategory(item){
  return 'open';
 }
 async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
+ // Leaving the Tasks page does not cancel a server write, but it stops
+ // gathering names and extension details for an invisible list.
+ const taskListVisible=()=>lastAppTab==='Tasks'&&!localPrivateMode;
+ if(!taskListVisible())return;
  const offlineTicket=++taskOfflineTicket;
  if(!navigator.onLine){
   updateConnectivityNotice();
   if(reset){taskPageIndex=0;taskPageData=null}
   taskFocused=false;taskHasMore=false;
   const group=taskSelected?.id,status=taskStatus,index=taskPageIndex,account=uid,revision=epoch;
-  const valid=()=>offlineTicket===taskOfflineTicket&&!navigator.onLine&&auth?.currentUser?.uid===account&&uid===account&&epoch===revision&&taskSelected?.id===group&&taskStatus===status&&taskPageIndex===index;
+  const valid=()=>taskListVisible()&&offlineTicket===taskOfflineTicket&&!navigator.onLine&&auth?.currentUser?.uid===account&&uid===account&&epoch===revision&&taskSelected?.id===group&&taskStatus===status&&taskPageIndex===index;
   if(!account||auth?.currentUser?.uid!==account)return;
   const root=$('tasksList'),message=$('taskPageStatus');
   root.dataset.readScope='';root.replaceChildren();message.textContent='正在查看這批本機任務…';
@@ -1745,7 +1749,7 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
   $('taskPrev').disabled=true;$('taskNext').disabled=true;
   $('taskPageStatus').textContent='正在讀取任務……';
  }
- const pageStillCurrent=()=>offlineTicket===taskOfflineTicket&&navigator.onLine&&
+ const pageStillCurrent=()=>taskListVisible()&&offlineTicket===taskOfflineTicket&&navigator.onLine&&
   uid===s.uid&&epoch===s.epoch&&auth?.currentUser?.uid===s.uid&&
   taskSelected?.id===taskGroupId&&taskStatus===loadedStatus&&taskPageIndex===loadedPageIndex;
  // TEST V3: emulator denial PASS and live extension readback PASS; actual writes subject to Firestore ACL.
@@ -1768,7 +1772,7 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
  let page;
  try{page=focusItem?{items:[focusItem],cursor:null,hasMore:false}:
   reuseExisting?taskPageData.page:await tasks.listPage(taskGroupId,{status:taskStatus,cursor:taskCursors[taskStatus][taskPageIndex],size:10});
- }catch(error){if(pageStillCurrent())$('taskPageStatus').textContent='任務未更新，請重新整理重試。';throw error}
+ }catch(error){if(!pageStillCurrent())return;$('taskPageStatus').textContent='任務未更新，請重新整理重試。';throw error}
  check(s);if(!pageStillCurrent())return;
  if(!reuseExisting)void crmReadCache.put(['tasks',taskGroupId,loadedStatus,focusItem?.id||loadedPageIndex],{items:page.items});
  const nextRender=document.createDocumentFragment();
@@ -1806,10 +1810,10 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
    (email||'成員（UID '+id.slice(0,8)+'…）');
  }
  for(const item of page.items){
-  const publisher=await displayName(item.createdBy),executor=(await displayName(item.assignedUid))+
-   (item.completedBy?' '+await displayName(item.completedBy):'');
-  if(!pageStillCurrent())return;
-  fieldIndex.set(item.id,{publisher,executor,content:item.title+' '+(item.description||'')+' '+(item.completionReply||'')});
+  const publisher=await displayName(item.createdBy);if(!pageStillCurrent())return;
+  const assignee=await displayName(item.assignedUid);if(!pageStillCurrent())return;
+  const completer=item.completedBy?await displayName(item.completedBy):'';if(!pageStillCurrent())return;
+  fieldIndex.set(item.id,{publisher,executor:assignee+(completer?' '+completer:''),content:item.title+' '+(item.description||'')+' '+(item.completionReply||'')});
  }
  if(!page.items.length)nextRender.append(mk('p','目前批次沒有任務。'));
  for(const item of page.items){
@@ -1892,6 +1896,7 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
      if(!pageStillCurrent())return;
      const requestKey=JSON.stringify([item.id,item.extensionPendingId]);
      const requests=pageRequests.has(requestKey)?pageRequests.get(requestKey):await extensions.list({groupId:taskGroupId,taskId:item.id});check(s);
+     if(!pageStillCurrent())return;
      pageRequests.set(requestKey,requests);
      const active=requests.find(req=>req.id===item.extensionPendingId&&req.status==='PENDING');
      if(active){
@@ -1903,7 +1908,7 @@ async function loadTasks({reset=true,reuse=false,focusItem=null}={}){
       notice.append(mk('p','延期原因：'+active.reason));
      }else notice.append(mk('p','延期申請人：伺服器紀錄尚未核對，請開啟延期紀錄確認。'));
     }catch(error){
-     check(s);
+     check(s);if(!pageStillCurrent())return;
      notice.append(mk('p','延期申請資料暫時無法讀取；請點「查看延期紀錄」重試。'));
     }
     body.append(notice);
