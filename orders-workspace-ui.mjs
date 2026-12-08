@@ -610,6 +610,7 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
   }
   saving=true;$('save').disabled=true;
   const check=epoch,group=groupId,id=editing,previous=items.find(x=>x.id===id);
+  let created=null;
   try{
    const draft=draftData(),data=Object.fromEntries(new FormData($('form')));data.quantity=Number(data.quantity);data.arrivedQuantity=Number(data.arrivedQuantity);
    const extra=extraData();if(extra.length||previous?.details?.lineItems)data.lineItems=extra;
@@ -636,7 +637,15 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
      if(!await drafts.save(group,draft,pending))throw Error('無法先保留防重紀錄，尚未送出。');
     }
     if(!live(check)||group!==groupId)throw Error('ACCOUNT_CHANGED');
-    try{await svc.create(group,pending.payload,{createId:pending.id,retry:!!existing?.pending});if(auth.currentUser?.uid===owner)await drafts.remove(group,{confirmed:true,expectedId:pending.id});}
+    try{
+     const receipt=await svc.create(group,pending.payload,{createId:pending.id,retry:!!existing?.pending});
+     if(receipt!==pending.id)throw Error('建單結果尚未核對，請保留原草稿。');
+     const readback=existing?.pending?await sdk.getDocFromServer(sdk.doc(db,'groups',group,'orders',receipt)).catch(()=>null):null;
+     const stored=readback&&!readback.metadata?.fromCache&&readback.exists()?readback.data():null;
+     created=existing?.pending?{id:receipt,details:stored?.details&&!stored.deleted?stored.details:null,revision:stored?.revision,createdBy:stored?.createdBy,updatedBy:stored?.updatedBy,_offlineSeenAt:Date.now()}:
+      {id:receipt,details:pending.payload,revision:1,createdBy:owner,updatedBy:owner,deleted:false,_offlineSeenAt:Date.now()};
+     if(auth.currentUser?.uid===owner)await drafts.remove(group,{confirmed:true,expectedId:pending.id}).catch(()=>false);
+    }
     catch(error){
      if(!existing?.pending&&['permission-denied','invalid-argument','unauthenticated','failed-precondition'].includes(error.code)){
       if(auth.currentUser?.uid===owner&&await drafts.remove(group,{confirmed:true,expectedId:pending.id}))await drafts.save(group,draft);
@@ -647,9 +656,25 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
     if(navigator.locks?.request)await navigator.locks.request('honbin-order-submit:'+owner+':'+group,{ifAvailable:true},lock=>{if(!lock)throw Error('同一群組已有頁面正在提交，請稍後核對。');return newOrder();});
     else await newOrder();
    }
-   if(!live(check)||group!==groupId)return;
+   if(!live(check)||group!==groupId||!previous&&!created)return;
    orderServerPages.clear();
-   if(quickContext){const done=quickDone;stopQuickLookups();quickContext=null;quickDone=null;container.classList.remove('show-order-quick');applyQuickOrderUI();clearView();done?.('saved');return;}
+   if(quickContext){
+    const done=quickDone;stopQuickLookups();quickContext=null;quickDone=null;
+    container.classList.remove('show-order-quick');applyQuickOrderUI();clearView();
+    if(created){
+     // Only show a server-confirmed order, never an unsent draft. An old
+     // status, arrival shortcut, or keyword must not hide the new order.
+     const wasFiltered=filter!=='all';
+     filter='all';arrivalMode='';$('search').value='';applyStatusFilter();
+     for(const key of ['arrivalToday','arrivalLate'])$(key).setAttribute('aria-pressed','false');
+     const known=items.find(row=>row.id===created.id);
+     if(created.details)items=[known&&known.revision>created.revision?known:created,...items.filter(row=>row.id!==created.id)];
+     if(wasFiltered){cursor=null;hasMore=true;}
+     if(created.details)void readCache.update(['orders',group,ARCHIVE_SCOPE],rows=>mergeOrderArchive(rows,[created],group),()=>live(check)&&group===groupId);
+     render();showStatus(created.details?'訂貨已送出，可在目前群組的「全部」查看。':'已核對先前送出成功；若列表未見，請重新整理，不要重送。');
+    }
+    done?.('saved');return;
+   }
    await load(true);showStatus('訂貨已儲存，異動紀錄已寫入。');
   }catch(error){if(live(check))showStatus('儲存失敗：'+String(error?.code||error?.message||error),true)}
   finally{saving=false;if(!disposed)$('save').disabled=false}
