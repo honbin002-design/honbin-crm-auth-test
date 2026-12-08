@@ -116,6 +116,12 @@ assert.match(page,/申請時間：/);
 assert.match(page,/申請人建議日期：/);
 assert.match(page,/dataset\.category=category/);
 assert.match(page,/\{key:'pending',label:'延期待審'\}/);
+// The user-facing release label and the deployed offline namespace must agree.
+const releaseStamp = page.match(/id="crmReleaseVersion">工作區版本：([0-9]{4}\/[0-9]{2}\/[0-9]{2}) · ([a-zA-Z0-9-]+)<\/p>/);
+assert.ok(releaseStamp,'workspace shows the precise deployed release');
+const expectedWorkerVersion=releaseStamp[1].replaceAll('/','')+'-'+releaseStamp[2];
+assert.ok(readFileSync('push-sw.js','utf8').includes("'honbin-workspace-static-"+expectedWorkerVersion+"'"));
+assert.match(page,/id="crmHostReleaseVersion"/);
 assert.match(page,/id="backTop"/);
 assert.match(page,/\.embedded header,\.embedded \.crm-return,\.embedded \.back-top,\.embedded \.float-refresh\{display:none!important\}/);
 assert.match(page,/html\.embedded\{height:auto!important;min-height:0!important;overflow-y:hidden!important/);
