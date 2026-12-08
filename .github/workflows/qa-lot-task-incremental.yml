@@ -1,0 +1,51 @@
+name: Isolated Lot and task sync validation
+on:
+  push:
+    branches: ['qa/lot-task-incremental-20261209']
+permissions:
+  contents: read
+jobs:
+  browser-soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 95
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch exact public release sources (no production API)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir cloud-tree shell-tree
+          curl --retry 3 -fsSL https://codeload.github.com/honbin002-design/honbin-crm-auth-test/tar.gz/b8ba073aa58d8cf901f673a85a051caef3edfe33 | tar xz --strip-components=1 -C cloud-tree
+          curl --retry 3 -fsSL https://codeload.github.com/honbin002-design/-hongbin-personal-crm-beta/tar.gz/17691b8ba20085f2cef94142ecf995ff19f70222 | tar xz --strip-components=1 -C shell-tree
+      - name: Install pinned test browser
+        shell: bash
+        env:
+          CRM_ENGINE: ${{ matrix.engine }}
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund --no-save --package-lock=false --prefix ./qa/test-runtime playwright@1.62.1
+          ./qa/test-runtime/node_modules/.bin/playwright install --with-deps "$CRM_ENGINE"
+      - name: Verify isolated changed-day Lot and task transitions
+        env:
+          CRM_ENGINE: ${{ matrix.engine }}
+          CRM_FLOW_WIDTHS: '375,390,430'
+        run: |
+          NODE_PATH="$PWD/qa/test-runtime/node_modules" node qa/lot-task-incremental.cjs
+      - name: Run continuous 65-minute synthetic-only browser check
+        shell: bash
+        env:
+          CRM_ENGINE: ${{ matrix.engine }}
+          CRM_FLOW_WIDTHS: '390'
+          CRM_SOAK_MINUTES: '65'
+        run: |
+          set -euo pipefail
+          NODE_PATH="$PWD/qa/test-runtime/node_modules" node qa/feedback-reconnect-soak.cjs | tee soak-result.log
+          tail -n 1 soak-result.log >> "$GITHUB_STEP_SUMMARY"
