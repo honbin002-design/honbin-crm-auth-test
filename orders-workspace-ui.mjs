@@ -1,4 +1,4 @@
-import {attachRelatedCandidates,candidateKey,rankedCandidates,shortBusinessName} from './crm-related-candidates.mjs?v=20261208-linked1';
+import {attachRelatedCandidates,candidateKey,rankedCandidates,shortBusinessName} from './crm-related-candidates.mjs?v=20261208-lotPicker2';
 import {ARCHIVE_SCOPE,mergeOrderArchive,orderSnapshotItems} from './crm-order-read-archive.mjs?v=20261208-orderarchive1';
 import {durableDrafts} from './crm-durable-drafts.mjs?v=20261208-draftguard1';
 import {orderDrafts,orderDraftFields} from './crm-order-drafts.mjs?v=20261208-refine1';

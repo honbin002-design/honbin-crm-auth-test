@@ -1,4 +1,4 @@
-import {attachRelatedCandidates,candidateKey,rankedCandidates,shortBusinessName} from './crm-related-candidates.mjs?v=20261208-linked1';
+import {attachRelatedCandidates,candidateKey,rankedCandidates,shortBusinessName} from './crm-related-candidates.mjs?v=20261208-lotPicker2';
 import {stageSalesLotExport,confirmSalesLotExport,getSalesLotMarks} from './lot-drive-export.mjs?v=20261208-lotmarks1';
 // Uses existing authorized shared notes; no database, rule or index migration.
 const kinds=Object.freeze({in:{title:'進貨 Lot 紀錄',date:'進貨日期',product:'進貨品號'},out:{title:'出貨 Lot 紀錄',date:'銷貨日期',product:'出貨品號'}});
@@ -119,7 +119,7 @@ export function lotRecords({getAccess,validAccess,readRange,readDay,createDay,up
   inboundCatalogScan(asOf){
    asOf=dateValue(asOf);if(!asOf)throw Error('找不到進貨紀錄的截止日期。');
    const index=new Map(),size=60;
-   let last=null,done=false,anchor=null,running=false,total=0;
+   let last=null,done=false,anchor=null,running=false,total=0,unreadable=0;
    return async ()=>{
     if(running)throw Error('正在查詢進貨候選。');
     running=true;
@@ -136,7 +136,9 @@ export function lotRecords({getAccess,validAccess,readRange,readDay,createDay,up
        const meta=lotDocument(doc.id);
        if(!meta||meta.kind!=='in'||meta.date>asOf||last&&doc.id>=last||next.at(-1)&&doc.id>=next.at(-1).id)
         throw Error('進貨紀錄順序無法確認，請重新讀取候選。');
-       next.push({id:doc.id,rows:doc.data?.deleted?[]:unpack(doc.id,doc.data)});
+       let rows=[];
+       if(!doc.data?.deleted)try{rows=unpack(doc.id,doc.data);}catch{unreadable++;}
+       next.push({id:doc.id,rows});
       }
       for(const doc of next)for(const row of doc.rows){
        const pk=candidateKey(row.product),lk=candidateKey(row.lot);
@@ -147,7 +149,7 @@ export function lotRecords({getAccess,validAccess,readRange,readDay,createDay,up
       }
       if(next.length)last=next.at(-1).id;total+=next.length;done=docs.length<=size;
      }
-     return {complete:done,days:total,products:[...index.values()].map(p=>({product:p.product,lots:[...p.lots.values()].sort((a,b)=>b.date.localeCompare(a.date)||a.lot.localeCompare(b.lot,'zh-TW'))}))};
+     return {complete:done,days:total,unreadable,products:[...index.values()].map(p=>({product:p.product,lots:[...p.lots.values()].sort((a,b)=>b.date.localeCompare(a.date)||a.lot.localeCompare(b.lot,'zh-TW'))}))};
     }finally{running=false;}
    };
   },
@@ -397,51 +399,58 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFo
  }
  function clearResults(){pager.hidden=true;exportable=false;resetMarks();resetDrive();rows=[];visibleMarks.clear();records.replaceChildren();$('lotTotals').replaceChildren();$('lotCount').textContent='尚未查詢';$('lotPage').textContent='';$('lotPage').dataset.index=0;$('lotPrev').disabled=$('lotNext').disabled=true;}
  function canDiscard(){return !dirty||confirm('這筆批號紀錄尚未儲存。確定離開輸入畫面？');}
- let catalog=null,catalogIndex=new Map(),catalogScan=null,catalogBusy=false,catalogStep=0,selectedLot=null,selectedCustomer=null;
+ let catalog=null,catalogIndex=new Map(),catalogScan=null,catalogBusy=false,catalogStep=0,catalogAttempted=false,catalogError=false,selectedLot=null,selectedCustomer=null;
  const maySuggest=()=>active&&!inBalance&&!form.hidden&&!saving&&canEdit();
  const lotField=$('lotNumber'),productField=$('lotProduct'),customerField=$('lotCustomer');
  const candidateStatus=$('lotCandidateStatus'),candidateMore=$('lotCandidateMore');
- function syncCatalogStatus(error=''){
-  candidateStatus.textContent=error||
-   (catalogBusy?'正在讀取進貨候選…':catalog&&!catalog.complete?'已讀 '+catalog.days+' 個進貨日期，可續讀完整候選。':'');
-  candidateMore.hidden=!maySuggest()||kind!=='out'||!(error||catalog&&!catalog.complete);
+ function syncCatalogStatus(){
+  const visible=maySuggest()&&kind==='out';
+  const text=catalogBusy?'正在讀取進貨候選…':catalogError?'進貨候選暫時讀不到。可手填或重試。':
+   catalog?.unreadable?'有 '+catalog.unreadable+' 天的進貨紀錄格式異常；仍可選其他已讀候選。':
+   catalog&&!catalog.complete?'可續讀較早的進貨紀錄。':'';
+  $('lotCandidateTools').hidden=!visible||!(catalogBusy||catalogError||catalog&&!catalog.complete||catalog?.unreadable);
+  if(candidateStatus.textContent!==text)candidateStatus.textContent=text;
+  candidateMore.hidden=!visible||catalogBusy||!(catalogError||catalog&&!catalog.complete);
   candidateMore.disabled=catalogBusy;
-  candidateMore.textContent=error?'重讀進貨候選':'載入其餘候選';
+  candidateMore.textContent=catalogError?'重讀進貨候選':'載入其餘候選';
  }
- function resetCatalog(){catalogStep++;catalogBusy=false;catalog=null;catalogScan=null;catalogIndex=new Map();syncCatalogStatus();}
+ function resetCatalog(){catalogStep++;catalogBusy=false;catalogAttempted=false;catalogError=false;catalog=null;catalogScan=null;catalogIndex=new Map();syncCatalogStatus();}
  async function loadCatalog(force=false){
-  if(kind!=='out'||!maySuggest()||catalogBusy||catalog?.complete&&!force)return;
-  if(!catalogScan)catalogScan=db.inboundCatalogScan(today());
+  if(kind!=='out'||!maySuggest()||catalogBusy||(!force&&catalogAttempted)||catalog?.complete&&!catalogError)return;
+  catalogAttempted=true;catalogError=false;
   const ticket=++catalogStep;catalogBusy=true;syncCatalogStatus();
-  let error='';
   try{
-   const rows=await catalogScan();if(ticket!==catalogStep||!active)return;
+   if(!catalogScan)catalogScan=db.inboundCatalogScan(today());
+   const rows=await catalogScan();if(ticket!==catalogStep||!maySuggest())return;
    catalog=rows;catalogIndex=new Map(rows.products.map(p=>[candidateKey(p.product),p]));
   }catch(e){
-   if(ticket!==catalogStep)return;catalog=null;catalogScan=null;catalogIndex.clear();
-   error='未能完整讀取進貨候選，仍可手填。'+(e.message?' '+e.message:'');
-  }finally{if(ticket===catalogStep){catalogBusy=false;syncCatalogStatus(error);productCombo.refresh();lotCombo.refresh();}}
+   if(ticket!==catalogStep)return;catalog=null;catalogScan=null;catalogIndex.clear();catalogError=true;
+  }finally{if(ticket===catalogStep){catalogBusy=false;syncCatalogStatus();productCombo.refresh();lotCombo.refresh();}}
  }
- function catalogHint(){return catalogBusy?'正在讀取進貨紀錄，仍可手填。':'';}
- const productCombo=attachRelatedCandidates(productField,{inline:true,enabled:maySuggest,
-  onOpen:()=>{if(kind==='out'&&!catalogScan)void loadCatalog();},
+ function catalogHint(defaultHint){
+  if(catalogBusy)return '讀取中，仍可手填。';
+  if(catalogError)return '候選暫時讀不到。可手填或按「重讀進貨候選」。';
+  return catalog&&!catalog.complete?'如無符合項目，可載入較早的進貨紀錄。':defaultHint;
+ }
+ const emptyHint=(data,what)=>data.rows?.length?data:{...data,hint:catalogHint(what)};
+ const productCombo=attachRelatedCandidates(productField,{bounded:true,preferUp:true,enabled:maySuggest,toggleLabel:'顯示進貨品號候選',
+  onOpen:()=>{if(kind==='out')void loadCatalog();},
   lookup:q=>{if(kind==='in')return rankedCandidates(masterCandidates('product',q),q);
-   const data=rankedCandidates([...catalogIndex.values()].map(p=>({value:p.product})),q);
-   return {...data,...(catalogHint()?{hint:catalogHint()}:{})};
+   return emptyHint(rankedCandidates([...catalogIndex.values()].map(p=>({value:p.product})),q),'無符合的進貨品號，可直接手填。');
   }});
- const lotCombo=attachRelatedCandidates(lotField,{inline:true,enabled:()=>maySuggest()&&kind==='out',
-  onOpen:()=>{if(!catalogScan)void loadCatalog();},
+ const lotCombo=attachRelatedCandidates(lotField,{bounded:true,enabled:()=>maySuggest()&&kind==='out',toggleLabel:'顯示此品號的批號候選',
+  onOpen:()=>void loadCatalog(),
   onPick:item=>{selectedLot={product:candidateKey(productField.value),value:item.value};},
   lookup:q=>{
+   if(!candidateKey(productField.value))return {rows:[],hint:'先填或選品號，再查對應批號。'};
    const p=catalogIndex.get(candidateKey(productField.value));
-   if(!p)return {rows:[],hint:catalogHint()||'先填品號；沒有對應紀錄時可手填批號。'};
-   return rankedCandidates(p.lots.map(x=>({value:x.lot,label:x.lot+'｜進貨 '+x.date})),q);
+   return emptyHint(rankedCandidates(p?.lots.map(x=>({value:x.lot,label:x.lot+'｜進貨 '+x.date}))||[],q),'無符合的進貨批號，可直接手填。');
   }});
  function setCustomer(value){
   const full=String(value||'').trim(),display=shortName('customer',full);
   selectedCustomer=full&&display?{full,display}:null;customerField.value=display||full;
  }
- const customerCombo=attachRelatedCandidates(customerField,{inline:true,enabled:()=>maySuggest()&&kind==='out',lookup:q=>rankedCandidates(masterCandidates('customer',q),q),onPick:item=>setCustomer(item.value)});
+ const customerCombo=attachRelatedCandidates(customerField,{bounded:true,preferUp:true,enabled:()=>maySuggest()&&kind==='out',lookup:q=>rankedCandidates(masterCandidates('customer',q),q),onPick:item=>setCustomer(item.value)});
  customerField.addEventListener('input',()=>{if(selectedCustomer&&customerField.value!==selectedCustomer.display)selectedCustomer=null;});
  productField.addEventListener('input',()=>{
   if(selectedLot&&candidateKey(productField.value)!==selectedLot.product){
@@ -467,7 +476,7 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFo
   $('lotQty').value=row?.qty||'';$('lotNumber').value=row?.lot||'';
   $('lotFormTitle').textContent=row?'編輯批號紀錄':'新增'+kinds[kind].title;
   $('lotDelete').hidden=!row;$('lotDelete').disabled=false;
-  syncCatalogStatus();$('lotProduct').focus();
+  syncCatalogStatus();productCombo.refresh();lotCombo.refresh();customerCombo.refresh();$('lotProduct').focus({preventScroll:true});if(kind==='out')void loadCatalog();
  }
  async function search({keepPage=false}={}){
   if(!active||inBalance||saving||!form.hidden)return;

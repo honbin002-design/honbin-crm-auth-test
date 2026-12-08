@@ -1,5 +1,5 @@
 function shortBusinessName(value){
- const original=String(value??'').trim(),short=original.replace(/(?:材料應用科技有限公司|實業有限公司|股份有限公司|有限公司|企業社|實業社)$/u,'').trim();
+ const original=String(value??'').trim(),short=original.replace(/(?:\s*(?:材料應用科技有限公司|交通工業製造|實業有限公司|股份有限公司|有限公司|工業公司|科技材料|工程行|代工所|企業社|實業社|電子|興業|企業|工業|國際|精密|材料))+$/u,'').trim();
  return short||original;
 }
 import {orderSnapshotItems} from './crm-order-read-archive.mjs?v=20261208-orderarchive1';
