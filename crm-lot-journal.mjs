@@ -92,6 +92,23 @@ export function lotNoteStore({db,sdk,validAccess}){
   },
   createDay:(c,id,title,content,guard)=>write(c,id,null,title,content,guard),
   updateDay:(c,id,version,title,content,guard)=>write(c,id,version,title,content,guard),
+  mutateDay:(c,id,title,modify,guard=null)=>{
+   const meta=lotDocument(id);
+   if(!writer.has(c.role)||!meta||typeof modify!=='function')throw Error('這本記事簿目前沒有編輯權限。');
+   return sdk.runTransaction(db,async tx=>{
+    assertCurrent(c);const d=ref(c,id);
+    const [snap,other]=await Promise.all([tx.get(d),guard?tx.get(ref(c,guard.id)):null]);assertCurrent(c);
+    const old=snap.exists()?snap.data():null;
+    if(old&&(old.groupId!==c.groupId||old.deleted||!Number.isSafeInteger(old.version)||old.version<1))throw conflict();
+    if(other?.exists()&&!other.data().deleted&&unpack(guard.id,other.data()).some(row=>row.id===guard.rowId))
+     throw Error('這筆銷貨先前已儲存，請返回列表查詢後再編輯，沒有新增第二筆。');
+    const next=modify(old?unpack(id,old):[]);
+    if(next===null)return;
+    const now=sdk.Timestamp.now(),content=packed(meta.kind,meta.date,next);
+    if(old)tx.update(d,{title,content,updatedAt:now,version:old.version+1});
+    else tx.set(d,{ownerUid:c.uid,groupId:c.groupId,title,content,createdAt:now,updatedAt:now,version:1,deleted:false});
+   });
+  },
   movePendingToOut:(c,from,to)=>{
    const p=lotDocument(from.id),o=lotDocument(to.id);
    if(!writer.has(c.role)||p?.kind!=='pendingout'||o?.kind!=='out'||p.date!==o.date)throw Error('待補批號轉入範圍不符。');
@@ -108,7 +125,7 @@ export function lotNoteStore({db,sdk,validAccess}){
   }
  };
 }
-export function lotRecords({getAccess,validAccess,readRange,readDay,createDay,updateDay,movePendingToOut}){
+export function lotRecords({getAccess,validAccess,readRange,readDay,createDay,updateDay,mutateDay,movePendingToOut}){
  async function context(write=false){
   const c=await getAccess();
   if(!c||!validAccess(c)||!reader.has(c.role)||(write&&!writer.has(c.role)))
@@ -242,9 +259,21 @@ export function lotRecords({getAccess,validAccess,readRange,readDay,createDay,up
    if(previous&&previous.date!==row.date)throw Error('既有紀錄不能直接跨日搬移。請核對原日期。');
    const guard=!previous&&kind==='out'?{id:'crmLotV1_'+(bucket==='out'?'pendingout':'out')+'_'+row.date,rowId:id}:null;
    const c=await context(true),pendingTitle='出貨待補 Lot｜'+row.date,title=bucket==='pendingout'?pendingTitle:kinds[kind].title+'｜'+row.date;
+   const promote=wasPending&&bucket==='out',pendingId='crmLotV1_pendingout_'+row.date;
+   if(!promote&&typeof mutateDay==='function'){
+    // Read the authoritative day once inside the transaction. Firestore
+    // retries apply the same pure row operation to a newer day snapshot.
+    await mutateDay(c,dayId,title,rows=>{
+     const existing=rows.find(r=>r.id===row.id);
+     if(existing&&same(existing,row))return null;
+     if(previous?(!existing||!same(existing,previous)):!!existing)
+      throw Error('這筆紀錄已由其他成員修改，請重新查詢後再編輯。輸入內容已保留。');
+     return previous?rows.map(r=>r.id===id?row:r):[...rows,row];
+    },guard);
+    assertLive(c);return row;
+   }
    for(let attempt=0;attempt<3;attempt++){
     assertLive(c);
-    const promote=wasPending&&bucket==='out',pendingId='crmLotV1_pendingout_'+row.date;
     const [old,prior]=await Promise.all([readDay(c,dayId),promote?readDay(c,pendingId):null]);assertLive(c);
     const rows=old?unpack(dayId,old):[],pendingRows=prior?unpack(pendingId,prior):[];
     const existing=rows.find(r=>r.id===row.id),pendingRow=pendingRows.find(r=>r.id===row.id);
