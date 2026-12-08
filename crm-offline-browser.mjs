@@ -1,3 +1,4 @@
+import {orderSnapshotItems} from './crm-order-read-archive.mjs?v=20261208-orderarchive1';
 import {parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261208-refine1';
 import {attachmentLine} from './crm-drive-client.mjs?v=20261103-central-v1';
 import {photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
@@ -5,6 +6,13 @@ const attached=line=>Boolean(attachmentLine(line)||photoLine(line));
 const val=o=>o&&typeof o==='object'&&!Array.isArray(o)?o:null;
 export function cachedWorkspaceIndex(snapshots,verifiedGroups){
  const groups=new Map((Array.isArray(verifiedGroups)?verifiedGroups:[]).map(g=>[String(g.id),String(g.name||g.id)]));const records=new Map(),seen=new Set();
+ const orderRows=new Map();
+ for(const row of snapshots||[]){
+  if(row.scope?.[0]!=='orders'||!groups.has(row.scope[1]))continue;
+  if(!orderRows.has(row.scope[1]))orderRows.set(row.scope[1],[]);
+  orderRows.get(row.scope[1]).push(row);
+ }
+ const bestOrders=new Map([...orderRows].map(([group,rows])=>[group,new Map(orderSnapshotItems(rows,group).map(order=>[order.id,order]))]));
  for(const row of [...(snapshots||[])].sort((a,b)=>b.at-a.at)){
   const [kind,groupOrVisibility,maybeGroup]=row.scope||[];
   const group=kind==='notes'&&groupOrVisibility==='SHARED'?maybeGroup:['tasks','orders'].includes(kind)?groupOrVisibility:'';
@@ -12,12 +20,14 @@ export function cachedWorkspaceIndex(snapshots,verifiedGroups){
   for(const item of row.value.items){
    if(!val(item)||typeof item.id!=='string'||!item.id)continue;
    if(item.groupId&&item.groupId!==group)continue;
-   const id=JSON.stringify([kind,group,item.id]);if(seen.has(id))continue;seen.add(id);if(item.deleted)continue;
-   const data=kind==='orders'?val(item.details)||{}:item;
+   const id=JSON.stringify([kind,group,item.id]);if(seen.has(id))continue;
+   const chosen=kind==='orders'?bestOrders.get(group)?.get(item.id):item;
+   if(!chosen)continue;seen.add(id);if(chosen.deleted)continue;
+   const data=kind==='orders'?val(chosen.details)||{}:chosen;
    const lines=kind==='orders'?[data,...(Array.isArray(data.lineItems)?data.lineItems:[])]:[];
-   const title=String(item.title||data.productName||data.supplierName||item.id);
+   const title=String(chosen.title||data.productName||data.supplierName||chosen.id);
    const info=kind==='notes'?richNotePlainText(String(item.content||''),attached):kind==='tasks'?[item.description,item.completionReply,item.status,item.dueDate].join(' '):[data.supplierName,data.note,data.status,...lines.flatMap(l=>[l.productName,l.specification,l.quantity,l.arrivedQuantity,l.unit])].join(' ');
-   records.set(id,{kind,group,groupName:groups.get(group),id:item.id,title,info,at:row.at,item});
+   records.set(id,{kind,group,groupName:groups.get(group),id:item.id,title,info,at:kind==='orders'?chosen._offlineSeenAt:row.at,item:chosen});
   }
  }
  return [...records.values()];

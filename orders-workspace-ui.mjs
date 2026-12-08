@@ -1,3 +1,4 @@
+import {ARCHIVE_SCOPE,mergeOrderArchive,orderSnapshotItems} from './crm-order-read-archive.mjs?v=20261208-orderarchive1';
 import {durableDrafts} from './crm-durable-drafts.mjs?v=20261208-idb2';
 import {orderDrafts,orderDraftFields} from './crm-order-drafts.mjs?v=20261208-refine1';
 import {createIndexedReadCache,migratingReadCache} from './crm-indexed-read-cache.mjs';
@@ -267,9 +268,15 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
     const allowed=await listOfflineGroups?.();
     if(!live(check)||group!==groupId||requestedFilter!==filter||navigator.onLine)return;
     if(!allowed?.some(row=>row.id===group)){showStatus('離線｜此訂貨群組沒有有效的已核對存取權。',true);return;}
-    const hit=await readCache.get(['orders',group,requestedFilter]);
+    const hits=(await readCache.list()).filter(row=>row.scope[0]==='orders'&&row.scope[1]===group);
+    const latest=hits[0];
+    const combined=orderSnapshotItems(hits,group).filter(x=>!x.deleted&&matchesOrderFilter(x,requestedFilter));
     if(!live(check)||group!==groupId||requestedFilter!==filter||navigator.onLine)return;
-    if(Array.isArray(hit?.value?.items)){items=hit.value.items;hasMore=false;render();showStatus('離線快取｜'+new Date(hit.at).toLocaleString('zh-TW'));}
+    if(combined.length||hits.some(row=>row.scope[2]===requestedFilter)){
+     items=combined;hasMore=false;render();
+     const lastAt=items[0]?._offlineSeenAt??latest?.at;
+     showStatus(Number.isFinite(lastAt)?'離線快取｜'+new Date(lastAt).toLocaleString('zh-TW'):'離線快取｜沒有符合的訂貨');
+    }
     else showStatus('目前離線，尚無此篩選條件的快取。',true);
    }catch(error){if(live(check))showStatus('離線訂貨快取暫時無法讀取。',true);}
    finally{if(live(check)){loading=false;$('more').disabled=false}}
@@ -277,15 +284,18 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   }
   try{
    // Scan in update order so each status retains correct pagination without a new Firestore index.
-   const batch=[];let scannedPages=0;
+   const batch=[],observed=[];let scannedPages=0;
    do{
     scannedPages++;
     const page=await svc.listPage(group,{cursor,size:30,tab:'all'});
     if(!live(check)||group!==groupId)return;
     cursor=page.cursor;hasMore=page.hasMore;
-    batch.push(...page.items.filter(item=>matchesOrderFilter(item,filter)));
+    observed.push(...page.items);batch.push(...page.items.filter(item=>matchesOrderFilter(item,filter)));
    }while(hasMore&&batch.length<30&&scannedPages<3);
-   items.push(...batch.filter(x=>!items.some(v=>v.id===x.id)));void readCache.put(['orders',group,filter],{items});render();showStatus(hasMore&&batch.length<30?'本批搜尋已達讀取上限，可按下一批繼續。':'');
+   const seenAt=Date.now();
+   items.push(...batch.filter(x=>!items.some(v=>v.id===x.id)).map(x=>({...x,_offlineSeenAt:seenAt})));
+   if(observed.length)void readCache.update(['orders',group,ARCHIVE_SCOPE],previous=>mergeOrderArchive(previous,observed,group),()=>live(check)&&group===groupId);
+   void readCache.put(['orders',group,filter],{items});render();showStatus(hasMore&&batch.length<30?'本批搜尋已達讀取上限，可按下一批繼續。':'');
    await Promise.all([...new Set(batch.flatMap(x=>[x.createdBy,x.details.requesterUid,x.updatedBy,x.details.orderedByUid]).filter(Boolean))].map(nameFor));
    if(live(check))render();
   }catch(error){if(live(check))showStatus('讀取失敗：'+String(error?.code||error?.message||error),true)}

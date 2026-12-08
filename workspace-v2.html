@@ -455,7 +455,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
 import {createReadCache} from "./crm-offline-read-cache.mjs";
 import {mountPrivateNotes} from "./crm-private-notes-ui.mjs?v=20261208-audit6";
 import {readPrivateNotesArchive} from "./crm-private-notes-transfer.mjs";
-import {cachedWorkspaceIndex,cachedWorkOverview,matchesHomeMetric,renderOfflineWorkspace} from "./crm-offline-browser.mjs?v=20261208-noterevisions1";
+import {cachedWorkspaceIndex,cachedWorkOverview,matchesHomeMetric,renderOfflineWorkspace} from "./crm-offline-browser.mjs?v=20261208-orderarchive1";
 import {durableDrafts} from './crm-durable-drafts.mjs?v=20261208-idb2';
 import {scopedTaskDrafts} from './crm-task-drafts.mjs?v=20261208-refine2';
 import {offlineAttachments} from './crm-offline-attachments.mjs?v=20261208-refine3';
@@ -626,7 +626,7 @@ function clearOrders(){
  $('ordersLoading').textContent='訂貨資料載入中……';$('ordersLoading').hidden=false;
 }
 function loadOrdersModule(){
- if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-orderoffline1')
+ if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-orderarchive1')
   .catch(error=>{ordersModulePromise=null;throw error});
  return ordersModulePromise;
 }
