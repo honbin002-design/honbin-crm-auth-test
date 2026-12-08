@@ -687,7 +687,7 @@ function tab(name,{skipTaskLoad=false,skipGroupRead=false,fromNotification=false
  $('notificationCenter').hidden=name!=='Notifications';
  if(name==='Orders'&&authenticated&&!fromNotification)void ensureOrders();
  cloudNotifier?.onTabChange(name);
- if(name==='Tasks'&&authenticated&&!skipTaskLoad)void run(async()=>{
+ if(name==='Tasks'&&authenticated&&!skipTaskLoad)void runTaskRead(async()=>{
   if(!navigator.onLine){await loadTasks();return;}
   await loadGroups();if(lastAppTab!=='Tasks')return;
   const ready=taskPageData,age=Date.now()-(ready?.at||0);
@@ -2628,10 +2628,16 @@ $('retireNotebook').onclick=()=>run(async()=>{
  $('notebookActionStatus').textContent='記事簿已停用並移出清單。雲端原始資料仍保留，等待安全清除。';
  say('記事簿已從清單移除，成員將無法再使用。');
 });
-$('taskGroup').onchange=()=>run(async()=>{
+// Only task navigation can use this local offline route; ordinary cloud actions still use run().
+async function runTaskRead(action){
+ if(navigator.onLine)return run(action);
+ if(busy)return;
+ busy=true;try{await action()}catch(error){say('離線任務讀取未完成：'+String(error?.message||error))}finally{busy=false}
+}
+$('taskGroup').onchange=()=>runTaskRead(async()=>{
  if(!await saveTaskDraft()){$('taskGroup').value=taskSelected?.id||'';return;}setTaskForm(false);taskDraftGroup='';$('taskForm').reset();
  taskSelected=groupItems.find(g=>g.id===$('taskGroup').value)||null;
- if(activeQuick?.kind==='task'&&taskSelected){ensureTaskAssigneeChoices();$('taskPublish').disabled=!TASK_RULES_ENABLED||!(TASK_V3_RULES_ENABLED||['ADMIN','EDITOR'].includes(taskSelected.role));$('toggleTaskForm').click();return;}
+ if(navigator.onLine&&activeQuick?.kind==='task'&&taskSelected){ensureTaskAssigneeChoices();$('taskPublish').disabled=!TASK_RULES_ENABLED||!(TASK_V3_RULES_ENABLED||['ADMIN','EDITOR'].includes(taskSelected.role));$('toggleTaskForm').click();return;}
  $('taskScopeHint').textContent=taskSelected?'目前任務群組：'+taskSelected.name+'｜你的身分：'+notebookRoleLabel(taskSelected.role):'目前沒有可使用的多人群組。';
  await loadTasks();
  say(taskSelected?'已切換任務群組：'+taskSelected.name:'尚未選擇任務群組。');
@@ -2639,17 +2645,17 @@ $('taskGroup').onchange=()=>run(async()=>{
 $('search').oninput=renderNotes;
 $('notePrev').onclick=()=>run(async()=>{if(notePageIndex>0){notePageIndex--;await loadNotes({reset:false})}});
 $('noteNext').onclick=()=>run(async()=>{if(noteHasMore){notePageIndex++;await loadNotes({reset:false})}});
-$('taskReviewTab').onclick=()=>run(async()=>{
+$('taskReviewTab').onclick=()=>runTaskRead(async()=>{
  taskReviewOnly=true;$('taskReviewTab').setAttribute('aria-pressed','true');$('taskOpenTab').setAttribute('aria-pressed','false');$('taskDoneTab').setAttribute('aria-pressed','false');
  if(taskStatus!=='OPEN'){taskStatus='OPEN';await loadTasks();}else filterLoadedTasks();
 });
-for(const [id,status] of [['taskOpenTab','OPEN'],['taskDoneTab','DONE']])$(id).onclick=()=>run(async()=>{
+for(const [id,status] of [['taskOpenTab','OPEN'],['taskDoneTab','DONE']])$(id).onclick=()=>runTaskRead(async()=>{
  const reviewing=taskReviewOnly;taskReviewOnly=false;$('taskReviewTab').setAttribute('aria-pressed','false');
  if(reviewing&&taskStatus===status&&!taskFocused){$(id).setAttribute('aria-pressed','true');filterLoadedTasks();return;}
  if(taskStatus===status&&!taskFocused)return;taskStatus=status;localPrefs.view('Tasks',{filter:status,scroll:window.scrollY});taskPageIndex=0;taskPageData=null;await loadTasks({reset:false});
 });
-$('taskPrev').onclick=()=>run(async()=>{if(taskPageIndex>0){taskPageIndex--;taskPageData=null;await loadTasks({reset:false})}});
-$('taskNext').onclick=()=>run(async()=>{if(taskHasMore){taskPageIndex++;taskPageData=null;await loadTasks({reset:false})}});
+$('taskPrev').onclick=()=>runTaskRead(async()=>{if(taskPageIndex>0){taskPageIndex--;taskPageData=null;await loadTasks({reset:false})}});
+$('taskNext').onclick=()=>runTaskRead(async()=>{if(taskHasMore){taskPageIndex++;taskPageData=null;await loadTasks({reset:false})}});
 function filterLoadedTasks(){
  const root=$('tasksList'),summary=$('taskFilterSummary'),selector=$('taskSearchField').value;
  const normalize=value=>String(value||'').normalize('NFKC').trim().toLocaleLowerCase('zh-Hant');
