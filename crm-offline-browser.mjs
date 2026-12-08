@@ -1,3 +1,7 @@
+function shortBusinessName(value){
+ const original=String(value??'').trim(),short=original.replace(/(?:材料應用科技有限公司|實業有限公司|股份有限公司|有限公司|企業社|實業社)$/u,'').trim();
+ return short||original;
+}
 import {orderSnapshotItems} from './crm-order-read-archive.mjs?v=20261208-orderarchive1';
 import {parseNote,renderRichBlock,richNotePlainText} from './note-rich-editor.mjs?v=20261208-frozentables1';
 import {attachmentLine} from './crm-drive-client.mjs?v=20261103-central-v1';
@@ -32,7 +36,7 @@ function workspaceSearchInfo(kind,item){
  if(kind==='notes')return richNotePlainText(String(item.content||''),attached);
  if(kind==='tasks')return [item.description,item.completionReply,item.status,item.dueDate].join(' ');
  const data=val(item.details)||{},lines=[data,...(Array.isArray(data.lineItems)?data.lineItems:[])];
- return [data.supplierName,data.note,data.status,...lines.flatMap(l=>[l?.productName,l?.specification,l?.quantity,l?.arrivedQuantity,l?.unit])].join(' ');
+ return [data.supplierName,shortBusinessName(data.supplierName),data.note,data.status,...lines.flatMap(l=>[l?.productName,l?.specification,l?.quantity,l?.arrivedQuantity,l?.unit])].join(' ');
 }
 export function cachedWorkspaceIndex(snapshots,verifiedGroups,{kinds=null,includeInfo=true,includeRetained=false}={}){
  const groups=new Map((Array.isArray(verifiedGroups)?verifiedGroups:[]).map(g=>[String(g.id),String(g.name||g.id)]));const records=new Map(),seen=new Set();
@@ -66,7 +70,7 @@ export function cachedWorkspaceIndex(snapshots,verifiedGroups,{kinds=null,includ
    const chosen=kind==='orders'?bestOrders.get(group)?.get(item.id):item;
    if(!chosen)continue;seen.add(id);if(chosen.deleted)continue;
    const data=kind==='orders'?val(chosen.details)||{}:chosen;
-   const title=String(chosen.title||data.productName||data.supplierName||chosen.id);
+   const title=String(chosen.title||data.productName||shortBusinessName(data.supplierName)||chosen.id);
    const info=includeInfo?workspaceSearchInfo(kind,chosen):'';
    records.set(id,{kind,group,groupName:groups.get(group),id:item.id,title,info,at:kind==='orders'?chosen._offlineSeenAt:row.at,item:chosen});
   }
@@ -146,7 +150,7 @@ export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt
    for(const [key,label] of [['description','說明'],['status','狀態'],['dueDate','期限'],['executeDate','執行日'],['completionReply','完成回覆'],['extensionReason','延期原因'],['completedAt','完成時間']])info(label,r.item[key]);
   }else{
    const d=r.item.details||r.item;
-   for(const [key,label] of [['supplierName','供應商'],['status','狀態'],['orderDate','訂貨日'],['dueDate','預計交期'],['note','備註']])info(label,d[key]);
+   for(const [key,label] of [['supplierName','供應商'],['status','狀態'],['orderDate','訂貨日'],['dueDate','預計交期'],['note','備註']])info(label,key==='supplierName'?shortBusinessName(d[key]):d[key]);
    for(const [i,l] of [d,...(Array.isArray(d.lineItems)?d.lineItems:[])].entries()){
     area.append(node('h5','品項 '+(i+1)));for(const [key,label] of [['productName','品號'],['specification','包裝'],['quantity','數量'],['arrivedQuantity','已到貨'],['unit','單位']])info(label,l[key]);
    }

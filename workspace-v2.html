@@ -336,7 +336,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
 #lotJournalPanel #lotPager[hidden]{display:none!important}
 #lotJournalPanel #lotNoticesEmpty{padding:4px}
 #lotJournalPanel #lotRangeHint{margin:0 0 3px}
-#lotJournalPanel #lotStatus:empty{display:none}
+#lotJournalPanel #lotCandidateStatus:empty,#lotJournalPanel #lotStatus:empty{display:none}
 #lotJournalPanel #lotStatus.lot-routine{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}
 #lotJournalPanel #lotQueryFields:has(input[type=date]){grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
 @media(max-width:480px){#lotJournalPanel #lotRangeFields{grid-template-columns:1fr}}
@@ -467,8 +467,8 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <div role="region" id="lotBalancePanel" hidden aria-label="批號結餘">
    <div id="lotBalanceBrowse">
     <p class="hint">按同一品號與 Lot No 的進貨減出貨計算，以紀錄原數量為準，不是 ERP 庫存。</p>
-    <label for="lotBalanceSearch">搜尋結餘</label><input id="lotBalanceSearch" type="search" maxlength="120" placeholder="品號、Lot No、出貨客戶或日期">
-    <div class="lot-actions"><button id="lotBalanceLoad" type="button" class="alt">計算結餘</button><button id="lotBalanceContinue" type="button" class="alt" hidden>續讀未讀紀錄</button></div>
+    <label for="lotBalanceSearch">搜尋結餘</label><input id="lotBalanceSearch" type="search" maxlength="120" placeholder="品號、Lot No、出貨客戶或日期" enterkeyhint="search">
+    <div class="lot-actions"><button id="lotBalanceLoad" type="button" class="alt">重新計算</button><button id="lotBalanceReset" type="button" class="alt">重置</button></div>
     <p id="lotBalanceStatus" role="status" aria-live="polite"></p>
     <div id="lotBalanceList"></div>
     <div class="lot-actions" id="lotBalancePager" hidden><button id="lotBalancePrev" type="button" class="alt">上頁</button><span id="lotBalancePage"></span><button id="lotBalanceNext" type="button" class="alt">下頁</button></div>
@@ -486,10 +486,11 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
    <div class="lot-grid">
     <label><span id="lotDateLabel">進貨日期</span><input type="date" id="lotDate" required></label>
     <label>數量<input id="lotQty" inputmode="decimal" maxlength="16" required></label>
-    <label class="lot-product"><span id="lotProductLabel">進貨品號</span><input id="lotProduct" type="text" maxlength="100" required></label>
-    <label id="lotCustomerWrap" class="lot-customer" hidden>客戶<input id="lotCustomer" maxlength="120"></label>
-    <label class="lot-number">Lot No<input id="lotNumber" maxlength="120" required></label>
+    <label class="lot-product"><span id="lotProductLabel">進貨品號</span><input id="lotProduct" type="text" maxlength="100" aria-labelledby="lotProductLabel" required></label>
+    <label id="lotCustomerWrap" class="lot-customer" hidden><span id="lotCustomerLabel">客戶</span><input id="lotCustomer" aria-labelledby="lotCustomerLabel" maxlength="120"></label>
+    <label class="lot-number"><span id="lotNumberLabel">Lot No</span><input id="lotNumber" aria-labelledby="lotNumberLabel" maxlength="120" required></label>
    </div>
+   <p id="lotCandidateStatus" class="hint" role="status" aria-live="polite"></p><button id="lotCandidateMore" class="alt" type="button" hidden>載入其餘候選</button>
    <div class="lot-editor-actions"><button id="lotCancel" type="button" class="alt">取消</button><button id="lotSave" type="submit">儲存紀錄</button><button id="lotDelete" type="button" hidden>刪除此筆</button></div>
   </form>
   <p id="lotStatus" role="status" aria-live="polite"></p>
@@ -646,7 +647,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
 import {createReadCache} from "./crm-offline-read-cache.mjs?v=20261208-localpick1";
 import {mountPrivateNotes} from './crm-private-notes-ui.mjs?v=20261208-privateflush1';
 import {readPrivateNotesArchive} from "./crm-private-notes-transfer.mjs";
-import {cachedWorkspaceIndex,matchesHomeMetric,renderOfflineWorkspace,preserveDisplacedReadItems,rememberReadRemoval,READ_REMOVALS} from "./crm-offline-browser.mjs?v=20261208-readhistory1";
+import {cachedWorkspaceIndex,matchesHomeMetric,renderOfflineWorkspace,preserveDisplacedReadItems,rememberReadRemoval,READ_REMOVALS} from "./crm-offline-browser.mjs?v=20261208-linked1";
 import {durableDrafts} from './crm-durable-drafts.mjs?v=20261208-draftguard1';
 import {scopedTaskDrafts} from './crm-task-drafts.mjs?v=20261208-refine2';
 import {offlineAttachments} from './crm-offline-attachments.mjs?v=20261208-attachmentreuse1';
@@ -898,7 +899,7 @@ function clearOrders(){
  $('ordersLoading').textContent='訂貨資料載入中……';$('ordersLoading').hidden=false;
 }
 function loadOrdersModule(){
- if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-quickorderrequired1')
+ if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-linked1')
   .catch(error=>{ordersModulePromise=null;throw error});
  return ordersModulePromise;
 }
@@ -916,7 +917,7 @@ async function ensureOrders(){
   try{
    const module=await loadOrdersModule();
    if(generation!==ordersGeneration||!authenticated||!auth?.currentUser)return;
-   instance=module.mountOrdersWorkspace({initialViewActive:lastAppTab==='Orders'&&!localPrivateMode,container:$('ordersMount'),embedded:document.documentElement.classList.contains('embedded'),revealControl:window.parent!==window?id=>window.parent.postMessage({type:'HONBIN_REVEAL_ORDER_CONTROL',id},location.origin):null,db,sdk,auth,groups,listVerifiedGroups:verifiedOrderGroups,listOfflineGroups:offlineOrderGroups,defaultGroupId:readDefaultNotebook(localStorage,uid,'orders'),
+   instance=module.mountOrdersWorkspace({initialViewActive:lastAppTab==='Orders'&&!localPrivateMode,container:$('ordersMount'),embedded:document.documentElement.classList.contains('embedded'),masterCandidates:crmMasterCandidates,shortName:crmShortName,revealControl:window.parent!==window?id=>window.parent.postMessage({type:'HONBIN_REVEAL_ORDER_CONTROL',id},location.origin):null,db,sdk,auth,groups,listVerifiedGroups:verifiedOrderGroups,listOfflineGroups:offlineOrderGroups,defaultGroupId:readDefaultNotebook(localStorage,uid,'orders'),
      onGroupReady:()=>{if(generation===ordersGeneration)$('ordersLoading').hidden=true}});
    ordersUi=instance;await instance.ready;
    if(generation===ordersGeneration)$('ordersLoading').hidden=true;
@@ -1774,6 +1775,21 @@ function noteHistory(item){
  more.onclick=()=>void load();return box;
 }
 let quickStockBusy=false;
+function shortBusinessName(value){
+ const original=String(value??'').trim();
+ const stripped=original.replace(/(?:材料應用科技有限公司|實業有限公司|股份有限公司|有限公司|企業社|實業社)$/u,'').trim();
+ return stripped||original;
+}
+function crmShortName(kind,value){
+ const raw=String(value??'').trim();if(!raw)return '';
+ try{if(window.parent!==window)return window.parent.honbinDisplayName?.(kind,raw)||shortBusinessName(raw);}
+ catch{}return shortBusinessName(raw);
+}
+function crmMasterCandidates(type,term,exact=false){
+ try{if(window.parent!==window&&authenticated&&auth?.currentUser?.uid===uid)
+  return window.parent.honbinRecordCandidates?.(type,String(term??''),exact)||[];}catch{}
+ return [];
+}
 function lotOnlyNote(item){return typeof item?.id==='string'&&item.id.startsWith('crmLotV1_');}
 function openNoteView(item){
  if(lotOnlyNote(item)){if(isCompanyLotNotebook(selected))void openLotJournal(item.id,item.groupId);return;}
@@ -2107,7 +2123,7 @@ async function openLotJournal(deepId=null,expectedGroup=null){
  const seq=++lotLaunch,checkpoint=groupDirectoryCheckpoint(),gid=local.id;
  try{
   if(!$('noteEditor').hidden&&!await saveDraft())return false;
-  if(!lotLoading)lotLoading=import('./crm-lot-journal.mjs?v=20261208-lotbalance1').catch(e=>{lotLoading=null;throw e;});
+  if(!lotLoading)lotLoading=import('./crm-lot-journal.mjs?v=20261208-linked1').catch(e=>{lotLoading=null;throw e;});
   const [m,allowed]=await Promise.all([lotLoading,verifiedOrderGroups()]);
   if(seq!==lotLaunch||companyLotGroup()?.id!==gid)return false;checkGroupDirectory(checkpoint);
   const matching=allowed.filter(x=>m.isLotNotebook(x));if(matching.length!==1||matching[0].id!==gid)throw Error('目前無法核對鴻繽記事簿的權限。');
@@ -2127,6 +2143,7 @@ async function openLotJournal(deepId=null,expectedGroup=null){
   });
   if(!lotUi)lotUi=m.mountLotJournal({root:$('lotJournalPanel'),db:lotDb,today:taipeiDateKey,back:()=>void selectWorkspaceTab('Notes'),
    supplierFor:code=>{try{if(window.parent!==window&&lotBound&&companyLotGroup()?.id===lotBound)return String(window.parent.honbinLotSupplierFor?.(code)||'').trim().slice(0,120);}catch{}return '';}, 
+   masterCandidates:crmMasterCandidates,shortName:crmShortName,
    lotExport:{allowed:()=>LOT_DRIVE_SYNC_ENABLED&&!!lotBound&&companyLotGroup()?.id===lotBound,groupId:()=>lotBound,send:(p,ok)=>lotDriveClient.exportSalesLots(p,ok),statusSend:(p,ok)=>lotDriveClient.salesLotExportStatus(p,ok)},
    canEdit:()=>!!lotBound&&companyLotGroup()?.id===lotBound&&['ADMIN','EDITOR'].includes(companyLotGroup()?.role)});
   lotBound=gid;tab('Lot');$('lotUnavailable').hidden=true;lotUi.show(initial);
