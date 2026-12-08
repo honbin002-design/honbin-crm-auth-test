@@ -1,5 +1,5 @@
 import {ARCHIVE_SCOPE,mergeOrderArchive,orderSnapshotItems} from './crm-order-read-archive.mjs?v=20261208-orderarchive1';
-import {durableDrafts} from './crm-durable-drafts.mjs?v=20261208-idb2';
+import {durableDrafts} from './crm-durable-drafts.mjs?v=20261208-draftguard1';
 import {orderDrafts,orderDraftFields} from './crm-order-drafts.mjs?v=20261208-refine1';
 import {createIndexedReadCache,migratingReadCache} from './crm-indexed-read-cache.mjs';
 import {localPreferences} from './crm-local-preferences.mjs';
@@ -117,7 +117,9 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   const nonempty=Object.entries(draft.fields).some(([k,v])=>v.trim()&&(k==='unit'?v!=='KG':k==='status'?v!=='PENDING':k==='arrivedQuantity'?Number(v)!==0:true))
    ||draft.lines.some(line=>Object.entries(line).some(([k,v])=>v.trim()&&(k==='unit'?v!=='KG':k==='arrivedQuantity'?Number(v)!==0:true)));
   if(await (nonempty?drafts.save(group,draft):drafts.remove(group)))return live(revision)&&group===groupId&&form.isConnected;
-  if(live(revision)&&group===groupId)showStatus('草稿無法存入本機，請先保留畫面。',true);return false;
+  if(live(revision)&&group===groupId)showStatus(drafts.conflicted(group)?
+   '另一個頁面已有新版訂貨草稿，這個畫面沒有覆蓋它。請先複製目前內容，再重開草稿核對。':
+   '草稿無法存入本機，請先保留畫面。',true);return false;
  }
  function dataForQuickOptions(){
   if(!quickContext)return;
@@ -187,8 +189,9 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  async function openQuick(context,onDone){
   await ready;
   if(!groupId||disposed||auth.currentUser?.uid!==owner||saving||!verifiedGroups.some(g=>g.id===groupId&&['ADMIN','EDITOR'].includes(g.role)))return false;
-  try{await drafts.refresh()}catch{if(!disposed)showStatus('本機訂貨草稿無法安全開啟。',true);return false;}
-  if(disposed||auth.currentUser?.uid!==owner)return false;
+  const group=groupId,revision=epoch;
+  try{await drafts.refresh()}catch{if(live(revision))showStatus('本機訂貨草稿無法安全開啟。',true);return false;}
+  if(!live(revision)||group!==groupId||!drafts.anchor(group))return false;
   quickContext=context;quickDone=onDone;container.classList.add('show-order-quick');
   if(drafts.read(groupId))reopenDraft();
   else{
@@ -230,7 +233,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   const done=quickDone;if(await closeQuick({alreadyPreserved:true}))done?.('draft');
  };
  function reopenDraft(){
-  const saved=drafts.read(groupId);if(!saved)return;
+  const saved=drafts.read(groupId);if(!saved||!drafts.anchor(groupId))return;
   openEditor();
   const form=$('form');for(const [k,v] of Object.entries(saved.fields)){const input=form.elements.namedItem(k);if(input)input.value=v;}
   $('extraLines').replaceChildren();saved.lines.forEach(addLine);
@@ -354,7 +357,11 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   $('detail').classList.add('inline');$('detail').hidden=false;
   $('edit').onclick=()=>openEditor(id);$('closeDetail').onclick=clearView;
   $('arrivalQuick').onclick=()=>openArrival(id);$('arrivalQuick').hidden=!canUpdate()||!arrivalOutstanding(d);
-  $('copyOrder').onclick=()=>{openEditor(null,item);showStatus('已複製到新草稿，日期、到貨與狀態需重新確認。尚未送出。');};
+  $('copyOrder').onclick=async()=>{
+   const group=groupId,revision=epoch;
+   if(!await prepareNewOrderDraft(group,revision)||!live(revision)||editing!==id||group!==groupId)return;
+   openEditor(null,item);showStatus('已複製到新草稿，日期、到貨與狀態需重新確認。尚未送出。');
+  };
   $('copyOrderSummary').onclick=async()=>{
    const button=$('copyOrderSummary'),field=$('copyOrderManual'),input=$('copyOrderText');
    const current=()=>live(check)&&editing===id&&groupId===group&&button.isConnected&&!$('detail').hidden;
@@ -485,15 +492,23 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  };
  $('refresh').hidden=embedded;root.querySelector('.toolbar').classList.toggle('embedded-toolbar',embedded);
  const refresh=()=>{if(saving||!$('editor').hidden){showStatus('保留未送出的訂貨，請先儲存或取消，再重新整理。');return;}return load(true)};
+ async function prepareNewOrderDraft(group,revision,{resumePending=false}={}){
+  try{await drafts.refresh()}catch{if(live(revision))showStatus('本機訂貨草稿無法安全開啟。',true);return false;}
+  if(!live(revision)||group!==groupId||!drafts.anchor(group))return false;
+  const old=drafts.read(group);
+  if(old?.pending){if(resumePending)reopenDraft();else showStatus('先核對上次未確認訂貨，這次沒有建立新草稿。',true);return false;}
+  if(old&&!confirm('本機已有未送出的訂貨，取代原草稿嗎？'))return false;
+  if(old&&!await drafts.remove(group)){if(live(revision))showStatus('草稿已有變更，沒有取代原稿。',true);return false;}
+  return live(revision)&&group===groupId;
+ }
  $('refresh').onclick=refresh;$('new').onclick=async()=>{
-  try{await drafts.refresh()}catch{showStatus('本機訂貨草稿無法安全開啟。',true);return;}
-  const old=drafts.read(groupId);
-  if(old?.pending){reopenDraft();return;}
-  if(old&&!confirm('本機已有未送出的訂貨。開始空白訂貨會取代它，確定？'))return;
-  if(old&&!await drafts.remove(groupId))return;
-  openEditor();
+  if(await prepareNewOrderDraft(groupId,epoch,{resumePending:true}))openEditor();
  };
- $('resumeDraft').onclick=reopenDraft;
+ $('resumeDraft').onclick=async()=>{
+  const group=groupId,revision=epoch;
+  try{await drafts.refresh()}catch{if(live(revision))showStatus('本機訂貨草稿無法安全開啟。',true);return;}
+  if(live(revision)&&group===groupId)reopenDraft();
+ };
  $('discardDraft').onclick=async()=>{if(confirm('捨棄這個本機草稿？不會改動共用訂貨。')&&await drafts.remove(groupId))showDraftChoice();};$('more').onclick=()=>load();$('search').oninput=render;
  function applyStatusFilter(){root.querySelectorAll('[data-filter]').forEach(x=>{const active=x.dataset.filter===filter;x.classList.toggle('active',active);x.setAttribute('aria-selected',String(active));});}
  root.querySelectorAll('[data-filter]').forEach(button=>button.onclick=()=>{
