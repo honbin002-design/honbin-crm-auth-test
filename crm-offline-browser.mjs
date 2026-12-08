@@ -4,29 +4,65 @@ import {attachmentLine} from './crm-drive-client.mjs?v=20261103-central-v1';
 import {photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
 const attached=line=>Boolean(attachmentLine(line)||photoLine(line));
 const val=o=>o&&typeof o==='object'&&!Array.isArray(o)?o:null;
+const HISTORY_LIFETIME=7*86400000,RETAINED_LIMIT=32,SNAPSHOT_LIMIT=470*1024;
+export const READ_REMOVALS='read-removals-v1';
+const recent=(at,now)=>Number.isFinite(at)&&at<=now&&now-at<=HISTORY_LIFETIME;
+const shareable=item=>val(item)&&typeof item.id==='string'&&item.id&&!item.deleted&&!item.id.startsWith('crmLotV1_');
+export function preserveDisplacedReadItems(previous,items,now=Date.now()){
+ // Keep exact current page for paging. The retained part is only for offline
+ // lookup: replacing a page is not evidence that displaced records were deleted.
+ const result={items,observedAt:now,retained:[]};
+ const current=new Set(items.map(item=>item.id));
+ let budget=SNAPSHOT_LIMIT-JSON.stringify(result).length;
+ const prior=Array.isArray(previous?.items)&&recent(previous.observedAt,now)?previous.items.map(item=>({item,at:previous.observedAt})):[];
+ const older=Array.isArray(previous?.retained)?previous.retained:[];
+ for(const row of [...prior,...older].sort((a,b)=>b.at-a.at)){
+  if(!recent(row?.at,now)||!shareable(row.item)||current.has(row.item.id))continue;
+  const cost=JSON.stringify(row).length+1;if(cost>budget)continue;
+  current.add(row.item.id);budget-=cost;result.retained.push(row);
+  if(result.retained.length>=RETAINED_LIMIT)break;
+ }
+ return result;
+}
+export function rememberReadRemoval(previous,id,now=Date.now()){
+ const before=Array.isArray(previous?.removed)?previous.removed:[];
+ return {removed:[{id,at:now},...before.filter(row=>row?.id!==id&&recent(row?.at,now))].slice(0,220)};
+}
 function workspaceSearchInfo(kind,item){
  if(kind==='notes')return richNotePlainText(String(item.content||''),attached);
  if(kind==='tasks')return [item.description,item.completionReply,item.status,item.dueDate].join(' ');
  const data=val(item.details)||{},lines=[data,...(Array.isArray(data.lineItems)?data.lineItems:[])];
  return [data.supplierName,data.note,data.status,...lines.flatMap(l=>[l?.productName,l?.specification,l?.quantity,l?.arrivedQuantity,l?.unit])].join(' ');
 }
-export function cachedWorkspaceIndex(snapshots,verifiedGroups,{kinds=null,includeInfo=true}={}){
+export function cachedWorkspaceIndex(snapshots,verifiedGroups,{kinds=null,includeInfo=true,includeRetained=false}={}){
  const groups=new Map((Array.isArray(verifiedGroups)?verifiedGroups:[]).map(g=>[String(g.id),String(g.name||g.id)]));const records=new Map(),seen=new Set();
- const orderRows=new Map();
+ const orderRows=new Map(),removals=new Map();
+ const readRows=[...(snapshots||[])],now=Date.now();
+ for(const row of snapshots||[]){
+  const [kind,visibility,group,key]=row.scope||[];
+  if(kind==='notes'&&visibility==='SHARED'&&key===READ_REMOVALS&&groups.has(group)&&Array.isArray(row.value?.removed)){
+   for(const x of row.value.removed)if(typeof x?.id==='string'&&recent(x.at,now))removals.set(JSON.stringify([kind,group,x.id]),x.at);
+  }
+ }
+ if(includeRetained)for(const row of snapshots||[]){
+  const [kind,visibility,group]=row.scope||[];
+  if(!(kind==='notes'&&visibility==='SHARED'&&groups.has(group)||kind==='tasks'&&groups.has(visibility))||!Array.isArray(row.value?.retained))continue;
+  for(const x of row.value.retained)if(recent(x?.at,now)&&shareable(x.item))readRows.push({scope:row.scope,at:x.at,value:{items:[x.item]}});
+ }
  for(const row of (!kinds||kinds.includes('orders')?snapshots:[])||[]){
   if(row.scope?.[0]!=='orders'||!groups.has(row.scope[1]))continue;
   if(!orderRows.has(row.scope[1]))orderRows.set(row.scope[1],[]);
   orderRows.get(row.scope[1]).push(row);
  }
  const bestOrders=new Map([...orderRows].map(([group,rows])=>[group,new Map(orderSnapshotItems(rows,group).map(order=>[order.id,order]))]));
- for(const row of [...(snapshots||[])].sort((a,b)=>b.at-a.at)){
+ for(const row of readRows.sort((a,b)=>b.at-a.at)){
   const [kind,groupOrVisibility,maybeGroup]=row.scope||[];
   const group=kind==='notes'&&groupOrVisibility==='SHARED'?maybeGroup:['tasks','orders'].includes(kind)?groupOrVisibility:'';
   if(kinds&&!kinds.includes(kind)||!groups.has(group)||!Number.isFinite(row.at)||!Array.isArray(row.value?.items))continue;
   for(const item of row.value.items){
    if(!val(item)||typeof item.id!=='string'||!item.id)continue;
    if(item.groupId&&item.groupId!==group)continue;
-   const id=JSON.stringify([kind,group,item.id]);if(seen.has(id))continue;
+   const id=JSON.stringify([kind,group,item.id]);if(seen.has(id)||removals.has(id))continue;
    const chosen=kind==='orders'?bestOrders.get(group)?.get(item.id):item;
    if(!chosen)continue;seen.add(id);if(chosen.deleted)continue;
    const data=kind==='orders'?val(chosen.details)||{}:chosen;
@@ -56,8 +92,8 @@ export function matchesHomeMetric(row,metric,account,today){
  if(row.kind!=='tasks'||row.item.status!=='OPEN'||row.item.assignedUid!==account)return false;
  return metric==='open'||!!row.item.dueDate&&row.item.dueDate<today;
 }
-export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt,stillAllowed=()=>true,readCachedAttachment,preferences=null,account='',today='',initialQuery='',initialRecord=null,homeMetric=''}){
- const rows=cachedWorkspaceIndex(snapshots,verifiedGroups,{includeInfo:false}),readHistory=new Map(),searchMemo=new WeakMap();
+export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt,includeRetained=false,stillAllowed=()=>true,readCachedAttachment,preferences=null,account='',today='',initialQuery='',initialRecord=null,homeMetric=''}){
+ const rows=cachedWorkspaceIndex(snapshots,verifiedGroups,{includeInfo:false,includeRetained}),readHistory=new Map(),searchMemo=new WeakMap();
  const searchable=row=>{
   if(!searchMemo.has(row))searchMemo.set(row,term(row.title+' '+workspaceSearchInfo(row.kind,row.item)+' '+row.groupName));
   return searchMemo.get(row);
