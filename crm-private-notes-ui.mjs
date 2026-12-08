@@ -9,7 +9,8 @@ const isOldAttachment=s=>Boolean(attachmentLine(s)||photoLine(s));
 export function mountPrivateNotes({root,currentUid,connected,readLegacy,notify=()=>{}}){
  const $=id=>root.querySelector('#'+id),status=$('localNoteStatus'),list=$('localNoteList'),form=$('localNoteForm'),query=$('localNoteSearch'),title=$('localNoteTitle'),source=$('localNoteContent');
  const db=durablePrivateNotes({factory:globalThis.indexedDB,currentUid}),prefs=localPreferences({storage:localStorage,currentUid});
- let note=null,attachmentList=[],showTrash=false,working=false,viewEpoch=0,queryEpoch=0,enabled=false,changed=false,clues=[],draftTimer=0,draftOps=Promise.resolve(),quiet=false;
+ let note=null,attachmentList=[],showTrash=false,working=false,viewEpoch=0,queryEpoch=0,enabled=false,changed=false,clues=[],draftTimer=0,draftOps=Promise.resolve(),quiet=false,draftChange=0,draftQueued=0;
+ const queuedDrafts=new Map();let draftPumpActive=false;
  const say=s=>{status.textContent=s;};
  let afterQuick=null,pinnedOnly=false;
  const alive=()=>{const uid=currentUid();if(!enabled||!uid)throw Error('請先登入自己的帳號');return {uid,epoch:viewEpoch};};
@@ -18,11 +19,36 @@ export function mountPrivateNotes({root,currentUid,connected,readLegacy,notify=(
  const btn=(label,fn)=>{const b=make('button',label);b.type='button';b.className='alt';b.onclick=fn;return b;};
  function currentDraft(){return note&&!form.hidden?{id:note.id,version:note.version,title:title.value,content:source.value,attachments:[...attachmentList],savedAt:Date.now()}:null;}
  function persistDraft(){
-  clearTimeout(draftTimer);draftTimer=0;if(!changed||quiet||!enabled)return;
-  const uid=currentUid(),value=currentDraft(),generation=viewEpoch;if(!uid||!value)return;
-  draftOps=draftOps.catch(()=>{}).then(()=>{if(currentUid()!==uid)return;return db.saveDraft(value);}).catch(e=>{if(enabled&&generation===viewEpoch&&currentUid()===uid)say('草稿未能保存在本機，請儘快儲存或複製目前內容。');});
+  clearTimeout(draftTimer);draftTimer=0;
+  if(!changed||quiet||!enabled||draftChange===draftQueued)return;
+  const uid=currentUid(),value=currentDraft(),generation=viewEpoch,change=draftChange;
+  if(!uid||!value)return;
+  draftQueued=change;
+  queuedDrafts.set(JSON.stringify([uid,value.id]),{uid,value,generation,change});
+  if(draftPumpActive)return;
+  draftPumpActive=true;
+  draftOps=(async()=>{
+   try{
+    while(queuedDrafts.size){
+     const [key,next]=queuedDrafts.entries().next().value;queuedDrafts.delete(key);
+     if(currentUid()!==next.uid)continue;
+     try{await db.saveDraft(next.value);}catch{
+      // Permit a later lifecycle flush to retry only the failed latest snapshot.
+      if(draftQueued===next.change)draftQueued=0;
+      if(enabled&&next.generation===viewEpoch&&currentUid()===next.uid)
+       say('草稿未能保存在本機，請儘快儲存或複製目前內容。');
+     }
+    }
+   }finally{draftPumpActive=false;}
+  })();
  }
- const flag=()=>{if(quiet||!enabled)return;changed=true;clearTimeout(draftTimer);draftTimer=setTimeout(persistDraft,220);};
+ const flag=()=>{
+  if(quiet||!enabled)return;
+  changed=true;draftChange++;
+  if(draftTimer)return;
+  // Begin the first IndexedDB write immediately; a burst only needs one trailing write.
+  persistDraft();draftTimer=setTimeout(persistDraft,160);
+ };
  const editor=createRichEditor({root:$('localNoteRich'),source,onChange:flag,isAttachment:isOldAttachment,attachmentLabel:l=>attachmentLine(l)?.name||'舊版 Drive 照片',canPaste:()=>enabled&&!working,onPasteFiles:files=>{try{addFiles(files)}catch(e){say(e.message)}}});
  function editorValue(value){quiet=true;try{source.value=value;editor.load(value);changed=false;}finally{quiet=false;}}
  function wipe(){
@@ -175,6 +201,6 @@ export function mountPrivateNotes({root,currentUid,connected,readLegacy,notify=(
   void refresh().catch(e=>{if(enabled&&currentUid())say(e.message);});
   notify();
  },hide(){persistDraft();afterQuick=null;enabled=false;viewEpoch++;queryEpoch++;root.hidden=true;list.replaceChildren();wipe();},
- resetAccount(){afterQuick=null;clearTimeout(draftTimer);enabled=false;viewEpoch++;queryEpoch++;showTrash=false;pinnedOnly=false;query.value='';list.replaceChildren();wipe();root.hidden=true;},
+ resetAccount(){afterQuick=null;clearTimeout(draftTimer);draftTimer=0;queuedDrafts.clear();enabled=false;viewEpoch++;queryEpoch++;showTrash=false;pinnedOnly=false;query.value='';list.replaceChildren();wipe();root.hidden=true;},
  async exportForArchive(uid){if(uid!==currentUid())throw Error('ACCOUNT_CHANGED');persistDraft();await draftOps;const notes=await db.list(),drafts=await db.listDrafts();if(uid!==currentUid())throw Error('ACCOUNT_CHANGED');return exportPrivateNotes(notes,uid,drafts);}};
 }
