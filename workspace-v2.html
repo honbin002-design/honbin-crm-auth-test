@@ -572,7 +572,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button data-settings-section="backup" type="button">備份與還原 ＞</button>
  </nav>
  <button id="backSettingsMenu" type="button" class="alt" hidden>〈 返回設定</button>
- <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/08 · taskTabReuse1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
+ <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/08 · notePagerReuse1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
  <div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="quickNotePreference" hidden><summary>快速記事偏好</summary><label>預設儲存位置<select id="defaultQuickNoteLocation"></select></label></details><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
@@ -790,7 +790,7 @@ function updateConnectivityNotice(){
  $('openWorkOverview').hidden=!navigator.onLine||!authenticated||localPrivateMode;
  el.textContent='目前離線：已顯示的資料可能不是最新版本，請恢復網路後再執行共用資料異動。';
 }
-window.addEventListener('offline',()=>{clearRecentTaskStatusPages();closeLotJournal();++sharedNetworkEpoch;membershipProof=null;groupReadFlight=null;sharedRecheck=null;$('workOverview')?.remove();invalidateHostSearch();updateConnectivityNotice();void sendCachedHomeSummary().catch(()=>{});});
+window.addEventListener('offline',()=>{clearRecentNotePages();clearRecentTaskStatusPages();closeLotJournal();++sharedNetworkEpoch;membershipProof=null;groupReadFlight=null;sharedRecheck=null;$('workOverview')?.remove();invalidateHostSearch();updateConnectivityNotice();void sendCachedHomeSummary().catch(()=>{});});
 window.addEventListener('online',()=>{
  workspaceGroupListsAt=null;$('offlineSessionSummary')?.remove();updateConnectivityNotice();
  if(authenticated)void recheckSharedMembership();
@@ -888,7 +888,7 @@ function checkGroupDirectory(s){
  if(s.revision!==groupDirectoryRevision)throw Error('GROUP_DIRECTORY_CHANGED');
 }
 function invalidateSharedGroupDirectory(){
- clearRecentTaskStatusPages();
+ clearRecentNotePages();clearRecentTaskStatusPages();
  ++groupDirectoryRevision;groupReadFlight=null;membershipProof=null;workspaceGroupListsAt=null;
  $('workOverview')?.remove();invalidateHostSearch();
 }
@@ -1019,7 +1019,7 @@ function tab(name,{skipTaskLoad=false,skipNoteLoad=false,skipGroupRead=false,fro
  if(name!=='Notes')closeNotebookMenus();
  if(name!=='Tasks'||skipTaskLoad||fromNotification)pendingTaskTabRead=null;
  if(name!=='Tasks'||fromNotification)clearRecentTaskStatusPages();
- if(name!=='Notes'||skipNoteLoad||fromNotification){pendingNoteTabRead=null;if(name!=='Notes')++noteReadGeneration;}
+ if(name!=='Notes'||skipNoteLoad||fromNotification){pendingNoteTabRead=null;if(name!=='Notes'){++noteReadGeneration;clearRecentNotePages();}}
  if(localPrivateMode){localPrivateMode=false;localPrivate.hide();}
  updateConnectivityNotice();
  closeCloudRecord(false);clearEditor();
@@ -1943,12 +1943,23 @@ function setPagerStatus(id,text,detail='',wide=false){
  if(detail)status.title=detail;else status.removeAttribute('title');
 }
 let noteReadGeneration=0,noteCloudRevision=0,notePageReady=null,noteCursorScope='';
+let noteScopeSerial=0;
+const recentNotePages=new Map(),noteCursorIdentities=new WeakMap();
+function clearRecentNotePages(){recentNotePages.clear();}
+function noteCursorIdentity(cursor){
+ if(cursor==null)return 0;
+ if(typeof cursor!=='object')return null;
+ if(!noteCursorIdentities.has(cursor))noteCursorIdentities.set(cursor,++noteScopeSerial);
+ return noteCursorIdentities.get(cursor);
+}
+
 function forgetConfirmedNotePage(){
  // After a confirmed write, an earlier in-flight query can neither repaint
  // the list nor stand in for the next read. Do not refresh a hidden panel.
- ++noteCloudRevision;++noteReadGeneration;notePageReady=null;
+ ++noteCloudRevision;++noteReadGeneration;notePageReady=null;clearRecentNotePages();
 }
-async function loadNotes({reset=true,visibleOnly=false}={}){
+async function loadNotes({reset=true,visibleOnly=false,pagerReuse=false}={}){
+ if(reset||!pagerReuse||!navigator.onLine)clearRecentNotePages();
  if(visibleOnly&&(!noteViewActive()||!$('noteEditor').hidden||cloudView?.kind==='note'))return;
  if(cloudView?.kind==='note')closeCloudRecord();
  focusedNote=false;$('returnToSharedList').hidden=true;
@@ -1968,8 +1979,8 @@ async function loadNotes({reset=true,visibleOnly=false}={}){
  const cacheScope=['notes',sc.mode,sc.groupId||'',loadIndex];
  const stillCurrent=()=>{check(s);const currentScope=scope();return readGeneration===noteReadGeneration&&notePageIndex===loadIndex&&currentScope.mode===sc.mode&&currentScope.groupId===sc.groupId&&
   s.network===sharedNetworkEpoch&&s.revision===groupDirectoryRevision&&selected?.role===role&&navigator.onLine===onlineAtStart&&(!visibleOnly||noteViewActive()&&$('noteEditor').hidden&&cloudView?.kind!=='note');};
- const markReady=()=>{notePageReady={uid:s.uid,epoch:s.epoch,network:s.network,group:sc.groupId,role,online:onlineAtStart,mode:sc.mode,index:loadIndex,at:Date.now()};};
- let page;
+ const markReady=(at=Date.now())=>{notePageReady={uid:s.uid,epoch:s.epoch,network:s.network,group:sc.groupId,role,online:onlineAtStart,mode:sc.mode,index:loadIndex,at};};
+ let page,pageAt=null;
  if(!navigator.onLine){
   const allowed=()=>!navigator.onLine&&stillCurrent();
   items=[];$('notesList').replaceChildren();syncNotebookMenuDismissal();setPagerStatus('notePageStatus','正在查看本機記事……');
@@ -1989,15 +2000,28 @@ async function loadNotes({reset=true,visibleOnly=false}={}){
  }else{
   // Share only the in-flight read for this exact account, notebook and page.
   // The settled read is never reused, so explicit refresh still reads the server.
-  const key=JSON.stringify([s.uid,s.epoch,s.network,s.revision,role,noteCloudRevision,...cacheScope,cursor?.id??null]);
+  const cursorKey=noteCursorIdentity(cursor);
+  const key=JSON.stringify([s.uid,s.epoch,s.network,s.revision,role,noteCloudRevision,...cacheScope,cursorKey??cursor?.id??null]);
+  const verified=workspaceGroupListsAt,verifyAge=Date.now()-(verified?.at||0);
+  const mayReuse=sc.mode==='SHARED'&&cursorKey!==null&&!!verified&&verified.uid===s.uid&&verified.epoch===s.epoch&&
+   verified.network===s.network&&verified.revision===s.revision&&verifyAge>=0&&verifyAge<15000&&groupItems.some(entry=>entry.id===sc.groupId&&entry.role===role);
+  const memo=recentNotePages.get(key),elapsed=performance.now()-(memo?.since??-Infinity);
+  const useMemo=pagerReuse&&mayReuse&&elapsed>=0&&elapsed<10000;
   try{
-   page=await shareWorkspacePage(key,()=>{
+   page=useMemo?memo.page:await shareWorkspacePage(key,()=>{
     checkGroupDirectory(s);
     const current=scope();
     if(current.mode!==sc.mode||current.groupId!==sc.groupId||selected?.role!==role)throw Error('NOTE_SCOPE_CHANGED');
    },()=>notes.listPage({...sc,cursor,size:10}));
   }catch(error){if(!stillCurrent())return;notePageReady=null;setPagerStatus('notePageStatus','記事未更新，請重新整理重試。','',true);throw error}
-  if(!stillCurrent())return;page={...page,items:page.items.filter(x=>!lotOnlyNote(x))};void rememberSharedReadPage(cacheScope,page.items,stillCurrent);
+  if(!stillCurrent())return;
+  if(useMemo)pageAt=memo.confirmedAt;
+  else{
+   page={...page,items:page.items.filter(x=>!lotOnlyNote(x))};pageAt=Date.now();
+   if(mayReuse){recentNotePages.delete(key);recentNotePages.set(key,{page,since:performance.now(),confirmedAt:pageAt});
+    while(recentNotePages.size>3)recentNotePages.delete(recentNotePages.keys().next().value);}
+   void rememberSharedReadPage(cacheScope,page.items,stillCurrent);
+  }
  }
  if(!stillCurrent())return;
  const all=page.items;noteHasMore=page.hasMore;noteCursors[loadIndex+1]=page.cursor;
@@ -2009,7 +2033,7 @@ async function loadNotes({reset=true,visibleOnly=false}={}){
   await Promise.all(actors.map(actorUid=>nicknameFor(actorUid).catch(()=>{})));
   if(!stillCurrent())return;
  }
- items=all;renderNotes();markReady();
+ items=all;renderNotes();markReady(pageAt??Date.now());
  // Preview reads are scheduled only when an article actually opens.
  return true;
 }
@@ -3447,8 +3471,8 @@ $('taskGroup').onchange=()=>runCachedRead(async()=>{
  say(taskSelected?'已切換任務群組：'+taskSelected.name:'尚未選擇任務群組。');
 });
 $('search').oninput=renderNotes;
-$('notePrev').onclick=()=>runCachedRead(async()=>{if(notePageIndex>0){notePageIndex--;await loadNotes({reset:false})}});
-$('noteNext').onclick=()=>runCachedRead(async()=>{if(noteHasMore){notePageIndex++;await loadNotes({reset:false})}});
+$('notePrev').onclick=()=>runCachedRead(async()=>{if(notePageIndex>0){notePageIndex--;await loadNotes({reset:false,pagerReuse:true})}});
+$('noteNext').onclick=()=>runCachedRead(async()=>{if(noteHasMore){notePageIndex++;await loadNotes({reset:false,pagerReuse:true})}});
 $('taskReviewTab').onclick=()=>runCachedRead(async()=>{
  taskReviewOnly=true;$('taskReviewTab').setAttribute('aria-pressed','true');$('taskOpenTab').setAttribute('aria-pressed','false');$('taskDoneTab').setAttribute('aria-pressed','false');
  if(taskStatus!=='OPEN'){taskStatus='OPEN';await loadTasks();}else filterLoadedTasks();
