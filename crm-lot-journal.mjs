@@ -1,4 +1,4 @@
-import {stageSalesLotExport,confirmSalesLotExport} from './lot-drive-export.mjs?v=20261208-lotdaily1';
+import {stageSalesLotExport,confirmSalesLotExport,getSalesLotMarks} from './lot-drive-export.mjs?v=20261208-lotmarks1';
 // Uses existing authorized shared notes; no database, rule or index migration.
 const kinds=Object.freeze({in:{title:'進貨 Lot 紀錄',date:'進貨日期',product:'進貨品號'},out:{title:'出貨 Lot 紀錄',date:'銷貨日期',product:'出貨品號'}});
 const FLAG='HONBIN_LOT_JOURNAL_V1\n',ID=/^crmLotV1_(in|out)_(\d{4}-\d{2}-\d{2})$/;
@@ -161,12 +161,36 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,onReady=()
  const filter=()=>({product:field('lotFilterProduct'),customer:kind==='out'?field('lotFilterCustomer'):'',lot:field('lotFilterNumber')});
  let driveStage=null,driveRevision=0,driveSending=false,exportable=false;
  const drivePanel=$('lotDriveExport'),mayExport=()=>!!(drivePanel&&lotExport?.allowed()&&active&&kind==='out'&&exportable&&!loading);
+ const exportMarks=new Map(),markKey=row=>row.date+'|'+row.id;let markRevision=0,markBusy=false;
+ const showMarks=()=>typeof lotExport?.statusSend==='function'&&kind==='out';
+ function resetMarks(){markRevision++;markBusy=false;exportMarks.clear();if($('lotDriveMarksStatus'))$('lotDriveMarksStatus').textContent='';}
+ function paintMark(node,mark){
+  const map={exported:'已匯出',changed:'已修改，待重匯',missing:'未匯出',unknown:'尚未確認'};
+  node.textContent=map[mark?.status]||'尚未確認';node.dataset.status=mark?.status||'unknown';
+  if(mark?.at&&Number.isFinite(Date.parse(mark.at)))node.title='最近匯出：'+new Date(mark.at).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'});
+ }
+ function refreshMarks(){
+  if(!showMarks()||!mayExport()||markBusy)return;
+  const hits=matchingLots(rows,filter()),page=Number($('lotPage').dataset.index||0);
+  const batch=hits.slice(page*50,(page+1)*50);if(!batch.length)return;
+  const ticket=++markRevision,gid=lotExport.groupId(),live=()=>mayExport()&&markRevision===ticket&&lotExport.groupId()===gid;
+  const status=$('lotDriveMarksStatus');markBusy=true;$('lotDriveCheckMarks').disabled=true;
+  status.textContent='正在核對這一頁的匯出標記…';
+  void getSalesLotMarks(batch,{groupId:gid,statusSend:lotExport.statusSend,contextValid:live}).then(marks=>{
+   if(!live())return;
+   for(const mark of marks)exportMarks.set(markKey(mark),mark);
+   status.textContent=marks.some(m=>m.status==='unknown')?'部分標記未能確認，請勿把它當作未匯出。':'';
+   display();
+  }).catch(()=>{if(live())status.textContent='暫時無法核對匯出標記。'}).finally(()=>{if(markRevision===ticket){markBusy=false;$('lotDriveCheckMarks').disabled=false;}});
+ }
+
  function resetDrive(){
   if(!drivePanel)return;driveRevision++;driveStage=null;
   $('lotDriveRows').replaceChildren();$('lotDriveRows').hidden=true;$('lotDriveConfirm').hidden=true;$('lotDriveCancel').hidden=true;$('lotDriveStatus').textContent='';
-  drivePanel.hidden=!mayExport();
+  drivePanel.hidden=!mayExport();if($('lotDriveCheckMarks')){$('lotDriveCheckMarks').hidden=!showMarks();$('lotDriveCheckMarks').disabled=markBusy;}
  }
  if(drivePanel){
+  if($('lotDriveCheckMarks'))$('lotDriveCheckMarks').onclick=refreshMarks;
   $('lotDriveCancel').onclick=resetDrive;
   $('lotDrivePreview').onclick=async()=>{
    if(!mayExport()||driveSending)return;resetDrive();const rev=driveRevision;
@@ -186,7 +210,7 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,onReady=()
    driveSending=true;$('lotDriveConfirm').disabled=true;
    try{
     const result=await confirmSalesLotExport(stage,{authorizedSend:p=>lotExport.send(p,contextValid),contextValid,groupId:gid});
-    if(contextValid()){resetDrive();$('lotDriveStatus').textContent='已送到待補登 Lot：'+result.rows+' 筆、'+result.files+' 份；尚未寫入 ERP。';}
+    if(contextValid()){if(showMarks()){resetMarks();for(const r of stage.preview)exportMarks.set(markKey(r),{status:'exported'});display();}resetDrive();$('lotDriveStatus').textContent='已送到待補登 Lot：'+result.rows+' 筆、'+result.files+' 份；尚未寫入 ERP。';}
    }catch(e){if(contextValid()){$('lotDriveStatus').textContent=({LOT_SOURCE_CHANGED:'有紀錄已變更，請重新查詢後再次核對。',LOT_EXPORT_FORBIDDEN:'只有鴻繽記事簿的有效成員能匯出。',LOT_FOLDER_NOT_PRIVATE:'目標資料夾權限已變更，沒有匯出。',LOT_UNCONFIRMED_LIMIT:'有未確認的匯出，請先由管理員核對。',LOGIN_REQUIRED:'登入已到期，請重新登入再匯出。'}[e?.message]||'匯出未確認，請先至 Drive 核對，不要重複送出。');$('lotDriveConfirm').hidden=true;}}
    finally{driveSending=false;$('lotDriveConfirm').disabled=false;}
   };
@@ -208,12 +232,14 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,onReady=()
   $('lotPage').dataset.index=page;$('lotPage').textContent='第 '+(page+1)+'／'+Math.ceil(hits.length/50)+' 頁';
   $('lotPrev').disabled=page<=0;$('lotNext').disabled=(page+1)*50>=hits.length;
   for(const row of hits.slice(page*50,(page+1)*50)){
-   const line=el('tr');for(const v of [row.date,...(out?[row.customer]:[]),row.product,row.qty,row.lot])line.append(el('td',v));
+   const line=el('tr');for(const v of [row.date,...(out?[row.customer]:[]),row.product,row.qty])line.append(el('td',v));
+   const lotCell=el('td');lotCell.append(el('div',row.lot));
+   if(showMarks()){const status=el('span');status.className='lot-export-mark';paintMark(status,exportMarks.get(markKey(row)));lotCell.append(status);}line.append(lotCell);
    if(canEdit()){const q=el('td');q.append(button('編輯',()=>openForm(row)));line.append(q);}body.append(line);
   }
   t.append(head,body);records.append(t);
  }
- function clearResults(){exportable=false;resetDrive();rows=[];records.replaceChildren();$('lotTotals').replaceChildren();$('lotCount').textContent='尚未查詢';$('lotPage').textContent='';$('lotPage').dataset.index=0;$('lotPrev').disabled=$('lotNext').disabled=true;}
+ function clearResults(){exportable=false;resetMarks();resetDrive();rows=[];records.replaceChildren();$('lotTotals').replaceChildren();$('lotCount').textContent='尚未查詢';$('lotPage').textContent='';$('lotPage').dataset.index=0;$('lotPrev').disabled=$('lotNext').disabled=true;}
  function canDiscard(){return !dirty||confirm('這筆批號紀錄尚未儲存。確定離開輸入畫面？');}
  function closeForm(){form.hidden=true;form.reset();dirty=false;unsent=null;resolved=null;}
  function openForm(row){
@@ -232,7 +258,7 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,onReady=()
    const result=await db.find(kind,start.value,end.value);if(!active||g!==generation)return;
    rows=result.rows;exportable=!result.unreadable.length&&rows.length>0;display();say(result.unreadable.length?'部分日期格式異常，未列入統計：'+result.unreadable.join('、'):'查詢完成。統計只含目前條件。');
   }catch(e){if(active&&g===generation)say(e.message||'讀取失敗，請重試。');}
-  finally{if(g===generation){loading=false;$('lotFind').disabled=false;resetDrive();}}
+  finally{if(g===generation){loading=false;$('lotFind').disabled=false;resetDrive();refreshMarks();}}
  }
  function renderKind(){
   const out=kind==='out';
@@ -273,7 +299,7 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,onReady=()
   if(loading)return;resetDrive();$('lotPage').dataset.index=0;display();
  };
  for(const [id,delta] of [['lotPrev',-1],['lotNext',1]])$(id).onclick=()=>{
-  $('lotPage').dataset.index=Math.max(0,Number($('lotPage').dataset.index||0)+delta);display();
+  $('lotPage').dataset.index=Math.max(0,Number($('lotPage').dataset.index||0)+delta);display();refreshMarks();
  };
  return {
   show(initial=null){

@@ -30,3 +30,12 @@ export async function confirmSalesLotExport(stage,{authorizedSend,contextValid,g
  }
  return {files:stage.files.length,rows:result.rows};
 }
+export async function getSalesLotMarks(rows,{groupId,statusSend,contextValid}){
+ if(!contextValid())return [];
+ const requests=await Promise.all(rows.slice(0,50).map(async r=>({date:r.date,id:r.id,hash:await sha(lot.write([r]))})));
+ if(!contextValid()||!requests.length)return [];
+ const recv=await statusSend({action:'salesLotExportStatus',mode:'SHARED',groupId,rows:requests},contextValid);
+ if(!contextValid()||!Array.isArray(recv?.rows))return [];
+ const lookup=new Map(requests.map(r=>[r.date+'|'+r.id,r.hash]));
+ return recv.rows.filter(r=>r&&lookup.has(r.date+'|'+r.id)&&['exported','changed','missing','unknown'].includes(r.status));
+}
