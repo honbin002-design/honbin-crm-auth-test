@@ -49,7 +49,7 @@ const markup=`<style>
  .fields label{display:grid;gap:3px;min-width:0}.fields input,.fields select,.fields textarea{width:100%}.wide{grid-column:1/-1}
  .history{margin:7px 0 0;padding-left:19px;font-size:.88rem}.history li{padding:5px 0;border-bottom:1px solid #e7ecf2;overflow-wrap:anywhere}
  .order-quick:empty,.order-quick:not([role]):has(>button[hidden]:first-child):has(>button[hidden]:last-child),.status:empty{display:none}.order-search{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;align-items:center}.order-search .order-quick{display:flex;flex-wrap:nowrap;gap:4px;margin:0}.order-search .order-quick button{min-height:44px;padding:4px;font-size:.73rem;white-space:nowrap}.toolbar.embedded-toolbar label>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.card{border:0;border-bottom:1px solid #d6e1ed;border-radius:0;padding:6px 8px}.row,.meta{line-height:1.35}.list{gap:0;margin:4px 0}.filters{margin:4px 0}
- .statusChoices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.statusChoices label{display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid #bdccdc;border-radius:10px;cursor:pointer;text-align:center;padding:4px;font-size:.88rem}.statusChoices input{position:absolute;opacity:0;width:1px;height:1px}.statusChoices label:has(input:checked){background:#205a9a;color:white;border-color:#205a9a}.statusChoices label:has(input:focus-visible){outline:3px solid #8ab4e0}.identity{font-size:.85rem;color:#52657b;margin:4px 0 8px}
+ .statusChoices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.statusChoices label{display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid #bdccdc;border-radius:10px;cursor:pointer;text-align:center;padding:4px;font-size:.88rem}.statusChoices input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}.statusChoices label:has(input:checked){background:#205a9a;color:white;border-color:#205a9a}.statusChoices label:has(input:focus-visible){outline:3px solid #8ab4e0}.identity{font-size:.85rem;color:#52657b;margin:4px 0 8px}
 .lineRow{border:1px solid #d6e1ed;border-radius:10px;padding:9px;margin:8px 0}.lineRow h3{margin:0 0 6px;font-size:.92rem}.lineFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.lineFields label{display:grid;gap:3px}.lineFields input{width:100%}.hint{font-size:.85rem;color:#52657b}.empty{padding:12px 0}.error{color:#a33225}.more{margin:7px 0}
  [hidden]{display:none!important}@media(max-width:520px){.toolbar{grid-template-columns:1fr 1fr}.toolbar label{grid-column:1/-1}.toolbar button{min-width:0}.fields,.lineFields{grid-template-columns:repeat(2,minmax(0,1fr))}.filters{grid-template-columns:repeat(5,minmax(58px,1fr));overflow-x:auto;scroll-padding-inline:2px;padding:3px 2px}.statusChoices{grid-template-columns:repeat(2,minmax(0,1fr))}}
  .order-entry{background:#fff;border-bottom:1px solid #d6e1ed;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px}.order-entry>.card{border:0;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:7px}.order-copy{display:grid;min-width:0;gap:3px}.order-copy strong{overflow-wrap:anywhere}.order-entry .pill{align-self:center;justify-self:end}.order-entry>.detail{grid-column:1/-1}.arrival-row-action{height:44px;min-width:44px;margin-right:4px;color:#194875}
@@ -69,12 +69,25 @@ const markup=`<style>
  :host(.show-order-quick) #orderExtra:not(:has(.lineRow))>:is(strong,.hint){display:none}
  :host(.show-order-quick) #form>.actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:6px}
  :host(.show-order-quick) #form>.actions button{min-height:44px;padding:4px 2px}
- :host(.show-order-quick) #form label:has(input[name=productName]){grid-column:1/-1}
+ :host(.show-order-quick) #form>.fields{grid-template-columns:repeat(6,minmax(0,1fr));gap:4px!important}
+ :host(.show-order-quick) #form>.fields>label{grid-column:span 3;gap:2px}
+ :host(.show-order-quick) #form>.fields>label.wide{grid-column:1/-1}
+ :host(.show-order-quick) #form label:has(input[name=quantity]){grid-column:span 2}
+ :host(.show-order-quick) #form label:has(input[name=unit]){grid-column:span 1}
+ :host(.show-order-quick) #form>.fields :is(input,select):not([type=radio]){min-height:44px}
+ :host(.show-order-quick) #form>.fields>label.wide textarea{height:52px}
+ .quick-required-mark,.quick-quantity-label,.quick-state-label{display:none}
+ :host(.show-order-quick) :is(.quick-required-mark,.quick-quantity-label,.quick-state-label){display:inline}
+ :host(.show-order-quick) :is(.regular-quantity-label,.regular-state-label){display:none}
+ :host(.show-order-quick) .toolbar select{min-height:44px;box-sizing:border-box}
+ :host(.show-order-quick) :is(#orderAdvanced,#orderTemplates)>summary{min-height:44px}
  :host(.show-order-quick) #form .fields :is(input,select,textarea):not([type=radio]){min-width:0;max-width:100%;box-sizing:border-box}
  :host(.show-order-quick) #orderStatusField>span{display:block;font-size:.84rem;margin-bottom:3px}
- :host(.show-order-quick) .statusChoices{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(70px,5em)),1fr));gap:4px}
- #completedOrderHint{display:none;margin:3px 0 0}
- :host(.show-order-quick) #orderStatusField:has(input[value=RECEIVED]:checked) #completedOrderHint{display:block}
+ :host(.show-order-quick) .statusChoices{display:flex;gap:4px;flex-wrap:wrap}
+ :host(.show-order-quick) .statusChoices label{min-width:75px;padding:3px 8px}
+ :host(.show-order-quick) .statusChoices label:has(input:is([value=PARTIAL],[value=RECEIVED])){display:none}
+ :host(.show-order-quick) #form:not(.legacy-quick-status) :is(#orderArrivedLabel,label:has([data-field=arrivedQuantity])){display:none}
+ #quickStatusHint{margin:2px 0 0}
  .order-advanced summary{min-height:40px;align-content:center}
  :host(.show-order-quick) #editIdentity,:host(.show-order-quick) #editTitle{display:none}
  </style>
@@ -86,9 +99,9 @@ const markup=`<style>
  <form id="arrivalForm"><div id="arrivalFields" class="fields"></div><div class="actions"><button id="saveArrival" type="submit" class="primary">確認到貨</button><button id="cancelArrival" type="button">返回</button></div></form></section>
  <div id="detailHome"><section id="detail" class="detail" hidden></section></div>
  <section id="editor" class="detail" hidden><div id="quickOrderPick" hidden><div class="quick-order-grid"><label>客戶（挑品用）<input id="quickCustomer" type="text" list="quickCustomerList" placeholder="搜尋名稱／簡稱"></label><label>最近訂貨<select id="quickOrderRecent"><option value="">不帶入</option></select></label></div><datalist id="quickCustomerList"></datalist><datalist id="quickProductList"></datalist><label id="quickAllProducts"><input id="quickOrderIncludeAll" type="checkbox"> 同時顯示其他客戶品項</label></div><h2 id="editTitle">新增訂貨</h2><p id="editIdentity" class="identity"></p><form id="form"><div class="fields">
- <label>品號 1<input name="productName" maxlength="120" required></label>
- <label>訂貨數量 1<input inputmode="decimal" name="quantity" type="number" step="any" min="0.001" required></label><label>單位<input name="unit" maxlength="20" value="KG" required></label>
- <label>供應商<input name="supplierName" maxlength="120" required></label><label>需求日期<input name="dueDate" type="date"></label><details class="wide order-advanced" id="orderAdvanced" open><summary>其他欄位</summary><div class="fields"><label>包裝<input name="specification" maxlength="200"></label><label>訂貨日期<input name="orderDate" type="date"></label><div class="wide" id="orderStatusField"><span>訂貨狀態（點選）</span><div class="statusChoices" role="radiogroup" aria-label="訂貨狀態"><label><input type="radio" name="status" value="PENDING" checked>待訂貨</label><label><input type="radio" name="status" value="ORDERED">已訂貨</label><label><input type="radio" name="status" value="PARTIAL">部分到貨</label><label><input type="radio" name="status" value="RECEIVED">已完成</label></div><p id="completedOrderHint" class="hint">送出後，此單所有品號會記為全數到貨。</p></div>
+ <label><span>品號 1<span class="quick-required-mark" aria-hidden="true">＊</span></span><input name="productName" maxlength="120" required></label>
+ <label><span class="regular-quantity-label">訂貨數量 1</span><span class="quick-quantity-label">數量＊</span><input inputmode="decimal" name="quantity" type="number" step="any" min="0.001" required></label><label><span>單位<span class="quick-required-mark" aria-hidden="true">＊</span></span><input name="unit" maxlength="20" value="KG" required></label>
+ <label><span>供應商<span class="quick-required-mark" aria-hidden="true">＊</span></span><input name="supplierName" maxlength="120" required></label><label>需求日期<input name="dueDate" type="date"></label><details class="wide order-advanced" id="orderAdvanced" open><summary>其他欄位</summary><div class="fields"><label>包裝<input name="specification" maxlength="200"></label><label>訂貨日期<input name="orderDate" type="date"></label><div class="wide" id="orderStatusField"><span>訂貨狀態<span class="quick-required-mark" aria-hidden="true">＊</span></span><div class="statusChoices" role="radiogroup" aria-label="訂貨狀態"><label><input type="radio" name="status" value="PENDING" checked><span class="regular-state-label">待訂貨</span><span class="quick-state-label">待訂</span></label><label><input type="radio" name="status" value="ORDERED"><span class="regular-state-label">已訂貨</span><span class="quick-state-label">已訂</span></label><label><input type="radio" name="status" value="PARTIAL">部分到貨</label><label><input type="radio" name="status" value="RECEIVED">已完成</label></div><p id="quickStatusHint" class="hint" role="status" hidden></p></div>
  <label id="orderArrivedLabel">已到貨數量<input name="arrivedQuantity" type="number" step="any" min="0" value="0"></label></div></details>
  <div class="wide" id="orderExtra"><strong>同筆訂貨的其他品號</strong><div id="extraLines"></div><button id="addLine" type="button">＋ 增加品號</button><p class="hint">每筆最多 10 個品號，各品號可填不同數量、包裝與到貨數量。</p></div>
  <label class="wide">備註<textarea name="note" rows="2" maxlength="2000"></textarea></label>
@@ -119,7 +132,7 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
  async function preserveOrderDraft(){
   if(disposed||saving||!groupId||editing||$('editor').hidden||drafts.read(groupId)?.pending)return true;
   const group=groupId,revision=epoch,form=$('form'),draft=draftData();
-  const nonempty=Object.entries(draft.fields).some(([k,v])=>v.trim()&&(k==='unit'?v!=='KG':k==='status'?v!=='PENDING':k==='arrivedQuantity'?Number(v)!==0:true))
+  const nonempty=Object.entries(draft.fields).some(([k,v])=>v.trim()&&(k==='unit'?v!=='KG':k==='status'?!!quickContext||v!=='PENDING':k==='arrivedQuantity'?Number(v)!==0:true))
    ||draft.lines.some(line=>Object.entries(line).some(([k,v])=>v.trim()&&(k==='unit'?v!=='KG':k==='arrivedQuantity'?Number(v)!==0:true)));
   if(await (nonempty?drafts.save(group,draft):drafts.remove(group)))return live(revision)&&group===groupId&&form.isConnected;
   if(live(revision)&&group===groupId)showStatus(drafts.conflicted(group)?
@@ -178,13 +191,31 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
   if(matches.length===1)applyProductRow(matches[0],key);
   else if(key)void refreshQuickProducts(true);
  }
+ const quickStates=['ORDERED','PENDING'];
+ function syncQuickStatus(){
+  const form=$('form'),group=$('orderStatusField').querySelector('[role=radiogroup]'),hint=$('quickStatusHint');
+  const status=form.elements.namedItem('status').value,legacy=!!quickContext&&['PARTIAL','RECEIVED'].includes(status),pending=!!drafts.read(groupId)?.pending;
+  form.classList.toggle('legacy-quick-status',legacy);
+  if(quickContext)group.setAttribute('aria-required','true');else group.removeAttribute('aria-required');
+  group.removeAttribute('aria-invalid');
+  hint.hidden=!legacy;hint.classList.remove('error');
+  hint.textContent=legacy?'原草稿：'+orderStatusLabels[status]+'。'+(pending?'請保持原內容核對上次送出。':'請選待訂貨或已訂貨，或到訂貨管理續編原狀態。'):'';
+ }
  function applyQuickOrderUI(){
   root.querySelector('#quickOrderPick').hidden=!quickContext;
   root.querySelector('#saveDraftQuick').hidden=!quickContext;
   $('orderTemplates').open=!quickContext;
   const advanced=$('orderAdvanced'),statusField=$('orderStatusField');
-  if(quickContext)advanced.before(statusField);
-  else $('orderArrivedLabel').before(statusField);
+  if(quickContext){
+   advanced.before(statusField);
+   const choices=statusField.querySelector('.statusChoices');
+   choices.prepend(choices.querySelector('label:has(input[value=ORDERED])'));
+  }else{
+   $('orderArrivedLabel').before(statusField);
+   const choices=statusField.querySelector('.statusChoices');
+   choices.prepend(choices.querySelector('label:has(input[value=PENDING])'));
+  }
+  syncQuickStatus();
   $('save').textContent=quickContext?'送出訂貨':'儲存';
   advanced.open=!quickContext||$('form').elements.namedItem('status').value==='PARTIAL';
   if(!quickContext){$('form').elements.namedItem('productName').removeAttribute('list');return;}
@@ -465,6 +496,7 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
   const skip=new Set(['arrivedQuantity','orderDate','dueDate','status','requesterUid','orderedByUid']);
   const data=item?.details||copy?.details||{};
   for(const [key,value] of Object.entries(data)){const field=form.elements.namedItem(key);if(field&&(!copy||!skip.has(key)))field.value=value}
+  if(!item&&quickContext){form.querySelectorAll('input[name=status]').forEach(input=>input.checked=false);syncQuickStatus();}
   for(const line of orderExtraLines(data))addLine(copy?{...line,arrivedQuantity:0}:line);
   if(!item){if(!copy)form.elements.namedItem('unit').value='KG';form.elements.namedItem('arrivedQuantity').value='0'}
   $('editIdentity').textContent='建立人：'+person(item?.createdBy||item?.details.requesterUid||owner)+'　訂貨人：'+person(item?.details.orderedByUid);
@@ -560,7 +592,7 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
  $('form').addEventListener('change',event=>{
   const form=$('form'),status=form.elements.namedItem('status');
   if(event.target.name==='status'){
-   if(quickContext&&status.value==='PARTIAL')$('orderAdvanced').open=true;
+   syncQuickStatus();
    const arrived=form.elements.namedItem('arrivedQuantity');
    if(['PENDING','ORDERED'].includes(status.value)){
     arrived.value='0';$('extraLines').querySelectorAll('[data-field="arrivedQuantity"]').forEach(x=>x.value='0');
@@ -616,6 +648,12 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
    if(live(revision)&&group===groupId)showStatus(committed?
     '目前離線，沒有送出共用訂貨。未送出的新訂貨內容只留在這台裝置。':
     '目前離線，沒有送出共用訂貨；草稿沒有確認保存，請先保留畫面。',true);
+   return;
+  }
+  if(quickContext&&!drafts.read(groupId)?.pending&&!quickStates.includes($('form').elements.namedItem('status').value)){
+   const hint=$('quickStatusHint');hint.textContent='請先選「已訂」或「待訂」。';hint.hidden=false;hint.classList.add('error');
+   $('orderStatusField').querySelector('[role=radiogroup]').setAttribute('aria-invalid','true');
+   $('orderStatusField').querySelector('input[value=ORDERED]').focus();
    return;
   }
   saving=true;$('save').disabled=true;
