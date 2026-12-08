@@ -662,7 +662,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button data-settings-section="backup" type="button">備份與還原 ＞</button>
  </nav>
  <button id="backSettingsMenu" type="button" class="alt" hidden>〈 返回共用雲端設定</button>
- <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/08 · feedbackReconnect1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
+ <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/09 · lotDeltaCandidate1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
  <div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="quickNotePreference" hidden><summary>快速記事偏好</summary><label>預設儲存位置<select id="defaultQuickNoteLocation"></select></label></details><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
@@ -774,8 +774,8 @@ import {taskExtensionService} from './firebase-task-extension-service.mjs?v=2026
 import {ownerMemberService,isRootOwnerIdentity,ROOT_OWNER_EMAIL} from './firebase-owner-member-service.mjs';
 import {getRecordLinks,withRecordLinks} from './crm-record-links.mjs?v=20261208-recordLinks1';
 import {appendTaskAttachment,taskAttachments,validateTaskFiles} from './crm-task-attachments.mjs?v=20261208-taskFiles1';
-import {cloudNotificationController} from './firebase-cloud-notification-ui.mjs?v=20261208-visibleDelta1';
-import {matchesVisibleWorkspaceChange} from './crm-visible-sync-policy.mjs?v=20261208-visibleDelta1';
+import {cloudNotificationController} from './firebase-cloud-notification-ui.mjs?v=20261209-lotDeltaCandidate1';
+import {matchesVisibleWorkspaceChange} from './crm-visible-sync-policy.mjs?v=20261209-lotDeltaCandidate1';
 import {attachInstalledCRMPushBridge} from './firebase-installed-crm-push-bridge.mjs';
 import {verifyLiveReadDenials} from './firestore-live-denial-probes.mjs';
 import {verifyOwnerSubscriptionWrite} from './firestore-push-write-probe.mjs';
@@ -2484,7 +2484,7 @@ async function openLotJournal(deepId=null,expectedGroup=null){
  const seq=++lotLaunch,checkpoint=groupDirectoryCheckpoint(),gid=local.id;
  try{
   if(!$('noteEditor').hidden&&!await saveDraft())return false;
-  if(!lotLoading)lotLoading=import('./crm-lot-journal.mjs?v=20261208-uiFeedback1').catch(e=>{lotLoading=null;throw e;});
+  if(!lotLoading)lotLoading=import('./crm-lot-journal.mjs?v=20261209-lotDeltaCandidate1').catch(e=>{lotLoading=null;throw e;});
   const [m,allowed]=await Promise.all([lotLoading,verifiedOrderGroups()]);
   if(seq!==lotLaunch||companyLotGroup()?.id!==gid)return false;checkGroupDirectory(checkpoint);
   const matching=allowed.filter(x=>m.isLotNotebook(x));if(matching.length!==1||matching[0].id!==gid)throw Error('目前無法核對鴻繽記事簿的權限。');
@@ -4171,6 +4171,13 @@ async function refreshChangedVisibleWorkspace(hints,stillCurrent){
     document.documentElement.classList.contains('crm-rechecking')||activeQuick||partLinkView)return;
  try{if(window.frameElement&&!window.frameElement.getClientRects().length)return;}catch{return;}
  const tab=lastAppTab;
+ if(tab==='Lot'){
+  const groupId=lotBound;
+  if(!groupId||companyLotGroup()?.id!==groupId||!lotUi?.active()||$('lotJournalPanel').hidden)return;
+  const ids=hints.filter(event=>event.tab==='Lot'&&event.groupId===groupId).map(event=>event.itemId);
+  if(ids.length)await lotUi.refreshObserved(ids,()=>stillCurrent()&&lastAppTab==='Lot'&&lotBound===groupId&&companyLotGroup()?.id===groupId);
+  return;
+ }
  let groupId=null,editing=true;
  if(tab==='Notes'&&noteViewActive()&&scope().mode==='SHARED'){
   groupId=scope().groupId;editing=!$('noteEditor').hidden||!!cloudView||!!focusedNote;

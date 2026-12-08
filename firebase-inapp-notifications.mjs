@@ -1,6 +1,7 @@
 // Zero-server-cost, server-authorized foreground notification reader.
 // This module never reads another user's private notes or device subscriptions.
 // All queries are scoped to ACTIVE notebook groups returned by the current user.
+import {observedLotVersions,observedTaskScopes} from './crm-visible-sync-policy.mjs?v=20261209-lotDeltaCandidate1';
 const ID=/^[A-Za-z0-9_-]{1,150}$/;
 const permitted=new Set(['TASK_ASSIGNED','TASK_COMPLETED','SHARED_NOTE_CREATED',
  'SHARED_NOTE_UPDATED','SHARED_NOTE_DELETED','ORDER_CREATED','ORDER_UPDATED']);
@@ -143,6 +144,8 @@ export function notificationSource({db,sdk,currentUid,maxGroups=10,size=8}){
    }
   }
   return Object.freeze({items:deriveNotifications({uid,groups:eligible,streams,now}),
+   lotObserved:observedLotVersions(streams,new Set(eligible.map(g=>g.id))),
+   taskScopes:observedTaskScopes(streams,new Set(eligible.map(g=>g.id))),
    partial:errors.length>0,failedQueries:errors.length,
    groupsChecked:eligible.length,limited:groups.length>maxGroups});
  }

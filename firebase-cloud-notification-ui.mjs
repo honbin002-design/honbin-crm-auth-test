@@ -1,5 +1,5 @@
-import {newlyObservedWorkspaceChanges} from './crm-visible-sync-policy.mjs?v=20261208-visibleDelta1';
-import {notificationSource,notificationTitle} from './firebase-inapp-notifications.mjs?v=20261208-uiFeedback1';
+import {newlyObservedWorkspaceChanges,changedObservedTaskScopes} from './crm-visible-sync-policy.mjs?v=20261209-lotDeltaCandidate1';
+import {notificationSource,notificationTitle} from './firebase-inapp-notifications.mjs?v=20261209-lotDeltaCandidate1';
 import {notificationReadMarkers} from './notification-read-markers.mjs';
 // All data flows through signed-in Firestore's server-authorized group queries.
 // This is a foreground inbox, NOT a claim of lock-screen background delivery.
@@ -195,11 +195,14 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
    if(!result.partial){
     const scopeKey=JSON.stringify([...allowedNow].sort());
     const seen=eventBaseline?.scopeKey===scopeKey?eventBaseline.seen:null;
-    const hints=newlyObservedWorkspaceChanges(entries,seen);
+    const observed=[...entries,...(result.lotObserved||[]).filter(event=>allowedNow.has(event.groupId))];
+    const currentTasks=result.taskScopes||new Map();
+    const priorTasks=seen?eventBaseline.tasks:null;
+    const hints=[...newlyObservedWorkspaceChanges(observed,seen),...changedObservedTaskScopes(priorTasks,currentTasks)];
     // Keep a small seen ring so the 120-row notification window changing does
     // not promote a known older event into a new refresh request.
-    const stable=new Set([...(seen||[]),...entries.map(event=>event.id)]);
-    eventBaseline={scopeKey,seen:new Set([...stable].slice(-360))};
+    const stable=new Set([...(seen||[]),...observed.map(event=>event.id)]);
+    eventBaseline={scopeKey,seen:new Set([...stable].slice(-360)),tasks:currentTasks};
     if(!full)submitHints(hints,generation);
    }
    setStatus(result.partial
