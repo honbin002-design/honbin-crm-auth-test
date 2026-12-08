@@ -116,7 +116,23 @@ html.embedded{height:auto!important;min-height:0!important;overflow-y:hidden!imp
 #cloudRecordBody .note-content{white-space:pre-wrap;font-size:1.05rem;line-height:1.7}
 .drive-photo{max-width:720px;margin:12px 0;padding:10px;border:1px solid #d7e3ef;border-radius:12px;background:#f8fbff}.drive-photo img{display:block;width:100%;max-height:460px;object-fit:contain;border-radius:8px}.drive-photo a{display:inline-block;margin-top:8px;overflow-wrap:anywhere}.drive-photo small{display:block;color:#52647b}.drive-photo-input{margin:12px 0;padding:12px;border:1px solid #d7e3ef;border-radius:10px}.drive-photo-input input{width:100%;box-sizing:border-box}.drive-photo-input button{margin-top:8px}
 #cloudRecordBody .task-detail-panel{border:0;margin:0;padding:0}
-#cloudRecordView .record-actions{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+#cloudRecordView .record-actions,#noteEditor .note-editor-actions{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+#cloudRecordTitle{overflow-wrap:anywhere}
+#cloudRecordView .record-actions button,#noteEditor .note-editor-actions>button{min-height:44px}
+@media(max-width:520px){
+ #cloudRecordView .record-actions{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin:6px 0 8px}
+ #cloudRecordView .record-actions button{width:100%;min-width:0;margin:0;padding:6px 5px}
+ #cloudRecordView #cloudRecordMode{margin:0 0 3px}
+ #cloudRecordView #cloudRecordTitle{margin:0 0 6px}
+ #noteEditor .note-editor-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+ #noteEditor .note-editor-actions>button,#noteEditor .note-editor-actions>details>summary{width:100%;min-width:0;margin:0;padding:5px 3px;text-align:center;overflow-wrap:anywhere}
+ #noteEditor .note-editor-actions>details{min-width:0;position:relative}
+ #noteEditor .note-editor-actions>details>summary{display:grid;place-items:center;min-height:44px;box-sizing:border-box;background:#e7eefb;color:#235088;border-radius:8px;font-weight:700;cursor:pointer}
+ #noteEditor .note-editor-actions>details>button{position:absolute;z-index:5;right:0;top:100%;min-height:44px;white-space:nowrap;background:#e7eefb}
+ #noteEditor #noteAttachmentPanel{margin:6px 0;padding:6px 0 0;border:0;border-top:1px solid #dbe6f1;border-radius:0;background:transparent}
+ #noteEditor #noteAttachmentPanel :is(p,button){margin:5px 0}
+ #noteEditor #noteAttachmentPanel input[type=file]{font-size:16px}
+}
 [hidden]{display:none!important}
 
 /* Compact, readable layout across note, task and settings screens. */
@@ -316,8 +332,8 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <div class="panel" id="noteEditor" hidden><h2 id="noteHeading">新增記事</h2>
    <label for="noteTitle">標題</label><input id="noteTitle" maxlength="120">
    <label>內容</label><p class="hint">可從手機備忘錄或電腦複製後，直接貼入內容或表格。</p><div id="richNoteEditor"></div><textarea id="noteContent" maxlength="30000" hidden></textarea>
-   <div id="noteAttachmentPanel" class="drive-photo-input"><label for="noteAttachmentFiles">從手機上傳照片／檔案</label><input id="noteAttachmentFiles" type="file" multiple><button id="uploadNoteAttachments" type="button">上傳選取檔案／重試</button><button class="alt" id="discardClipboardImages" type="button" hidden>捨棄未上傳的貼上圖片</button><p id="noteAttachmentStatus" class="hint" role="status" aria-live="polite"></p><p class="hint">選取後自動上傳，照片與檔案集中保存在公司 Drive 的「CRM」資料夾；每個檔案最多 20 MB。私人內容僅本人可在 CRM 查看，共用內容依記事簿權限查看。</p><div id="noteAttachmentResults"></div></div><details><summary>已有 Google Drive 照片連結</summary><div id="notePhotoPanel" class="drive-photo-input" hidden><label for="notePhotoUrl">Google Drive 照片連結</label><input id="notePhotoUrl" type="url" inputmode="url" placeholder="貼上照片的 Google Drive 分享連結" autocomplete="off"><button type="button" id="addNotePhoto" class="alt">＋ 加入照片連結</button><p class="hint">先用 Google Drive 上傳照片，僅分享給需要查看的記事簿成員；不要設定「知道連結的任何人」。記事只保存連結，照片仍由 Drive 管理。</p></div></details>
-   <div class="row" style="margin-top:12px"><button id="saveNote">儲存</button><button id="closeNote" class="alt">返回</button><button id="discardNoteDraft" class="alt" type="button">捨棄草稿</button><details><summary>更多</summary><button id="saveSharedNoteTemplate" class="alt" type="button">存成共用記事範本</button></details></div>
+   <div id="noteAttachmentPanel" class="drive-photo-input"><label for="noteAttachmentFiles">從手機上傳照片／檔案</label><input id="noteAttachmentFiles" type="file" multiple><button id="uploadNoteAttachments" type="button">上傳選取檔案／重試</button><button class="alt" id="discardClipboardImages" type="button" hidden>捨棄未上傳的貼上圖片</button><p id="noteAttachmentStatus" class="hint" role="status" aria-live="polite"></p><p class="hint">選取即上傳至公司 Drive 的 CRM 資料夾，單檔最多 20 MB。私人記事僅本人可看，共用記事依記事簿權限。</p><div id="noteAttachmentResults"></div></div><details><summary>已有 Google Drive 照片連結</summary><div id="notePhotoPanel" class="drive-photo-input" hidden><label for="notePhotoUrl">Google Drive 照片連結</label><input id="notePhotoUrl" type="url" inputmode="url" placeholder="貼上照片的 Google Drive 分享連結" autocomplete="off"><button type="button" id="addNotePhoto" class="alt">＋ 加入照片連結</button><p class="hint">先用 Google Drive 上傳照片，僅分享給需要查看的記事簿成員；不要設定「知道連結的任何人」。記事只保存連結，照片仍由 Drive 管理。</p></div></details>
+   <div class="row note-editor-actions"><button id="saveNote">儲存</button><button id="closeNote" class="alt">返回</button><button id="discardNoteDraft" class="alt" type="button">捨棄草稿</button><details><summary>更多</summary><button id="saveSharedNoteTemplate" class="alt" type="button">存成共用記事範本</button></details></div>
    <p id="noteTiming" class="hint">記事文字先保存在本機；附件選取後上傳 Drive，按「儲存」完成雲端記事。</p>
   </div>
  </section>
