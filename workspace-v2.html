@@ -335,7 +335,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
     <label for="taskTitle">任務名稱（必填）</label><input id="taskTitle" maxlength="120" placeholder="例如：確認樣品進度" required>
     
     <div class="task-quick-fields"><div><label for="taskAssignee">指派成員</label><select id="taskAssignee"><option value="">所有成員皆可執行</option></select></div><div><label for="taskDue">完成期限</label><input id="taskDue" type="date"></div></div>
-    <label for="taskDetail">任務說明（選填）</label><textarea id="taskDetail" maxlength="3000" placeholder="要處理的內容"></textarea><details class="task-extra-fields"><summary>更多設定</summary><button id="taskAttachExistingLink" type="button" class="alt">加入既有附件連結</button><label for="taskExecuteDate">預定執行日期（選填）</label><input id="taskExecuteDate" type="date"><div class="row"><button type="button" id="discardTaskLocalDraft" class="alt" hidden>捨棄本機草稿</button><button type="button" id="taskSaveTemplate" class="alt">存成常用範本</button><button type="button" id="taskApplyTemplate" class="alt">套用任務範本</button></div></details>
+    <label for="taskDetail">任務說明（選填）</label><textarea id="taskDetail" maxlength="3000" placeholder="要處理的內容"></textarea><div class="row"><button id="taskAttachExistingLink" type="button" class="alt" aria-label="加入既有 Google Drive 附件連結">＋附件連結</button></div><details class="task-extra-fields"><summary>更多設定</summary><label for="taskExecuteDate">預定執行日期（選填）</label><input id="taskExecuteDate" type="date"><div class="row"><button type="button" id="discardTaskLocalDraft" class="alt" hidden>捨棄本機草稿</button><button type="button" id="taskSaveTemplate" class="alt">存成常用範本</button><button type="button" id="taskApplyTemplate" class="alt">套用任務範本</button></div></details>
     <p class="hint">任務發布後會保留紀錄，發布前請確認內容。</p>
     <div class="row" style="margin-top:12px"><button type="submit" id="taskPublish" disabled>發布任務</button><button id="cancelTaskForm" class="alt" type="button">取消</button></div>
    </form>
@@ -612,7 +612,7 @@ function clearOrders(){
  $('ordersLoading').textContent='訂貨資料載入中……';$('ordersLoading').hidden=false;
 }
 function loadOrdersModule(){
- if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-idb2')
+ if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-catalog1')
   .catch(error=>{ordersModulePromise=null;throw error});
  return ordersModulePromise;
 }
@@ -769,6 +769,25 @@ function orderQuickSeed(q){
   products:Array.isArray(q.products)?q.products.slice(0,2500).filter(Array.isArray).map(v=>[clean(v[0],120),clean(v[1],120),clean(v[2],20),clean(v[3],120),clean(v[4],130)]):[]
  };
 }
+let catalogSequence=0;
+const pendingCatalog=new Map();
+function lookupQuickCatalog(id,kind,query,customer,all,exact){
+ if(window.parent===window||activeQuick?.kind!=='order'||activeQuick.id!==id||!authenticated)return Promise.resolve(null);
+ const seq=++catalogSequence;
+ return new Promise(resolve=>{
+  const timer=setTimeout(()=>{pendingCatalog.delete(seq);resolve(null);},900);
+  pendingCatalog.set(seq,{id,kind,uid,timer,resolve});
+  window.parent.postMessage({type:'HONBIN_QUICK_CATALOG',id,kind,seq,query:String(query||'').slice(0,130),customer:String(customer||'').slice(0,130),all,exact},location.origin);
+ });
+}
+window.addEventListener('message',e=>{
+ if(e.origin!==location.origin||e.source!==window.parent||e.data?.type!=='HONBIN_QUICK_CATALOG_RESULT')return;
+ const x=e.data,p=pendingCatalog.get(x.seq);
+ if(!p||p.uid!==uid||p.id!==x.id||p.kind!==x.kind||activeQuick?.id!==x.id||!authenticated)return;
+ pendingCatalog.delete(x.seq);clearTimeout(p.timer);
+ const safe=orderQuickSeed(x.kind==='customer'?{customers:x.rows}:{products:x.rows});
+ p.resolve({rows:x.kind==='customer'?safe.customers:safe.products,common:x.common===true});
+});
 function replyQuick(type,id,result=null){
  if(window.parent!==window)window.parent.postMessage({type,id,result},location.origin);
 }
@@ -781,14 +800,21 @@ function closeQuickFlow(result,notify=true){
  const {id}=activeQuick;activeQuick=null;hideQuickHeader();
  if(notify)replyQuick('HONBIN_QUICK_FINISHED',id,result);
 }
-function cancelQuickFlow(notify=true){
+async function cancelQuickFlow(notify=true){
  if(!activeQuick)return;
  if(activeQuick.kind==='task'&&taskPublishSubmitting)return;
  if(activeQuick.kind==='order'&&ordersUi?.isBusy?.())return;
  if(activeQuick.kind==='note'&&localPrivateMode){if(notify){$('localNoteCancel').click();return;}localPrivate.hide();localPrivateMode=false;}
- if(activeQuick.kind==='note'&&!$('noteEditor').hidden){void saveDraft();clearEditor();}
- if(activeQuick.kind==='task'){saveTaskDraft();setTaskForm(false);}
- if(activeQuick.kind==='order')ordersUi?.closeQuick?.();
+
+ const opening=activeQuick;
+ if(opening.kind==='note'&&!$('noteEditor').hidden){
+  if(clipboardImages.length&&!confirm('尚有貼上圖片未上傳，返回將捨棄這些圖片，確定？'))return;
+  if(!await saveDraft()||activeQuick!==opening)return;
+  clearEditor();
+ }
+ if(opening.kind==='task'){if(!await saveTaskDraft()||activeQuick!==opening)return;setTaskForm(false);}
+ if(opening.kind==='order'&&ordersUi&&(!await ordersUi.closeQuick()||activeQuick!==opening))return;
+
  closeQuickFlow('cancelled',notify);
 }
 $('quickEntryBack').onclick=()=>cancelQuickFlow();
@@ -878,7 +904,7 @@ async function launchQueuedQuick(){
    tab('Orders',{fromNotification:true});
    await ensureOrders();
    if(activeQuick?.id!==request.id)return;
-   if(!await ordersUi?.openQuick?.(c,result=>{if(activeQuick?.id===request.id)closeQuickFlow(result);}))throw Error('尚無可用的訂貨群組。');
+   if(!await ordersUi?.openQuick?.({...c,lookup:(...args)=>lookupQuickCatalog(request.id,...args)},result=>{if(activeQuick?.id===request.id)closeQuickFlow(result);}))throw Error('尚無可用的訂貨群組。');
   }
   replyQuick('HONBIN_QUICK_READY',request.id);
  }catch(error){

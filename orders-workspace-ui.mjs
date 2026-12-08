@@ -105,16 +105,42 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   $('quickAllProducts').hidden=!common.length;
   return available;
  }
- function setQuickProduct(){
-  if(!quickContext||drafts.read(groupId)?.pending)return;
-  const form=$('form'),key=form.elements.namedItem('productName').value.trim();
-  const matches=(dataForQuickOptions()||[]).filter(row=>(row[1]||row[0])===key||row[0]===key);
-  if(matches.length!==1)return;
-  const [name,model,unit,supplier]=matches[0];
+ function applyProductRow(row,key){
+  const form=$('form');
+  if(form.elements.namedItem('productName').value.trim()!==key||!row||!quickContext||drafts.read(groupId)?.pending)return;
+  const [name,model,unit,supplier]=row;
   if(model)form.elements.namedItem('productName').value=model;
   if(unit)form.elements.namedItem('unit').value=unit;
   if(supplier)form.elements.namedItem('supplierName').value=supplier;
   preserveOrderDraft();
+ }
+ let catalogTicket=0,customerTicket=0,catalogTimer,customerTimer;
+ function productInput(){return $('form').elements.namedItem('productName');}
+ async function refreshQuickProducts(exact=false){
+  const own=quickContext,selected=groupId,ticket=++catalogTicket;
+  if(!own?.lookup||drafts.read(selected)?.pending)return;
+  const key=productInput().value.trim(),client=$('quickCustomer').value.trim(),all=$('quickOrderIncludeAll').checked;
+  const result=await own.lookup('product',key,client,all,exact);
+  if(!result||own!==quickContext||selected!==groupId||ticket!==catalogTicket||productInput().value.trim()!==key||
+     $('quickCustomer').value.trim()!==client||$('quickOrderIncludeAll').checked!==all)return;
+  $('quickAllProducts').hidden=!result.common;
+  $('quickProductList').replaceChildren(...result.rows.filter(row=>row[0]||row[1]).map(row=>new Option(row[0]+(row[3]?'｜'+row[3]:''),row[1]||row[0])));
+  if(exact&&result.rows.length===1)applyProductRow(result.rows[0],key);
+ }
+ async function refreshQuickCustomers(){
+  const own=quickContext,ticket=++customerTicket,term=$('quickCustomer').value;
+  if(!own?.lookup)return;
+  const result=await own.lookup('customer',term,'',true,false);
+  if(result&&own===quickContext&&ticket===customerTicket&&term===$('quickCustomer').value)
+   $('quickCustomerList').replaceChildren(...result.rows.filter(x=>x[0]).map(x=>new Option(x[1],x[0])));
+ }
+ function setQuickProduct(){
+  if(!quickContext||drafts.read(groupId)?.pending)return;
+  clearTimeout(catalogTimer);
+  const key=productInput().value.trim();
+  const matches=(dataForQuickOptions()||[]).filter(row=>(row[1]||row[0])===key||row[0]===key);
+  if(matches.length===1)applyProductRow(matches[0],key);
+  else if(key)void refreshQuickProducts(true);
  }
  function applyQuickOrderUI(){
   root.querySelector('#quickOrderPick').hidden=!quickContext;
@@ -126,6 +152,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   $('quickCustomerList').replaceChildren(...(quickContext.customers||[]).filter(x=>x[0]).map(x=>new Option(x[1],x[0])));
   $('quickOrderRecent').replaceChildren(new Option('不帶入',''),...items.slice(0,12).map(x=>new Option(x.details.productName+'｜'+x.details.supplierName,x.id)));
   dataForQuickOptions();
+  void refreshQuickProducts();void refreshQuickCustomers();
  }
  async function openQuick(context,onDone){
   await ready;
@@ -145,12 +172,19 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   }
   $('editTitle').textContent='快速訂貨';applyQuickOrderUI();return true;
  }
- function closeQuick(){
-  preserveOrderDraft();quickContext=null;quickDone=null;
-  container.classList.remove('show-order-quick');applyQuickOrderUI();clearView();
+ async function closeQuick({alreadyPreserved=false}={}){
+  const active=quickContext;
+  if(!active||!alreadyPreserved&&!await preserveOrderDraft()||quickContext!==active)return false;
+  quickContext=null;quickDone=null;
+  container.classList.remove('show-order-quick');applyQuickOrderUI();clearView();return true;
  }
- $('quickCustomer').oninput=() => { if(quickContext){quickContext.customer=$('quickCustomer').value;dataForQuickOptions();} };
- $('quickOrderIncludeAll').onchange=dataForQuickOptions;
+ $('quickCustomer').oninput=()=>{
+  if(!quickContext)return;
+  quickContext.customer=$('quickCustomer').value;clearTimeout(customerTimer);clearTimeout(catalogTimer);
+  customerTimer=setTimeout(()=>{void refreshQuickCustomers();void refreshQuickProducts();},110);
+ };
+ $('quickOrderIncludeAll').onchange=()=>{void refreshQuickProducts();};
+ productInput().addEventListener('input',()=>{clearTimeout(catalogTimer);catalogTimer=setTimeout(()=>{void refreshQuickProducts()},110);});
  $('form').elements.namedItem('productName').addEventListener('change',setQuickProduct);
  $('quickOrderRecent').onchange=()=>{
   if(!quickContext||drafts.read(groupId)?.pending)return;
@@ -162,7 +196,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   if(!quickContext)return;
   const pending=drafts.read(groupId)?.pending;
   if(!pending&&!await drafts.save(groupId,draftData())){showStatus('本機草稿未能保存，請先保留畫面。',true);return;}
-  const done=quickDone;closeQuick();done?.('draft');
+  const done=quickDone;if(await closeQuick({alreadyPreserved:true}))done?.('draft');
  };
  function reopenDraft(){
   const saved=drafts.read(groupId);if(!saved)return;
@@ -362,7 +396,7 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
   filter=button.dataset.filter;applyStatusFilter();prefs.view('Orders',{filter});load(true);
  });
  $('list').onclick=event=>{const arrival=event.target.closest('button[data-arrive]');if(arrival){openArrival(arrival.dataset.arrive);return;}const button=event.target.closest('button[data-id]');if(button)void showDetail(button.dataset.id)};
- $('cancel').onclick=async()=>{if(!await preserveOrderDraft())return;if(quickContext){const done=quickDone;closeQuick();done?.('cancelled');return;}preserveOrderDraft();clearView();};
+ $('cancel').onclick=async()=>{if(!await preserveOrderDraft())return;if(quickContext){const done=quickDone;if(await closeQuick({alreadyPreserved:true}))done?.('cancelled');return;}clearView();};
  $('saveOrderTemplate').onclick=()=>{
   if(disposed||auth.currentUser?.uid!==owner||$('editor').hidden)return;
   const values=new FormData($('form'));
