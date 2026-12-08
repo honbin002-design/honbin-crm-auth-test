@@ -572,7 +572,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button data-settings-section="backup" type="button">備份與還原 ＞</button>
  </nav>
  <button id="backSettingsMenu" type="button" class="alt" hidden>〈 返回設定</button>
- <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/08 · pagerMobile1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
+ <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/08 · taskTabReuse1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
  <div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="quickNotePreference" hidden><summary>快速記事偏好</summary><label>預設儲存位置<select id="defaultQuickNoteLocation"></select></label></details><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
@@ -745,6 +745,8 @@ let inviteGroups=[],inviteGroupId='',inviteLoaded=false,receivedLoaded=false,inv
 let notePageIndex=0,noteCursors=[null],noteHasMore=false;
 let taskOfflineTicket=0;
 let taskStatus='OPEN',taskPageIndex=0,taskCursors={OPEN:[null],DONE:[null]},taskHasMore=false,taskPageData=null,taskFocused=false,focusedNote=false;
+const recentTaskStatusPages=new Map();
+function clearRecentTaskStatusPages(){recentTaskStatusPages.clear();}
 const scope=()=>$('mode').value==='PRIVATE'?{mode:'PRIVATE'}:{mode:'SHARED',groupId:selected?.id};
 const context=()=>uid?{uid,mode:$('mode').value,groupId:$('mode').value==='SHARED'?selected?.id:null}:null;
 const mayWrite=()=>$('mode').value==='PRIVATE'||['ADMIN','EDITOR'].includes(selected?.role);
@@ -788,7 +790,7 @@ function updateConnectivityNotice(){
  $('openWorkOverview').hidden=!navigator.onLine||!authenticated||localPrivateMode;
  el.textContent='目前離線：已顯示的資料可能不是最新版本，請恢復網路後再執行共用資料異動。';
 }
-window.addEventListener('offline',()=>{closeLotJournal();++sharedNetworkEpoch;membershipProof=null;groupReadFlight=null;sharedRecheck=null;$('workOverview')?.remove();invalidateHostSearch();updateConnectivityNotice();void sendCachedHomeSummary().catch(()=>{});});
+window.addEventListener('offline',()=>{clearRecentTaskStatusPages();closeLotJournal();++sharedNetworkEpoch;membershipProof=null;groupReadFlight=null;sharedRecheck=null;$('workOverview')?.remove();invalidateHostSearch();updateConnectivityNotice();void sendCachedHomeSummary().catch(()=>{});});
 window.addEventListener('online',()=>{
  workspaceGroupListsAt=null;$('offlineSessionSummary')?.remove();updateConnectivityNotice();
  if(authenticated)void recheckSharedMembership();
@@ -886,6 +888,7 @@ function checkGroupDirectory(s){
  if(s.revision!==groupDirectoryRevision)throw Error('GROUP_DIRECTORY_CHANGED');
 }
 function invalidateSharedGroupDirectory(){
+ clearRecentTaskStatusPages();
  ++groupDirectoryRevision;groupReadFlight=null;membershipProof=null;workspaceGroupListsAt=null;
  $('workOverview')?.remove();invalidateHostSearch();
 }
@@ -1015,6 +1018,7 @@ function tab(name,{skipTaskLoad=false,skipNoteLoad=false,skipGroupRead=false,fro
  if(name!=='Lot')closeLotJournal();
  if(name!=='Notes')closeNotebookMenus();
  if(name!=='Tasks'||skipTaskLoad||fromNotification)pendingTaskTabRead=null;
+ if(name!=='Tasks'||fromNotification)clearRecentTaskStatusPages();
  if(name!=='Notes'||skipNoteLoad||fromNotification){pendingNoteTabRead=null;if(name!=='Notes')++noteReadGeneration;}
  if(localPrivateMode){localPrivateMode=false;localPrivate.hide();}
  updateConnectivityNotice();
@@ -2283,7 +2287,8 @@ function taskCategory(item){
  if(days!==null&&days<=3)return 'soon';
  return 'open';
 }
-async function loadTasks({reset=true,reuse=false,focusItem=null,listOnly=false}={}){
+async function loadTasks({reset=true,reuse=false,focusItem=null,listOnly=false,reuseStatus=false}={}){
+ if(reset||!navigator.onLine||(!reuseStatus&&!reuse&&!listOnly))clearRecentTaskStatusPages();
  // Leaving the Tasks page does not cancel a server write, but it stops
  // gathering names and extension details for an invisible list.
  const taskListVisible=()=>lastAppTab==='Tasks'&&!localPrivateMode&&(!listOnly||taskPlainListActive());
@@ -2363,14 +2368,27 @@ async function loadTasks({reset=true,reuse=false,focusItem=null,listOnly=false}=
  const pageRequests=reuseExisting&&taskPageData.requests instanceof Map?taskPageData.requests:new Map();
  let page;
  const cursor=taskCursors[loadedStatus][loadedPageIndex];
+ const statusPageKey=JSON.stringify([s.uid,s.epoch,s.network,s.revision,loadedRole,'tasks',taskGroupId,loadedStatus,loadedPageIndex,cursor?.id??null]);
+ const proof=workspaceGroupListsAt,proofAge=Date.now()-(proof?.at||0);
+ const mayReuse=!!proof&&proof.uid===s.uid&&proof.epoch===s.epoch&&proof.network===s.network&&proof.revision===s.revision&&
+  proofAge>=0&&proofAge<15000&&groupItems.some(entry=>entry.id===taskGroupId&&entry.role===loadedRole);
+ const visit=recentTaskStatusPages.get(statusPageKey),visitAge=performance.now()-(visit?.since??-Infinity);
+ const fromStatusMemory=!focusItem&&reuseStatus&&loadedPageIndex===0&&mayReuse&&visitAge>=0&&visitAge<10000;
  try{page=focusItem?{items:[focusItem],cursor:null,hasMore:false}:
-  reuseExisting?taskPageData.page:await shareWorkspacePage(JSON.stringify([s.uid,s.epoch,s.network,s.revision,loadedRole,'tasks',taskGroupId,loadedStatus,loadedPageIndex,cursor?.id??null]),()=>{
+  reuseExisting?taskPageData.page:fromStatusMemory?visit.page:await shareWorkspacePage(statusPageKey,()=>{
    checkGroupDirectory(s);
    if(!taskListVisible()||taskSelected?.id!==taskGroupId||taskSelected?.role!==loadedRole||taskStatus!==loadedStatus||taskPageIndex!==loadedPageIndex)throw Error('TASK_SCOPE_CHANGED');
   },()=>tasks.listPage(taskGroupId,{status:loadedStatus,cursor,size:10}));
  }catch(error){if(!pageStillCurrent())return;setPagerStatus('taskPageStatus','任務未更新，請重新整理重試。','',true);throw error}
  check(s);if(!pageStillCurrent())return;
- if(!reuseExisting)void rememberSharedReadPage(['tasks',taskGroupId,loadedStatus,focusItem?.id||loadedPageIndex],page.items,pageStillCurrent);
+ if(!reuseExisting&&!fromStatusMemory){
+  if(!focusItem&&loadedPageIndex===0&&mayReuse){
+   recentTaskStatusPages.delete(statusPageKey);
+   recentTaskStatusPages.set(statusPageKey,{page,since:performance.now(),confirmedAt:Date.now()});
+   while(recentTaskStatusPages.size>2)recentTaskStatusPages.delete(recentTaskStatusPages.keys().next().value);
+  }
+  void rememberSharedReadPage(['tasks',taskGroupId,loadedStatus,focusItem?.id||loadedPageIndex],page.items,pageStillCurrent);
+ }
  const nextRender=document.createDocumentFragment();
  const fieldIndex=new Map();
  const categories=[
@@ -2632,7 +2650,7 @@ async function loadTasks({reset=true,reuse=false,focusItem=null,listOnly=false}=
   (sections.get(taskCategory(item))||nextRender).append(box);
  }
  if(!pageStillCurrent())return;
- taskPageData=focusItem?null:{uid,epoch,network:s.network,groupId:taskGroupId,role:taskSelected.role,status:taskStatus,index:taskPageIndex,page,requests:pageRequests,at:priorAt??Date.now()};
+ taskPageData=focusItem?null:{uid,epoch,network:s.network,groupId:taskGroupId,role:taskSelected.role,status:taskStatus,index:taskPageIndex,page,requests:pageRequests,at:priorAt??(fromStatusMemory?visit.confirmedAt:Date.now())};
  taskHasMore=page.hasMore;taskCursors[taskStatus][taskPageIndex+1]=page.cursor;
  $('taskPrev').disabled=!!focusItem||taskPageIndex===0;$('taskNext').disabled=!!focusItem||!taskHasMore;
  if(focusItem)setPagerStatus('taskPageStatus','通知指定任務｜返回列表請點上方狀態頁籤','',true);
@@ -3438,7 +3456,7 @@ $('taskReviewTab').onclick=()=>runCachedRead(async()=>{
 for(const [id,status] of [['taskOpenTab','OPEN'],['taskDoneTab','DONE']])$(id).onclick=()=>runCachedRead(async()=>{
  const reviewing=taskReviewOnly;taskReviewOnly=false;$('taskReviewTab').setAttribute('aria-pressed','false');
  if(reviewing&&taskStatus===status&&!taskFocused){$(id).setAttribute('aria-pressed','true');filterLoadedTasks();return;}
- if(taskStatus===status&&!taskFocused)return;taskStatus=status;localPrefs.view('Tasks',{filter:status,scroll:window.scrollY});taskPageIndex=0;taskPageData=null;await loadTasks({reset:false});
+ if(taskStatus===status&&!taskFocused)return;taskStatus=status;localPrefs.view('Tasks',{filter:status,scroll:window.scrollY});taskPageIndex=0;taskPageData=null;await loadTasks({reset:false,reuseStatus:true});
 });
 $('taskPrev').onclick=()=>runCachedRead(async()=>{if(taskPageIndex>0){taskPageIndex--;taskPageData=null;await loadTasks({reset:false})}});
 $('taskNext').onclick=()=>runCachedRead(async()=>{if(taskHasMore){taskPageIndex++;taskPageData=null;await loadTasks({reset:false})}});
