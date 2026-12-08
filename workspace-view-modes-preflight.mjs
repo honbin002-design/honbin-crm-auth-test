@@ -14,15 +14,20 @@ class Element{
  replaceChildren(...children){for(const c of this.children)c.parentNode=null;this.children=[];this.append(...children)}
  get isConnected(){return this.root||!!this.parentNode?.isConnected}
  querySelectorAll(selector){const tags=selector.toUpperCase().split(',');return this.children.flatMap(c=>[...(tags.includes(c.tagName)?[c]:[]),...c.querySelectorAll(selector)])}
+ setAttribute(k,v){this[k]=v}
+ remove(){if(this.parentNode){this.parentNode.children=this.parentNode.children.filter(n=>n!==this);this.parentNode=null;}}
+ insertBefore(node,before){const i=this.children.indexOf(before);assert(i>=0);for(const c of node.children){c.parentNode=this;}this.children.splice(i,0,...node.children);node.children=[];}
  focus(){} scrollIntoView(){}
 }
 const nodes=new Map(),$=id=>{if(!nodes.has(id)){const e=new Element();e.root=true;e.id=id;nodes.set(id,e)}return nodes.get(id)};
 const window={scrollTo(){}};window.parent=window;
 let writable=true,draft=null;
 const messages=[];
-const sandbox={$,window,photoLine,attachmentLine,offlineAttachments,globalRecordOrigin:false,authenticated:true,navigator:{onLine:true},scope:()=>({mode:'PRIVATE'}),document:{createElement:tag=>new Element(tag),documentElement:{classList:{contains:()=>false}}},location:{origin:'https://synthetic.test'},
- requestAnimationFrame:f=>f(),mk:(tag,text='')=>Object.assign(new Element(tag),{textContent:text}),
- mayWrite:()=>writable,say:m=>messages.push(m),context:()=>({uid:'synthetic'}),session:()=>({uid:'synthetic'}),check:()=>{},drafts:{read:async()=>draft},items:[],current:null,pendingId:null};
+const frames=new Map();let nextFrame=0;
+const flushPaint=()=>{for(let i=0;frames.size&&i<24;i++){const pending=[...frames];for(const [id,f] of pending){if(frames.delete(id))f();}}assert.equal(frames.size,0)};
+const sandbox={$,window,uid:'synthetic',epoch:1,auth:{currentUser:{uid:'synthetic'}},performance:{now:()=>0},closeNotebookMenus:()=>{},noteEditOrigin:null,photoLine,attachmentLine,offlineAttachments,globalRecordOrigin:false,authenticated:true,navigator:{onLine:true},scope:()=>({mode:'PRIVATE'}),document:{createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('fragment'),documentElement:{classList:{contains:()=>false}}},location:{origin:'https://synthetic.test'},
+ requestAnimationFrame:f=>{frames.set(++nextFrame,f);return nextFrame;},cancelAnimationFrame:id=>frames.delete(id),mk:(tag,text='')=>Object.assign(new Element(tag),{textContent:text}),
+ mayWrite:()=>writable,say:m=>messages.push(m),context:()=>({uid:'synthetic'}),session:()=>({uid:'synthetic',epoch:1}),check:()=>{},drafts:{read:async()=>draft},items:[],current:null,pendingId:null};
 const ctx=vm.createContext(sandbox);
 vm.runInContext(readFileSync('note-rich-editor.mjs','utf8').replaceAll('export function ','function '),ctx);
 vm.runInContext("const isNoteAttachment=line=>!!(attachmentLine(line)||photoLine(line)); const richEditor={load(){},focus(){}}; function setNoteContent(value){$('noteContent').value=value;richEditor.load(value)}",ctx);
@@ -30,16 +35,16 @@ vm.runInContext(fragment('function clearEditor(){','function draftSnap()')+fragm
 const run=code=>vm.runInContext(code,ctx);
 $('noteEditor').hidden=true;
 ctx.note={id:'note-1',version:7,title:'檢視測試',content:'安全的合成內容'};
-run('openNoteView(note)');
+run('openNoteView(note)');flushPaint();
 assert.equal($('cloudRecordView').hidden,false);
 assert.equal($('cloudRecordView').dataset.mode,'view');
 assert.equal($('noteEditor').hidden,true,'title opens read-only view');
 assert.equal($('cloudRecordBody').querySelectorAll('input,textarea,select').length,0);
 assert.equal(ctx.current,null,'view does not establish edit version');
 ctx.photoNote={...ctx.note,content:addDrivePhoto('現場紀錄','https://drive.google.com/file/d/A12345678901234567890123456789012/view')};
-run('openNoteView(photoNote)');
+run('openNoteView(photoNote)');flushPaint();
 assert.equal($('cloudRecordBody').querySelectorAll('figure').length,1,'shared photo renders in read-only note');
-run('openNoteView(note)');
+run('openNoteView(note)');flushPaint();
 run('editCloudRecord()');
 assert.equal($('noteEditor').hidden,false,'explicit edit opens editor');
 assert.equal(ctx.current.id,'note-1');assert.equal(ctx.current.version,7,'optimistic version retained');

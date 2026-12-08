@@ -11,7 +11,7 @@ function fragment(start,end){
 }
 const helpers=fragment('function setTaskForm(open){',"$('toggleTaskForm').onclick=");
 const handler=fragment("$('taskForm').onsubmit=e=>{",'\nasync function checkPushReadiness()');
-function createHarness(failRefresh=false){
+function createHarness(failRefresh=false,online=true,{locked=false,badReceipt=false}={}){
  let resolveWrite,rejectWrite,operation=null,creations=0,ids=0,confirmationCount=0,refreshCount=0;
  const write=new Promise((res,rej)=>{resolveWrite=res;rejectWrite=rej});
  const messages=[],announcements=[],opened=[],elements=new Map();
@@ -31,7 +31,12 @@ function createHarness(failRefresh=false){
  node('taskSearch').value='測試過濾';
  node('taskSearchField').value='content';
  const window={parent:{postMessage:(payload,origin)=>messages.push({payload,origin})}};
+ let pendingDraft=null,localSaves=0;
  const sandbox={
+  navigator:{onLine:online,...locked?{locks:{request:async (_name,opts,action)=>{assert.equal(opts.ifAvailable,true);return action(null)}}}:{}},uid:'test',taskAssigneeNeedsConfirmation:false,taskDraftGroup:'',activeQuick:null,
+  saveTaskDraft:()=>{localSaves++},taskDraftDisplay:()=>{},
+  currentTaskDraft:()=>({title:node('taskTitle').value,description:node('taskDetail').value}),
+  taskDrafts:{refresh:async()=>{},read:()=>pendingDraft,save:async(_id,values,{pending})=>{pendingDraft={values,pending};return true},remove:async(_id,pending)=>{assert.equal(pendingDraft?.pending,pending);pendingDraft=null}},
   window,location:{origin:'https://example.test'},
   document:{documentElement:{classList:{contains:key=>key==='embedded'}}},
   TASK_RULES_ENABLED:true,TASK_V3_RULES_ENABLED:true,
@@ -39,7 +44,7 @@ function createHarness(failRefresh=false){
   $:node,confirm:()=>{confirmationCount++;return true},
   tasks:{
    newId:()=>{ids++;return 'task_id_1'},
-   create:async payload=>{creations++;await write;return {alreadyCreated:false,payload}}
+   create:async payload=>{creations++;await write;return {id:badReceipt?'another-task':payload.taskId,alreadyCreated:false,payload}}
   },
   say:m=>announcements.push(m),session:()=>({uid:'test'}),
   check:()=>{},tab:(name,opts)=>opened.push({name,opts}),
@@ -59,7 +64,7 @@ async function run(action){
  return {ctx,node,messages,announcements,opened,
   submit(){node('taskForm').onsubmit({preventDefault(){}})},
   resolveWrite,rejectWrite,
-  get state(){return {creations,ids,confirmationCount,refreshCount,
+  get state(){return {creations,ids,confirmationCount,refreshCount,localSaves,pendingDraft,
    taskStatus:vm.runInContext('taskStatus',ctx),
    pendingTaskWrite:vm.runInContext('pendingTaskWrite',ctx),
    taskPublishSubmitting:vm.runInContext('taskPublishSubmitting',ctx),
@@ -68,7 +73,7 @@ async function run(action){
 async function flush(){await new Promise(resolve=>setImmediate(resolve))}
 {
  const t=createHarness();
- t.submit();t.submit();t.submit();
+ t.submit();t.submit();t.submit();await flush();
  assert.equal(t.state.creations,1,'three immediate taps create one write');
  assert.equal(t.state.ids,1,'same task ID');
  assert.equal(t.state.confirmationCount,1,'one confirmation');
@@ -83,7 +88,7 @@ async function flush(){await new Promise(resolve=>setImmediate(resolve))}
  assert.deepEqual(t.messages.map(x=>x.payload.type),['HONBIN_CLOUD_TASK_PUBLISHED']);
  assert.equal(t.state.refreshCount,1,'list refreshed once');
  assert.equal(t.state.taskPublishSubmitting,false,'lock released after success');
- assert.equal(t.state.pendingTaskWrite,null,'confirmed ID cleared');
+ assert.equal(t.state.pendingDraft,null,'confirmed local receipt cleared');
  assert.equal(t.opened[0].name,'Tasks');
 }
 {
@@ -96,10 +101,30 @@ async function flush(){await new Promise(resolve=>setImmediate(resolve))}
 }
 {
  const t=createHarness();
- t.submit();t.rejectWrite(Error('synthetic network'));await flush();await flush();
- assert.equal(t.state.pendingTaskWrite.id,'task_id_1');
+ t.submit();await flush();t.rejectWrite(Error('synthetic network'));await flush();await flush();
+ assert.equal(t.state.pendingDraft.pending,'task_id_1');
  assert.equal(t.state.taskPublishSubmitting,false,'retry unlocked after uncertain result');
  t.submit();await flush();
  assert.equal(t.state.ids,1,'same ID on uncertain retry, not a duplicate');
+}
+{
+ const t=createHarness(false,false);
+ t.submit();await flush();
+ assert.equal(t.state.creations,0,'offline blocks write');
+ assert.equal(t.state.localSaves,1,'offline preserves draft');
+}
+{
+ const t=createHarness(false,true,{locked:true});
+ t.submit();await flush();
+ assert.equal(t.state.creations,0,'a different window holds the submit lock');
+ assert.equal(t.state.ids,0,'the denied caller never reserves a new source ID');
+}
+{
+ const t=createHarness(false,true,{badReceipt:true});
+ t.submit();await flush();t.resolveWrite();await flush();
+ assert.equal(t.state.creations,1);
+ assert.equal(t.state.pendingDraft.pending,'task_id_1','a mismatched receipt preserves the original ID for safe retry');
+ assert.equal(t.node('taskTitle').value,'通知測試');
+ assert.equal(t.messages.length,0,'do not report success for another receipt');
 }
 console.log('TASK_PUBLISH_SINGLE_SUBMISSION_RETURN_TO_LIST_AND_RETRY_ID_PASS');
