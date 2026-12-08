@@ -353,7 +353,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button data-settings-section="backup" type="button">備份與還原 ＞</button>
  </nav>
  <button id="backSettingsMenu" type="button" class="alt" hidden>〈 返回設定</button>
- <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
+ <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">目前版本：2026/12/08 · audit1</p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
  <div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="quickNotePreference" hidden><summary>快速記事偏好</summary><label>預設儲存位置<select id="defaultQuickNoteLocation"></select></label></details><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
@@ -442,7 +442,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
 import {createReadCache} from "./crm-offline-read-cache.mjs";
 import {mountPrivateNotes} from "./crm-private-notes-ui.mjs?v=20261208-flow6";
 import {readPrivateNotesArchive} from "./crm-private-notes-transfer.mjs";
-import {cachedWorkspaceIndex,cachedWorkOverview,renderOfflineWorkspace} from "./crm-offline-browser.mjs?v=20261208-flow6";
+import {cachedWorkspaceIndex,cachedWorkOverview,matchesHomeMetric,renderOfflineWorkspace} from "./crm-offline-browser.mjs?v=20261208-audit1";
 import {durableDrafts} from './crm-durable-drafts.mjs?v=20261208-idb2';
 import {scopedTaskDrafts} from './crm-task-drafts.mjs?v=20261208-refine2';
 import {offlineAttachments} from './crm-offline-attachments.mjs?v=20261208-refine3';
@@ -719,7 +719,11 @@ window.addEventListener('message',event=>{
  }
  if(event.data?.type==='HONBIN_HOME_OPEN_VIEW'){
   const v=({notes:'Notes',tasks:'Tasks',orders:'Orders',notifications:'Notifications'})[event.data.tab];
-  if(v&&typeof v==='string')tab(v);
+  const metric=event.data.metric;
+  if(['open','overdue','receiving'].includes(metric)){
+   pendingQuickWorkspace={query:'',metric,at:Date.now()};void openPendingCachedSearch();return;
+  }
+  if(v&&typeof v==='string'){tab(v);if(v==='Notifications'&&metric==='unread')$('showUnreadNotifications').click();}
  }
  if(event.data?.type==='HONBIN_QUICK_ENTRY'){
   const {id,kind,context}=event.data;if(/^[0-9a-f-]{36}$/.test(id||'')&&['note','task','order'].includes(kind)){
@@ -956,8 +960,8 @@ async function sendCachedHomeSummary(){
  }
  const rows=cachedWorkspaceIndex(snapshots,verified);
  const today=taipeiDateKey(),base=cachedWorkOverview(rows,account,today);
- const open=rows.filter(r=>r.kind==='tasks'&&r.item.status==='OPEN'&&r.item.assignedUid===account).length;
- const orders=rows.filter(r=>r.kind==='orders'&&['ORDERED','PARTIAL'].includes(r.item.details?.status)).length;
+ const open=rows.filter(r=>matchesHomeMetric(r,'open',account,today)).length;
+ const orders=rows.filter(r=>matchesHomeMetric(r,'receiving',account,today)).length;
  const at=rows.reduce((n,row)=>Math.max(n,row.at),confirmedAt);
  const allowedIds=new Set(verified.map(g=>g.id));
  const hasTaskPage=snapshots.some(row=>row.scope[0]==='tasks'&&allowedIds.has(row.scope[1]));
@@ -1043,16 +1047,16 @@ async function offlineAttachmentReader(account,record,file){
  if(!allowed()||!thumb)return null;
  const blob=await thumb.blob();return allowed()?{blob,thumbnail:true}:null;
 }
-async function loadOfflineWorkspace(account,verified,generation,initialQuery='',initialRecord=null){
+async function loadOfflineWorkspace(account,verified,generation,initialQuery='',initialRecord=null,homeMetric=''){
  if(!verifyOfflineSession(verified,auth?.currentUser)||generation!==epoch||auth?.currentUser?.uid!==account||navigator.onLine)return;
  const snapshots=await crmReadCache.list();
  if(generation!==epoch||auth?.currentUser?.uid!==account||navigator.onLine)return;
  $('offlineSessionSummary')?.remove();
  const panel=document.createElement('section');panel.id='offlineSessionSummary';
- renderOfflineWorkspace({root:panel,snapshots,initialQuery,initialRecord,verifiedGroups:verified.value.groups,verifiedAt:verified.at,stillAllowed:()=>!navigator.onLine&&generation===epoch&&auth?.currentUser?.uid===account&&verifyOfflineSession(verified,auth.currentUser),readCachedAttachment:(record,file)=>offlineAttachmentReader(account,record,file)});
+ renderOfflineWorkspace({root:panel,snapshots,initialQuery,initialRecord,homeMetric,account,today:taipeiDateKey(),verifiedGroups:verified.value.groups,verifiedAt:verified.at,stillAllowed:()=>!navigator.onLine&&generation===epoch&&auth?.currentUser?.uid===account&&verifyOfflineSession(verified,auth.currentUser),readCachedAttachment:(record,file)=>offlineAttachmentReader(account,record,file)});
  $('settingsPanel').prepend(panel);
 }
-function openWorkOverview(initialQuery=''){return run(async()=>{
+function openWorkOverview(initialQuery='',homeMetric=''){return run(async()=>{
  const ss=session();
  if(!navigator.onLine||!authenticated||localPrivateMode)return;
  const available=await verifiedOrderGroups();check(ss);
@@ -1060,7 +1064,7 @@ function openWorkOverview(initialQuery=''){return run(async()=>{
  if(!navigator.onLine)return;
  await loadGroups(available);check(ss);tab('Settings',{skipGroupRead:true});$('workOverview')?.remove();
  const panel=document.createElement('section');panel.id='workOverview';panel.className='panel';
- renderOfflineWorkspace({root:panel,snapshots,initialQuery,verifiedGroups:available,verifiedAt:Date.now(),stillAllowed:()=>navigator.onLine&&ss.epoch===epoch&&auth?.currentUser?.uid===ss.uid,preferences:localPreferences({storage:localStorage,currentUid:()=>ss.epoch===epoch&&auth?.currentUser?.uid===ss.uid?ss.uid:''}),account:ss.uid,today:taipeiDateKey()});
+ renderOfflineWorkspace({root:panel,snapshots,initialQuery,homeMetric,verifiedGroups:available,verifiedAt:Date.now(),stillAllowed:()=>navigator.onLine&&ss.epoch===epoch&&auth?.currentUser?.uid===ss.uid,preferences:localPreferences({storage:localStorage,currentUid:()=>ss.epoch===epoch&&auth?.currentUser?.uid===ss.uid?ss.uid:''}),account:ss.uid,today:taipeiDateKey()});
  const jump=mk('p','');jump.className='row';
  for(const [label,destination] of [['共用記事','Notes'],['進行中任務','Tasks'],['訂貨管理','Orders'],['訊息通知','Notifications']]){
   const btn=mk('button',label+(destination==='Notifications'&&!$('notificationCount').hidden?'（'+$('notificationCount').textContent+' 則未讀）':''));btn.type='button';btn.className='alt';btn.onclick=()=>tab(destination);jump.append(btn);
@@ -1075,10 +1079,10 @@ async function openPendingCachedSearch(){
   const user=auth?.currentUser;if(!user)return;
   const hit=await crmReadCache.get(verifiedSessionScope),generation=epoch;
   if(pending!==pendingQuickWorkspace||!verifyOfflineSession(hit,auth.currentUser)||user.uid!==auth.currentUser?.uid)return;
-  pendingQuickWorkspace=null;tab('Settings');await loadOfflineWorkspace(user.uid,hit,generation,pending.query);return;
+  pendingQuickWorkspace=null;tab('Settings');await loadOfflineWorkspace(user.uid,hit,generation,pending.query,null,pending.metric);return;
  }
  if(!authenticated||localPrivateMode||busy)return;
- pendingQuickWorkspace=null;await openWorkOverview(pending.query);
+ pendingQuickWorkspace=null;await openWorkOverview(pending.query,pending.metric);
 }
 $('openOfflineWorkspace').onclick=async()=>{
  const user=auth?.currentUser;if(!user||navigator.onLine)return;

@@ -34,7 +34,14 @@ export function cachedWorkOverview(rows,account,today){
  }
  return {overdueTasks,dueToday,lateOrders};
 }
-export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt,stillAllowed=()=>true,readCachedAttachment,preferences=null,account='',today='',initialQuery='',initialRecord=null}){
+export function matchesHomeMetric(row,metric,account,today){
+ if(!metric)return true;
+ if(metric==='receiving')return row.kind==='orders'&&['ORDERED','PARTIAL'].includes(row.item.details?.status);
+ if(metric!=='open'&&metric!=='overdue')return false;
+ if(row.kind!=='tasks'||row.item.status!=='OPEN'||row.item.assignedUid!==account)return false;
+ return metric==='open'||!!row.item.dueDate&&row.item.dueDate<today;
+}
+export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt,stillAllowed=()=>true,readCachedAttachment,preferences=null,account='',today='',initialQuery='',initialRecord=null,homeMetric=''}){
  const rows=cachedWorkspaceIndex(snapshots,verifiedGroups).map(row=>({...row,searchText:term(row.title+' '+row.info+' '+row.groupName)})),readHistory=new Map();
  for(const snapshot of snapshots||[]){
   const [scope,kind,group,id]=snapshot.scope||[],key=JSON.stringify([kind,group,id]);
@@ -55,6 +62,8 @@ export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt
   for(const [k,t] of [['all','全部已讀'],['recent','最近查看'],['pins','我的置頂']]){const o=node('option',t);o.value=k;view.append(o);}
   root.append(view);
  }
+ const metricLabels={open:'我的待辦任務',overdue:'我的逾期任務',receiving:'待到貨訂貨'};
+ if(metricLabels[homeMetric])root.append(node('h4',metricLabels[homeMetric]+'｜已讀資料'));
  root.append(select,search,out);
  function safe(){if(stillAllowed())return true;root.replaceChildren();return false;}
  function recordView(r){
@@ -101,7 +110,7 @@ export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt
   const q=term(search.value).trim();
   const prefs=preferences?.read()||{},pins=Array.isArray(prefs.pins)?prefs.pins:[],recent=new Map((Array.isArray(prefs.recent)?prefs.recent:[]).map((x,i)=>[JSON.stringify([x.kind,x.id]),i]));
   const key=x=>JSON.stringify([x.kind,idFor(x)]);
-  const hits=rows.filter(x=>(select.value==='all'||select.value===x.kind)&&(!q||x.searchText.includes(q))&&(view.value==='recent'?recent.has(key(x)):view.value==='pins'?pins.includes(key(x)):true));
+  const hits=rows.filter(x=>matchesHomeMetric(x,homeMetric,account,today)&&(select.value==='all'||select.value===x.kind)&&(!q||x.searchText.includes(q))&&(view.value==='recent'?recent.has(key(x)):view.value==='pins'?pins.includes(key(x)):true));
   if(view.value==='recent')hits.sort((a,b)=>recent.get(key(a))-recent.get(key(b)));else hits.sort((a,b)=>Number(pins.includes(key(b)))-Number(pins.includes(key(a)))||b.at-a.at);
   out.replaceChildren();
   if(!hits.length){out.append(node('p','沒有符合的已讀快取。'));return;}
