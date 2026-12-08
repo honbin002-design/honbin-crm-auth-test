@@ -113,8 +113,11 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
  }
  async function preserveOrderDraft(){
   if(disposed||saving||!groupId||editing||$('editor').hidden||drafts.read(groupId)?.pending)return true;
-  if(await drafts.save(groupId,draftData()))return true;
-  showStatus('草稿無法存入本機，請先保留畫面。',true);return false;
+  const group=groupId,revision=epoch,form=$('form'),draft=draftData();
+  const nonempty=Object.entries(draft.fields).some(([k,v])=>v.trim()&&(k==='unit'?v!=='KG':k==='status'?v!=='PENDING':k==='arrivedQuantity'?Number(v)!==0:true))
+   ||draft.lines.some(line=>Object.entries(line).some(([k,v])=>v.trim()&&(k==='unit'?v!=='KG':k==='arrivedQuantity'?Number(v)!==0:true)));
+  if(await (nonempty?drafts.save(group,draft):drafts.remove(group)))return live(revision)&&group===groupId&&form.isConnected;
+  if(live(revision)&&group===groupId)showStatus('草稿無法存入本機，請先保留畫面。',true);return false;
  }
  function dataForQuickOptions(){
   if(!quickContext)return;
@@ -548,12 +551,21 @@ export function mountOrdersWorkspace({container,db,sdk,auth,groups,listVerifiedG
     updateOrderIdentity();
    }
   }
+  // Status controls can change delivered quantities after the input event.
+  void preserveOrderDraft();
  });
  const onViewport=()=>{const active=root.activeElement;if(active?.matches('input,select,textarea'))revealField(active)};
  window.visualViewport?.addEventListener('resize',onViewport);
  $('form').onsubmit=async event=>{
   event.preventDefault();if(saving||disposed||auth.currentUser?.uid!==owner)return;
-  if(!navigator.onLine){preserveOrderDraft();showStatus('目前離線，沒有送出共用訂貨。草稿留在這台裝置。',true);return;}
+  if(!navigator.onLine){
+   if(editing){showStatus('目前離線，這筆既有訂貨的修改未送出。請保留畫面，恢復連線後再儲存。',true);return;}
+   const revision=epoch,group=groupId,committed=await preserveOrderDraft();
+   if(live(revision)&&group===groupId)showStatus(committed?
+    '目前離線，沒有送出共用訂貨。未送出的新訂貨內容只留在這台裝置。':
+    '目前離線，沒有送出共用訂貨；草稿沒有確認保存，請先保留畫面。',true);
+   return;
+  }
   saving=true;$('save').disabled=true;
   const check=epoch,group=groupId,id=editing,previous=items.find(x=>x.id===id);
   try{

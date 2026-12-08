@@ -605,12 +605,14 @@ window.addEventListener('online',()=>{
 $('retrySharedMembership').onclick=()=>void recheckSharedMembership();
 let sharedRecheck=null;
 function recheckSharedMembership(){
- if(sharedRecheck)return sharedRecheck;
  if(!authenticated||!navigator.onLine)return;
- const checkpoint=session(),before=new Map(groupItems.map(group=>[group.id,group.role])),retry=$('retrySharedMembership');
+ const checkpoint=session();
+ if(sharedRecheck?.uid===checkpoint.uid&&sharedRecheck.epoch===checkpoint.epoch)return sharedRecheck.promise;
+ const job={...checkpoint,promise:null},before=new Map(groupItems.map(group=>[group.id,group.role])),retry=$('retrySharedMembership');
+ sharedRecheck=job;
  invalidateHostSearch();retry.hidden=true;document.documentElement.classList.add('crm-rechecking');$('workOverview')?.remove();
  say('重新連線：正在核對共用資料存取權。');
- sharedRecheck=(async()=>{
+ job.promise=(async()=>{
   try{
    const verified=await verifiedOrderGroups();check(checkpoint);
    if(!navigator.onLine)throw Error('OFFLINE');
@@ -631,9 +633,9 @@ function recheckSharedMembership(){
    if(auth?.currentUser?.uid===checkpoint.uid&&epoch===checkpoint.epoch){
     membershipProof=null;retry.hidden=false;say('暫時無法核對共用存取權，已先隱藏共用資料。請重試。');
    }
-  }finally{sharedRecheck=null}
+  }finally{if(sharedRecheck===job)sharedRecheck=null}
  })();
- return sharedRecheck;
+ return job.promise;
 }
 let crmHiddenAt=0,crmResumePending=false,crmResumeRetryAt=0;
 function resumeCRM(){
@@ -670,7 +672,7 @@ function clearOrders(){
  $('ordersLoading').textContent='訂貨資料載入中……';$('ordersLoading').hidden=false;
 }
 function loadOrdersModule(){
- if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-sharecopy1')
+ if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-draftbatch1')
   .catch(error=>{ordersModulePromise=null;throw error});
  return ordersModulePromise;
 }
@@ -1451,6 +1453,8 @@ async function restoreDraft(){
  const c=context();availableNoteDraft=null;$('resumeNoteDraft').hidden=true;$('deleteNoteDraft').hidden=true;
  if(!c||!drafts||!mayWrite())return;
  const ss=session(),draft=await drafts.read(c);check(ss);
+ const now=context();
+ if(!now||now.uid!==c.uid||now.mode!==c.mode||now.groupId!==c.groupId||!mayWrite()||!$('noteEditor').hidden)return;
  if(!draft||(!draft.title&&!draft.content))return;
  availableNoteDraft=draft;$('resumeNoteDraft').hidden=false;$('deleteNoteDraft').hidden=false;
 }
@@ -2573,7 +2577,26 @@ async function verifyCRMBackup(files){
 }
 $('verifyCRMBackup').onchange=async e=>{try{const checkpoint=session();const result=await verifyCRMBackup(e.target.files);check(checkpoint);alert('備份檔回讀通過：附件 '+result.count+' 筆；已知缺項 '+result.missing+'。此為檔案校驗，並非正式還原測試。')}catch(err){alert('備份驗證未通過：'+String(err.message||err))}finally{e.target.value=''}};
 
-$('tabNotes').onclick=()=>tab('Notes');$('tabTasks').onclick=()=>tab('Tasks');$('tabOrders').onclick=()=>tab('Orders');
+// Keep the open editor if local storage fails; only hand off after the latest
+// edit really commits. A signed-out or re-scoped editor must not navigate later.
+let userTabTicket=0;
+async function selectWorkspaceTab(name){
+ const ticket=++userTabTicket;
+ if(!$('noteEditor').hidden){
+  if(attachmentUploadBusy||clipboardImages.length){say('請先處理尚未上傳的附件，再切換頁面。');return;}
+  const c=context(),version=epoch,editor=current,id=pendingId;
+  const before=draftSnap();
+  if(await saveDraft()!==true){if(ticket===userTabTicket&&version===epoch)say('記事草稿尚未保存，已保留編輯畫面。');return;}
+  const now=context();
+  if(ticket!==userTabTicket||!c||now?.uid!==c.uid||now.mode!==c.mode||now.groupId!==c.groupId||version!==epoch||
+   current!==editor||pendingId!==id||$('noteEditor').hidden)return;
+  if(attachmentUploadBusy||clipboardImages.length||before.title!==$('noteTitle').value||before.content!==$('noteContent').value){
+   say('記事有新的輸入，已留在編輯畫面。請確認後再切換。');return;
+  }
+ }
+ tab(name);if(name==='Settings'&&authenticated)selectCloudSettings('');
+}
+$('tabNotes').onclick=()=>selectWorkspaceTab('Notes');$('tabTasks').onclick=()=>selectWorkspaceTab('Tasks');$('tabOrders').onclick=()=>selectWorkspaceTab('Orders');
 $('jumpPhoneNotificationSettings').hidden=!document.documentElement.classList.contains('embedded');
 $('jumpPhoneNotificationSettings').onclick=()=>window.parent.postMessage({type:'HONBIN_OPEN_PHONE_SETTINGS'},location.origin);
 const settingsPanels={
@@ -2604,8 +2627,8 @@ for(const b of $('cloudSettingsMenu').querySelectorAll('[data-settings-section]'
  }
  selectCloudSettings(part);
 };
-$('tabNotifications').onclick=()=>tab('Notifications');
-$('tabSettings').onclick=()=>{tab('Settings');if(authenticated)selectCloudSettings('');};
+$('tabNotifications').onclick=()=>selectWorkspaceTab('Notifications');
+$('tabSettings').onclick=()=>selectWorkspaceTab('Settings');
 $('backTop').onclick=()=>window.scrollTo({top:0,behavior:'smooth'});
 let taskRosterJob=null,verifiedTaskRosterCache=null;
 function verifiedTaskRoster(groupId){
@@ -2670,10 +2693,9 @@ function taskDraftDisplay(message=''){
 async function saveTaskDraft(){
  if(!taskDraftGroup||taskDraftGroup!==taskSelected?.id||$('taskForm').hidden||taskPublishSubmitting||taskAssigneeNeedsConfirmation)return true;
  if(taskDrafts.read(taskDraftGroup)?.pending){taskDraftDisplay();return true;}
- const values=currentTaskDraft();
- if(!Object.values(values).some(Boolean))return true;
- const gid=taskDraftGroup,saved=await taskDrafts.save(gid,values);
- if(gid===taskDraftGroup)taskDraftDisplay(saved?'':'草稿無法存入本機，請先保留畫面。');
+ const values=currentTaskDraft(),gid=taskDraftGroup,version=epoch,actor=uid;
+ const saved=await (Object.values(values).some(v=>v.trim())?taskDrafts.save(gid,values):taskDrafts.remove(gid));
+ if(version===epoch&&actor===uid&&gid===taskDraftGroup)taskDraftDisplay(saved?'':'草稿無法存入本機，請先保留畫面。');
  return saved;
 }
 async function restoreTaskDraft(){
@@ -3147,7 +3169,7 @@ async function start(){
  try{drafts=makeDraftStore({factory:indexedDB})}catch{drafts=null}
  $('login').disabled=false;
  authSdk.onAuthStateChanged(auth,async user=>{
-  clearOfflineReconnect();invalidateHostSearch();document.documentElement.classList.remove('crm-rechecking');$('retrySharedMembership').hidden=true;
+  clearOfflineReconnect();sharedRecheck=null;invalidateHostSearch();document.documentElement.classList.remove('crm-rechecking');$('retrySharedMembership').hidden=true;
   if(uid&&uid!==user?.uid)pendingQuickWorkspace=null;
   if(cloudNotifier){cloudNotifier.stop();cloudNotifier=null}
   $('offlineSessionSummary')?.remove();$('workOverview')?.remove();$('openWorkOverview').hidden=true;$('crmHealthStatus').textContent='';
