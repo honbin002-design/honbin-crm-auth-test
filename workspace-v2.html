@@ -442,13 +442,13 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
 import {createReadCache} from "./crm-offline-read-cache.mjs";
 import {mountPrivateNotes} from "./crm-private-notes-ui.mjs?v=20261208-audit6";
 import {readPrivateNotesArchive} from "./crm-private-notes-transfer.mjs";
-import {cachedWorkspaceIndex,cachedWorkOverview,matchesHomeMetric,renderOfflineWorkspace} from "./crm-offline-browser.mjs?v=20261208-audit1";
+import {cachedWorkspaceIndex,cachedWorkOverview,matchesHomeMetric,renderOfflineWorkspace} from "./crm-offline-browser.mjs?v=20261208-noterevisions1";
 import {durableDrafts} from './crm-durable-drafts.mjs?v=20261208-idb2';
 import {scopedTaskDrafts} from './crm-task-drafts.mjs?v=20261208-refine2';
 import {offlineAttachments} from './crm-offline-attachments.mjs?v=20261208-refine3';
 import {localPreferences} from "./crm-local-preferences.mjs?v=20261208-daily7";
 import {localCloudHealth} from "./crm-local-health.mjs";
-import {createIndexedReadCache,migratingReadCache} from './crm-indexed-read-cache.mjs';
+import {createIndexedReadCache,migratingReadCache} from './crm-indexed-read-cache.mjs?v=20261208-noterevisions1';
 import {createRichEditor,parseNote,renderRichBlock,richNotePlainText,setSavedStockCompletion} from './note-rich-editor.mjs?v=20261208-refine1';
 import {firebaseConfig,firestoreReadyForRealData} from './notes-preview-config.mjs';
 import {noteService} from './firebase-note-service.mjs?v=20261029-immutable-events-v1';
@@ -1224,6 +1224,15 @@ function renderNoteBody(body,content,noteId,toggle=null){
  }
  return previews;
 }
+function mergeReadNoteHistory(existing,lines){
+ const byVersion=new Map();
+ for(const line of [...(Array.isArray(existing?.lines)?existing.lines:[]),...lines]){
+  if(typeof line!=='string')continue;
+  const revision=Number(line.match(/（版本 (\d+)）$/)?.[1]);
+  if(Number.isSafeInteger(revision)&&revision>0)byVersion.set(revision,line);
+ }
+ return {lines:[...byVersion.entries()].sort((a,b)=>b[0]-a[0]).slice(0,500).map(([,line])=>line)};
+}
 function noteHistory(item){
  const box=mk('div'),button=mk('button','查看異動紀錄／最後編輯者'),list=mk('div'),more=mk('button','載入較早紀錄');
  button.type=more.type='button';button.className=more.className='alt';list.hidden=more.hidden=true;box.append(button,list,more);
@@ -1247,7 +1256,8 @@ function noteHistory(item){
     if(x.revision===item.version)button.textContent='最後編輯者：'+name+'（收合紀錄）';
    }
    for(const row of [...list.children].sort((a,b)=>Number(b.dataset.revision||0)-Number(a.dataset.revision||0)))list.append(row);
-   void crmReadCache.put(['history','notes',groupId,item.id],{lines:[...list.children].slice(0,100).map(row=>row.textContent)});
+   const lines=[...list.children].filter(row=>row.dataset.revision).map(row=>row.textContent);
+   if(lines.length)void crmReadCache.update(['history','notes',groupId,item.id],prior=>mergeReadNoteHistory(prior,lines),active);
    cursor=page.docs.at(-1)||cursor;hasMore=page.docs.length===20;loaded=true;
    if(!list.childNodes.length)list.append(mk('div','尚無可查詢的歷史事件。'));
    more.hidden=!hasMore||list.hidden;

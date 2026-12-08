@@ -47,7 +47,7 @@ export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt
   const [scope,kind,group,id]=snapshot.scope||[],key=JSON.stringify([kind,group,id]);
   if(scope!=='history'||!Array.isArray(snapshot.value?.lines)||!Number.isFinite(snapshot.at))continue;
   const existing=readHistory.get(key);if(existing&&existing.at>=snapshot.at)continue;
-  readHistory.set(key,{at:snapshot.at,lines:snapshot.value.lines.filter(x=>typeof x==='string').slice(0,100)});
+  readHistory.set(key,{at:snapshot.at,lines:snapshot.value.lines.filter(x=>typeof x==='string').slice(0,kind==='notes'?500:100)});
  }
  const select=node('select'),search=node('input'),out=node('div'),view=node('select');
  search.type='search';search.value=String(initialQuery||'').slice(0,100);search.placeholder='搜尋已讀記事、任務、訂貨';search.setAttribute('aria-label',search.placeholder);
@@ -99,8 +99,11 @@ export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt
   const history=readHistory.get(JSON.stringify([r.kind,r.group,r.id]));
   if(history){
    const list=node('details');list.append(node('summary','已讀歷史｜'+new Date(history.at).toLocaleString('zh-TW')));
-   if(history.lines.length){const ol=node('ol');for(const line of history.lines)ol.append(node('li',line));list.append(ol);}
-   else list.append(node('p','上次讀取時尚無紀錄。'));
+   list.addEventListener('toggle',()=>{
+    if(!list.open||list.childElementCount!==1||!safe())return;
+    if(history.lines.length){const ol=node('ol');for(const line of history.lines)ol.append(node('li',line));list.append(ol);}
+    else list.append(node('p','上次讀取時尚無紀錄。'));
+   });
    area.append(list);
   }
   return area;
