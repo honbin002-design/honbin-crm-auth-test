@@ -174,6 +174,10 @@ body{padding-top:10px}.panel h2{margin-bottom:8px}.task-card,.note-card{padding:
 #app .pager{display:grid;grid-template-columns:minmax(max-content,1fr) minmax(0,auto) minmax(max-content,1fr);text-align:center}
 #app .pager button{width:100%;min-width:max-content;margin:0;white-space:nowrap}
 #app .pager span{min-width:0;overflow-wrap:anywhere}
+#app .pager:has(.pager-full)>button:first-child{grid-column:1;grid-row:1}
+#app .pager:has(.pager-full)>button:last-child{grid-column:3;grid-row:1}
+#app .pager>.pager-full{grid-column:1/-1;grid-row:2;text-align:start}
+
 #app .task-section h3{background:none;padding:4px 0}
 #app .note-card,#app .task-card{box-shadow:none;margin-block:5px;padding:7px 9px}
 #app #notebookActionStatus:empty,#app #role:empty{display:none}
@@ -568,7 +572,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button data-settings-section="backup" type="button">備份與還原 ＞</button>
  </nav>
  <button id="backSettingsMenu" type="button" class="alt" hidden>〈 返回設定</button>
- <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/08 · deepVisual1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
+ <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/08 · pagerMobile1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
  <div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="quickNotePreference" hidden><summary>快速記事偏好</summary><label>預設儲存位置<select id="defaultQuickNoteLocation"></select></label></details><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
@@ -1930,6 +1934,10 @@ function shareWorkspacePage(key,verify,read){
  }
  return flight;
 }
+function setPagerStatus(id,text,detail='',wide=false){
+ const status=$(id);status.textContent=text;status.classList.toggle('pager-full',wide);
+ if(detail)status.title=detail;else status.removeAttribute('title');
+}
 let noteReadGeneration=0,noteCloudRevision=0,notePageReady=null,noteCursorScope='';
 function forgetConfirmedNotePage(){
  // After a confirmed write, an earlier in-flight query can neither repaint
@@ -1947,9 +1955,9 @@ async function loadNotes({reset=true,visibleOnly=false}={}){
   notesRoot.dataset.readScope=scopeKey;
   items=[];notesRoot.replaceChildren();noteHasMore=false;
   $('notePrev').disabled=true;$('noteNext').disabled=true;
-  $('notePageStatus').textContent='正在讀取記事……';
+  setPagerStatus('notePageStatus','正在讀取記事……');
  }
- if(sc.mode==='PRIVATE'){items=[];$('notesList').replaceChildren();syncNotebookMenuDismissal();return}if(sc.mode==='SHARED'&&!selected){$('notesList').textContent='尚未加入共用記事簿。';syncNotebookMenuDismissal();$('notePageStatus').textContent='';return}
+ if(sc.mode==='PRIVATE'){items=[];$('notesList').replaceChildren();syncNotebookMenuDismissal();return}if(sc.mode==='SHARED'&&!selected){$('notesList').textContent='尚未加入共用記事簿。';syncNotebookMenuDismissal();setPagerStatus('notePageStatus','');return}
  const cursorScope=JSON.stringify([s.uid,s.epoch,sc.mode,sc.groupId||'']);
  if(reset||noteCursorScope!==cursorScope){noteCursorScope=cursorScope;notePageIndex=0;noteCursors=[null]}
  const loadIndex=notePageIndex,cursor=noteCursors[loadIndex];
@@ -1960,20 +1968,20 @@ async function loadNotes({reset=true,visibleOnly=false}={}){
  let page;
  if(!navigator.onLine){
   const allowed=()=>!navigator.onLine&&stillCurrent();
-  items=[];$('notesList').replaceChildren();syncNotebookMenuDismissal();$('notePageStatus').textContent='正在查看本機記事……';
+  items=[];$('notesList').replaceChildren();syncNotebookMenuDismissal();setPagerStatus('notePageStatus','正在查看本機記事……');
   $('newNote').disabled=true;noteHasMore=false;$('notePrev').disabled=loadIndex===0;$('noteNext').disabled=true;
   const proof=await crmReadCache.get(verifiedSessionScope);
   if(!allowed())return;
   if(!verifyOfflineSession(proof,auth.currentUser)||!proof.value.groups.some(group=>group.id===sc.groupId)){
-   $('notePageStatus').textContent='離線｜此記事簿沒有有效的已核對存取權';return;
+   setPagerStatus('notePageStatus','離線｜此記事簿沒有有效的已核對存取權','',true);return;
   }
   const [hit,next,removalEntry]=await Promise.all([cacheScope,['notes',sc.mode,sc.groupId,loadIndex+1],['notes','SHARED',sc.groupId,READ_REMOVALS]].map(key=>crmReadCache.get(key)));
   if(!allowed())return;
   if(!verifyOfflineSession(proof,auth.currentUser)||!Array.isArray(hit?.value?.items)){
-   $('notePageStatus').textContent='離線｜已核對存取權過期，或第 '+(loadIndex+1)+' 批未曾讀取';return;
+   setPagerStatus('notePageStatus','離線｜已核對存取權過期，或第 '+(loadIndex+1)+' 批未曾讀取','',true);return;
   }
   const removed=knownRemovedReadIds(removalEntry?.value);items=hit.value.items.filter(x=>!lotOnlyNote(x)&&!removed.has(x.id));noteHasMore=Array.isArray(next?.value?.items);$('noteNext').disabled=!noteHasMore;
-  $('notePageStatus').textContent='離線｜第 '+(loadIndex+1)+' 批｜最後讀取 '+new Date(hit.at).toLocaleString('zh-TW');renderNotes();markReady();return true;
+  setPagerStatus('notePageStatus','離線｜第 '+(loadIndex+1)+' 批｜最後讀取 '+new Date(hit.at).toLocaleString('zh-TW'),'',true);renderNotes();markReady();return true;
  }else{
   // Share only the in-flight read for this exact account, notebook and page.
   // The settled read is never reused, so explicit refresh still reads the server.
@@ -1984,13 +1992,13 @@ async function loadNotes({reset=true,visibleOnly=false}={}){
     const current=scope();
     if(current.mode!==sc.mode||current.groupId!==sc.groupId||selected?.role!==role)throw Error('NOTE_SCOPE_CHANGED');
    },()=>notes.listPage({...sc,cursor,size:10}));
-  }catch(error){if(!stillCurrent())return;notePageReady=null;$('notePageStatus').textContent='記事未更新，請重新整理重試。';throw error}
+  }catch(error){if(!stillCurrent())return;notePageReady=null;setPagerStatus('notePageStatus','記事未更新，請重新整理重試。','',true);throw error}
   if(!stillCurrent())return;page={...page,items:page.items.filter(x=>!lotOnlyNote(x))};void rememberSharedReadPage(cacheScope,page.items,stillCurrent);
  }
  if(!stillCurrent())return;
  const all=page.items;noteHasMore=page.hasMore;noteCursors[loadIndex+1]=page.cursor;
  $('notePrev').disabled=notePageIndex===0;$('noteNext').disabled=!noteHasMore;
- $('notePageStatus').textContent='第 '+(notePageIndex+1)+' 批｜每批最多 10 筆';
+ setPagerStatus('notePageStatus','第 '+(notePageIndex+1)+' 批','每批最多 10 筆');
  if(PROFILE_RULES_ENABLED){
   const actors=[...new Set(all.map(x=>x.ownerUid).filter(Boolean))];
   // Missing profiles are optional and do not block reading shared notes.
@@ -2121,7 +2129,7 @@ async function openPushDeepLink({initialProof=null}={}){
   $('group').value=group.id;showNotebookScope(group);
   $('search').value='';tab('Notes',{fromNotification:true});focusedNote=true;items=[{id:snap.id,...snap.data()}];
   $('notePrev').disabled=true;$('noteNext').disabled=true;
-  $('returnToSharedList').hidden=false;$('notePageStatus').textContent='通知指定記事';
+  $('returnToSharedList').hidden=false;setPagerStatus('notePageStatus','通知指定記事');
   void crmReadCache.put(['notes','SHARED',group.id,itemId],{items});renderNotes();check(s);
   const row=[...$('notesList').querySelectorAll('[data-note-id]')]
     .find(e=>e.dataset.noteId===itemId);
@@ -2288,7 +2296,7 @@ async function loadTasks({reset=true,reuse=false,focusItem=null,listOnly=false}=
   const group=taskSelected?.id,status=taskStatus,index=taskPageIndex,account=uid,revision=epoch;
   const valid=()=>taskListVisible()&&offlineTicket===taskOfflineTicket&&!navigator.onLine&&auth?.currentUser?.uid===account&&uid===account&&epoch===revision&&taskSelected?.id===group&&taskStatus===status&&taskPageIndex===index;
   if(!account||auth?.currentUser?.uid!==account)return;
-  const root=$('tasksList'),message=$('taskPageStatus');
+  const root=$('tasksList'),message=$('taskPageStatus');message.removeAttribute('title');message.classList.add('pager-full');
   root.dataset.readScope='';root.replaceChildren();message.textContent='正在查看這批本機任務…';
   $('taskPublish').disabled=true;$('toggleTaskForm').hidden=true;
   $('taskPrev').disabled=index===0;$('taskNext').disabled=true;
@@ -2331,7 +2339,7 @@ async function loadTasks({reset=true,reuse=false,focusItem=null,listOnly=false}=
  if(root.dataset.readScope!==scopeKey){
   root.dataset.readScope=scopeKey;root.replaceChildren();taskHasMore=false;
   $('taskPrev').disabled=true;$('taskNext').disabled=true;
-  $('taskPageStatus').textContent='正在讀取任務……';
+  setPagerStatus('taskPageStatus','正在讀取任務……');
  }
  const pageStillCurrent=()=>taskListVisible()&&offlineTicket===taskOfflineTicket&&navigator.onLine&&
   uid===s.uid&&epoch===s.epoch&&auth?.currentUser?.uid===s.uid&&
@@ -2360,7 +2368,7 @@ async function loadTasks({reset=true,reuse=false,focusItem=null,listOnly=false}=
    checkGroupDirectory(s);
    if(!taskListVisible()||taskSelected?.id!==taskGroupId||taskSelected?.role!==loadedRole||taskStatus!==loadedStatus||taskPageIndex!==loadedPageIndex)throw Error('TASK_SCOPE_CHANGED');
   },()=>tasks.listPage(taskGroupId,{status:loadedStatus,cursor,size:10}));
- }catch(error){if(!pageStillCurrent())return;$('taskPageStatus').textContent='任務未更新，請重新整理重試。';throw error}
+ }catch(error){if(!pageStillCurrent())return;setPagerStatus('taskPageStatus','任務未更新，請重新整理重試。','',true);throw error}
  check(s);if(!pageStillCurrent())return;
  if(!reuseExisting)void rememberSharedReadPage(['tasks',taskGroupId,loadedStatus,focusItem?.id||loadedPageIndex],page.items,pageStillCurrent);
  const nextRender=document.createDocumentFragment();
@@ -2627,8 +2635,8 @@ async function loadTasks({reset=true,reuse=false,focusItem=null,listOnly=false}=
  taskPageData=focusItem?null:{uid,epoch,network:s.network,groupId:taskGroupId,role:taskSelected.role,status:taskStatus,index:taskPageIndex,page,requests:pageRequests,at:priorAt??Date.now()};
  taskHasMore=page.hasMore;taskCursors[taskStatus][taskPageIndex+1]=page.cursor;
  $('taskPrev').disabled=!!focusItem||taskPageIndex===0;$('taskNext').disabled=!!focusItem||!taskHasMore;
- $('taskPageStatus').textContent=focusItem?'通知指定任務｜返回列表請點上方狀態頁籤':
-  (taskStatus==='OPEN'?'進行中':'已完成')+'｜第 '+(taskPageIndex+1)+' 批｜每批最多 10 筆';
+ if(focusItem)setPagerStatus('taskPageStatus','通知指定任務｜返回列表請點上方狀態頁籤','',true);
+ else setPagerStatus('taskPageStatus','第 '+(taskPageIndex+1)+' 批',(taskStatus==='OPEN'?'進行中':'已完成')+'｜每批最多 10 筆');
  $('taskFilterSummary').hidden=true;
  root.replaceChildren(nextRender);
  filterLoadedTasks();return true;
