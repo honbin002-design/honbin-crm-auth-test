@@ -1,4 +1,4 @@
-import {notificationSource,notificationTitle} from './firebase-inapp-notifications.mjs?v=20261208-opt-increment1';
+import {notificationSource,notificationTitle} from './firebase-inapp-notifications.mjs?v=20261208-notifystable1';
 import {notificationReadMarkers} from './notification-read-markers.mjs';
 // All data flows through signed-in Firestore's server-authorized group queries.
 // This is a foreground inbox, NOT a claim of lock-screen background delivery.
@@ -12,7 +12,8 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
  const markers=notificationReadMarkers({storage,uid}),refreshOwner={};
  const ownsControl=b=>refreshControlOwners.get(b)===refreshOwner;
  const resetButton=b=>{b.removeAttribute('aria-busy');b.textContent='↻';};
- let entries=[],last=0,busy=false,stopped=false,started=false,timer=null,onlyUnread=false;
+ let entries=[],last=0,refreshFlight=null,manualRefresh=false,stopped=false,started=false,timer=null,onlyUnread=false;
+ let renderedKey=null;
  let returnContext=null,returnElement=null;
  const scroller=()=>{
   if(typeof window==='undefined')return null;
@@ -67,13 +68,16 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
  }
  const identity=()=>!stopped&&currentUid()===uid;
  const safeText=value=>String(value??'');
- const setStatus=message=>{$('notificationStatus').textContent=message};
+ const setStatus=message=>{const node=$('notificationStatus');if(node.textContent!==message)node.textContent=message};
  function render(){
   const unread=markers.countUnread(entries);
-  $('notificationCount').hidden=unread===0;
-  $('notificationCount').textContent=String(unread);
-  const root=$('notificationList');root.replaceChildren();
+  const badge=$('notificationCount'),count=String(unread);
+  if(badge.hidden!==(unread===0))badge.hidden=unread===0;
+  if(badge.textContent!==count)badge.textContent=count;
   const shown=onlyUnread?entries.filter(item=>!markers.isRead(item.id)):entries;
+  const key=JSON.stringify([onlyUnread,shown.map(item=>[item.id,item.kind,item.groupId,item.groupName,item.itemId,item.at,item.tab,markers.isRead(item.id)])]);
+  if(renderedKey===key)return;renderedKey=key;
+  const root=$('notificationList');root.replaceChildren();
   if(!shown.length){root.append(document.createTextNode(onlyUnread?'目前沒有未讀通知。':'最近沒有新記事、任務或訂貨通知。'));return}
   for(const item of shown){
    const row=document.createElement('div');row.className='notice-row';
@@ -132,15 +136,15 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
  }
  let membershipGeneration=0,verifiedGroupIds=null;
  function applyVerifiedGroups(groups){
-  membershipGeneration++;verifiedGroupIds=new Set(groups.map(g=>g.id));
+  membershipGeneration++;source.invalidate();verifiedGroupIds=new Set(groups.map(g=>g.id));
   clearReturn();entries=entries.filter(item=>verifiedGroupIds.has(item.groupId));render();
  }
- async function refresh({groups=null,quiet=false,full=false}={}){
-  if(!identity()||busy)return;
-  busy=true;const generation=membershipGeneration;
-  try{
+ function refresh({groups=null,quiet=false,full=false}={}){
+  if(!identity()||refreshFlight||manualRefresh&&!full)return Promise.resolve();
+  const generation=membershipGeneration;
+  const work=(async()=>{
    const allowed=groups||await getGroups();
-   if(!identity())return;
+   if(!identity()||generation!==membershipGeneration)return;
    const result=await source.read(allowed,{full});
    if(!identity())return;
    if(generation!==membershipGeneration)return;
@@ -153,28 +157,35 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
        (result.limited?'只檢查前 10 個群組。':''));
    if(!quiet&&markers.countUnread(entries))onStatus('有 '+markers.countUnread(entries)+' 則未讀通知。');
    return {partial:!!result.partial,limited:!!result.limited};
-  }finally{busy=false}
+  })();
+  refreshFlight=work;
+  return work.finally(()=>{if(refreshFlight===work)refreshFlight=null;});
  }
  async function refreshAll(){
   const b=$('refreshCloud');if(!identity()||!ownsControl(b)||b.disabled)return;
-  b.disabled=true;b.setAttribute('aria-busy','true');b.textContent='↻ 更新中';
+  b.disabled=true;b.setAttribute('aria-busy','true');b.textContent='↻ 更新中';manualRefresh=true;
   try{
-   // The same refresh may protect an editor and still refresh the inbox.
-   const groups=await getGroups();if(!identity()||!ownsControl(b))return;
+   // Finish a refresh already in progress before the user's explicit full refresh.
+   // Foreground timers cannot start a competing refresh while the button is busy.
+   if(refreshFlight)try{await refreshFlight;}catch{}
+   if(!identity()||!ownsControl(b))return;
+   const generation=membershipGeneration,groups=await getGroups();
+   if(!identity()||!ownsControl(b)||generation!==membershipGeneration)return;
    let page;
    try{page=await refreshViews();}catch{page={state:'failed'};}
-   if(!identity()||!ownsControl(b))return;
+   if(!identity()||!ownsControl(b)||generation!==membershipGeneration)return;
    const inbox=await refresh({groups,quiet:true,full:true});if(!identity()||!ownsControl(b))return;
    const notice=inbox?inbox.partial?'部分通知未更新。':inbox.limited?'已更新前 10 個群組的通知。':'通知已更新。':'本次未更新通知，請稍後再試。';
    const view=page?.state==='updated'?'已更新'+safeText(page.view)+'。':page?.state==='preserved'?'保留目前的畫面與輸入，未重新載入這頁。':page?.state==='failed'?'目前頁面未能重新整理，請稍後再試。':'本次未重新載入目前頁面。';
    onStatus(notice+view);
   }catch(error){if(identity()&&ownsControl(b))onStatus('重新整理失敗：'+safeText(error?.code||error?.message||error))}
   finally{
+   manualRefresh=false;
    if(identity()&&ownsControl(b)){b.disabled=false;resetButton(b);}
   }
  }
  const visibility=()=>{
-  if(!identity()||document.hidden||busy||Date.now()-last<300000||
+  if(!identity()||document.hidden||refreshFlight||manualRefresh||Date.now()-last<300000||
    !$('app').getClientRects().length)return;
   void refresh({quiet:true}).catch(error=>{if(identity())setStatus(
    '通知更新失敗：'+safeText(error?.code||error?.message||error))});
@@ -215,7 +226,7 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
  }
  function stop(){
   if(stopped)return;
-  stopped=true;clearReturn();releaseTimer();
+  stopped=true;source.invalidate();clearReturn();releaseTimer();
   document.removeEventListener('visibilitychange',syncVisibleTimer);
   const button=$('refreshCloud');
   if(!ownsControl(button))return;
@@ -223,7 +234,7 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
   for(const id of ['toggleNotifications','showAllNotifications','showUnreadNotifications','markNotificationsRead']){
    const control=$(id);if(control)control.onclick=null;
   }
-  entries=[];
+  entries=[];renderedKey=null;
   $('notificationOverview').hidden=true;
   $('notificationList').replaceChildren();
   $('notificationCount').hidden=true;

@@ -559,7 +559,7 @@ import {notebookRoleLabel} from './firebase-notebook-scope.mjs';
 import {taskService,taskCanComplete} from './firebase-task-service.mjs?v=20261021-paging';
 import {taskExtensionService} from './firebase-task-extension-service.mjs';
 import {ownerMemberService,isRootOwnerIdentity,ROOT_OWNER_EMAIL} from './firebase-owner-member-service.mjs';
-import {cloudNotificationController} from './firebase-cloud-notification-ui.mjs?v=20261208-refreshtrust1';
+import {cloudNotificationController} from './firebase-cloud-notification-ui.mjs?v=20261208-notifystable1';
 import {attachInstalledCRMPushBridge} from './firebase-installed-crm-push-bridge.mjs';
 import {verifyLiveReadDenials} from './firestore-live-denial-probes.mjs';
 import {verifyOwnerSubscriptionWrite} from './firestore-push-write-probe.mjs';
@@ -3467,11 +3467,19 @@ $('checkPushWriteProbe').onclick=()=>run(async()=>{
 
 $('login').onclick=()=>{if(!auth)return;sdk.signInWithPopup(auth,new sdk.GoogleAuthProvider()).catch(e=>say(String(e?.code||e?.message||e)))};
 $('logout').onclick=()=>{if(auth)sdk.signOut(auth).catch(e=>say(String(e?.code||e?.message||e)))};
-let pendingHomeSummary=0;
-new MutationObserver(()=>{
+let pendingHomeSummary=0,lastRecordedBadge=null;
+const noticeSummaryObserver=new MutationObserver(()=>{
+ const badge=$('notificationCount'),checked=$('notificationStatus').textContent.startsWith('已於 ');
+ const next=JSON.stringify([uid,epoch,badge.hidden,badge.textContent,checked]);
+ if(next===lastRecordedBadge)return;lastRecordedBadge=next;
  clearTimeout(pendingHomeSummary);
- pendingHomeSummary=setTimeout(()=>void sendCachedHomeSummary().catch(()=>{}),100);
-}).observe($('notificationStatus'),{childList:true,characterData:true,subtree:true});
+ const account=uid,sessionAt=epoch;
+ pendingHomeSummary=setTimeout(()=>{
+  if(account===uid&&sessionAt===epoch)void sendCachedHomeSummary().catch(()=>{});
+ },100);
+});
+noticeSummaryObserver.observe($('notificationStatus'),{childList:true,characterData:true,subtree:true});
+noticeSummaryObserver.observe($('notificationCount'),{childList:true,characterData:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 
 async function refreshVisibleWorkspaceFromNotifications(){
  const active=lastAppTab,labels={Notes:'共用記事',Tasks:'任務',Orders:'訂貨',Settings:'設定'};

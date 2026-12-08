@@ -141,6 +141,7 @@ export function notificationSource({db,sdk,currentUid,maxGroups=10,size=8}){
    partial:errors.length>0,failedQueries:errors.length,
    groupsChecked:eligible.length,limited:groups.length>maxGroups});
  }
- return Object.freeze({read});
+ function invalidate(){generation++;cached.clear();cacheUid='';}
+ return Object.freeze({read,invalidate});
 }
 
