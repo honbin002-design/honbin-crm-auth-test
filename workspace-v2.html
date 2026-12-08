@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#205a9a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="鴻繽記事">
-<link rel="stylesheet" href="./note-rich-editor.css?v=20261204-cell-fix">
+<link rel="stylesheet" href="./note-rich-editor.css?v=20261208-frozentables1">
 <style>
 :root{font:16px/1.55 -apple-system,BlinkMacSystemFont,"Noto Sans TC",sans-serif;color:#20334d;background:#f5f7fb}
 *{box-sizing:border-box}html{scroll-padding-top:18px}body{max-width:760px;margin:auto;padding:16px 14px calc(100px + env(safe-area-inset-bottom));overflow-x:hidden}
@@ -486,7 +486,7 @@ import {offlineAttachments} from './crm-offline-attachments.mjs?v=20261208-refin
 import {localPreferences} from "./crm-local-preferences.mjs?v=20261208-daily7";
 import {localCloudHealth} from "./crm-local-health.mjs";
 import {createIndexedReadCache,migratingReadCache} from './crm-indexed-read-cache.mjs?v=20261208-noterevisions1';
-import {createRichEditor,parseNote,renderRichBlock,richNotePlainText,setSavedStockCompletion} from './note-rich-editor.mjs?v=20261208-refine1';
+import {createRichEditor,parseNote,renderRichBlock,richNotePlainText,setSavedStockCompletion} from './note-rich-editor.mjs?v=20261208-frozentables1';
 import {firebaseConfig,firestoreReadyForRealData} from './notes-preview-config.mjs';
 import {noteService} from './firebase-note-service.mjs?v=20261029-immutable-events-v1';
 import {addDrivePhoto,photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
@@ -670,7 +670,7 @@ function clearOrders(){
  $('ordersLoading').textContent='訂貨資料載入中……';$('ordersLoading').hidden=false;
 }
 function loadOrdersModule(){
- if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-orderstatus1')
+ if(!ordersModulePromise)ordersModulePromise=import('./orders-workspace-ui.mjs?v=20261208-sharecopy1')
   .catch(error=>{ordersModulePromise=null;throw error});
  return ordersModulePromise;
 }

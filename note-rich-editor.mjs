@@ -183,7 +183,25 @@ function tableNode(block,makeCell,edit=false,changed=()=>{},allowed=()=>false,on
  }
  if(!allowed()){ck.checked=completed(row);return}row[0].complete=ck.checked;changed()
 };td.append(ck);if(edit)td.onclick=e=>{if(e.target===td)ck.click()}}tr.append(td)}tbody.append(tr);
- });table.append(tbody);wrap.append(table);if(isStockTable(block)){wrap.style.cssText='width:100%;max-width:100%;min-width:0;overflow:visible';table.classList.add('rn-movement-table');table.style.cssText='width:100%;min-width:0;table-layout:fixed;font-size:11px';const widths=edit?[24,16,16,17,17,10]:[26,17,17,15,15,10];table.querySelectorAll('td').forEach((td,i)=>{td.style.cssText='min-width:0;width:'+widths[i%6]+'%;padding:2px;overflow-wrap:anywhere';td.querySelectorAll('textarea,.rn-field,.rn-value').forEach(n=>n.style.cssText='width:100%;min-width:0;max-width:100%;box-sizing:border-box;padding:1px;font-size:16px!important;line-height:1.2;min-height:0!important;overflow-wrap:anywhere')});}if(isStockTable(block)||isLegacyStock(block))wrap.append(stockSummary(block));if(isStockTable(block)){wrap.insertBefore(orderPanel(block,false),wrap.querySelector('.rn-stock-summary'));wrap.prepend(stockTop(block));const label=element('div','rn-stock-opening','期初庫存：'+(block.opening||'0'));label.style.cssText='font-size:14px;margin:4px 0';wrap.prepend(label);const refresh=()=>{wrap.querySelector('.rn-stock-top').replaceWith(stockTop(block));wrap.querySelector('.rn-stock-summary').replaceWith(stockSummary(block));refreshOrders(wrap.querySelector('.rn-orders'),block)};const controls=element('div','rn-stock-controls');controls.style.cssText='display:flex;align-items:center;gap:5px;flex-wrap:wrap';label.replaceWith(controls);controls.append(label,stockFilter(block,refresh));label.style.cssText='display:flex;align-items:center;gap:3px;flex:0 0 auto;font-size:13px;margin:0'}return wrap;
+ });table.append(tbody);wrap.append(table);if(isStockTable(block)){wrap.style.cssText='width:100%;max-width:100%;min-width:0;overflow:visible';table.classList.add('rn-movement-table');table.style.cssText='width:100%;min-width:0;table-layout:fixed;font-size:11px';const widths=edit?[24,16,16,17,17,10]:[26,17,17,15,15,10];table.querySelectorAll('td').forEach((td,i)=>{td.style.cssText='min-width:0;width:'+widths[i%6]+'%;padding:2px;overflow-wrap:anywhere';td.querySelectorAll('textarea,.rn-field,.rn-value').forEach(n=>n.style.cssText='width:100%;min-width:0;max-width:100%;box-sizing:border-box;padding:1px;font-size:16px!important;line-height:1.2;min-height:0!important;overflow-wrap:anywhere')});}if(isStockTable(block)||isLegacyStock(block))wrap.append(stockSummary(block));if(isStockTable(block)){wrap.insertBefore(orderPanel(block,false),wrap.querySelector('.rn-stock-summary'));wrap.prepend(stockTop(block));const label=element('div','rn-stock-opening','期初庫存：'+(block.opening||'0'));label.style.cssText='font-size:14px;margin:4px 0';wrap.prepend(label);const refresh=()=>{wrap.querySelector('.rn-stock-top').replaceWith(stockTop(block));wrap.querySelector('.rn-stock-summary').replaceWith(stockSummary(block));refreshOrders(wrap.querySelector('.rn-orders'),block)};const controls=element('div','rn-stock-controls');controls.style.cssText='display:flex;align-items:center;gap:5px;flex-wrap:wrap';label.replaceWith(controls);controls.append(label,stockFilter(block,refresh));label.style.cssText='display:flex;align-items:center;gap:3px;flex:0 0 auto;font-size:13px;margin:0'}
+ if(!edit&&(block.rows.length>=12||(!isStockTable(block)&&block.rows[0]?.length>=4))){
+  // Put the table alone in the scrolling region; live filters, totals and order tools stay outside.
+  const pane=element('div','rn-frozen-pane');
+  pane.tabIndex=0;pane.setAttribute('role','region');
+  pane.setAttribute('aria-label',isStockTable(block)?'進銷存表格，固定標題列和第一欄':'記事表格，固定第一列和第一欄');
+  table.before(pane);pane.append(table);table.classList.add('rn-frozen-grid');
+  if(geometry.columnWidths?.[0]>180){
+   const toggle=element('button','alt rn-freeze-toggle','固定第一欄');
+   toggle.type='button';toggle.setAttribute('aria-pressed','true');
+   toggle.onclick=()=>{
+    const pinned=!table.classList.toggle('rn-unpin-first');
+    toggle.setAttribute('aria-pressed',String(pinned));
+    pane.setAttribute('aria-label',pinned?'記事表格，固定第一列和第一欄':'記事表格，固定第一列');
+   };
+   pane.before(toggle);
+  }
+ }
+ return wrap;
 }
 // Changes one encoded inventory block; leaves all other lines and attachment references byte-for-byte intact.
 export function setSavedStockCompletion(content,blockIndex,rowIndex,expected,next,isAttachment=()=>false){
