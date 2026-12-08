@@ -1,4 +1,4 @@
-import {notificationSource,notificationTitle} from './firebase-inapp-notifications.mjs?v=20261208-notifystable1';
+import {notificationSource,notificationTitle} from './firebase-inapp-notifications.mjs?v=20261208-notifycancel1';
 import {notificationReadMarkers} from './notification-read-markers.mjs';
 // All data flows through signed-in Firestore's server-authorized group queries.
 // This is a foreground inbox, NOT a claim of lock-screen background delivery.
@@ -145,7 +145,9 @@ export function cloudNotificationController({uid,db,sdk,currentUid,getGroups,ref
   const work=(async()=>{
    const allowed=groups||await getGroups();
    if(!identity()||generation!==membershipGeneration)return;
-   const result=await source.read(allowed,{full});
+   let result;
+   try{result=await source.read(allowed,{full});}
+   catch(error){if(!identity()||generation!==membershipGeneration)return;throw error;}
    if(!identity())return;
    if(generation!==membershipGeneration)return;
    const allowedNow=new Set(allowed.map(g=>g.id));

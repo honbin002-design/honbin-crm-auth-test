@@ -96,11 +96,15 @@ export function notificationSource({db,sdk,currentUid,maxGroups=10,size=8}){
   if(!ID.test(uid)||!Array.isArray(groups))throw Error('NOT_AUTHENTICATED');
   const eligible=groups.filter(validGroup).slice(0,maxGroups);
   const streams=[],errors=[],gidx=++generation;
+  const requireCurrent=()=>{
+   if(currentUid()!==uid)throw Error('ACCOUNT_CHANGED');
+   if(gidx!==generation)throw Error('NOTIFICATION_SCAN_CANCELLED');
+  };
   if(cacheUid!==uid){cached.clear();cacheUid=uid;}
   const currentGroups=new Set(eligible.map(g=>g.id));
   for(const [key,s] of cached)if(!currentGroups.has(s.groupId))cached.delete(key);
   for(const g of eligible){
-   if(currentUid()!==uid)throw Error('ACCOUNT_CHANGED');
+   requireCurrent();
    const jobs=[
     {kind:'TASK_ASSIGNED',folder:'tasks',field:'createdAt'},
     {kind:'TASK_COMPLETED',folder:'tasks',field:'completedAt'},
@@ -110,18 +114,19 @@ export function notificationSource({db,sdk,currentUid,maxGroups=10,size=8}){
     {kind:'CHANGE_EVENTS',folder:'notificationEvents',field:'changedAt'}
    ].map(async x=>{
     try{
+     requireCurrent();
      const ref=collection(db,'groups',g.id,x.folder),key=JSON.stringify([g.id,x.kind]),existing=cached.get(key),cap=x.kind==='CHANGE_EVENTS'?30:size;
      const delta=!!(!full&&typeof where==='function'&&existing&&now>=existing.lastAt&&now-existing.fullAt<3600000);
      const constraints=delta?[where(x.field,'>=',new Date(existing.lastAt-120000))]:[];
      const docs=await getDocsFromServer(query(ref,...constraints,orderBy(x.field,'desc'),limit(cap)));
-     if(currentUid()!==uid)throw Error('ACCOUNT_CHANGED');
+     requireCurrent();
      const changed=docs.docs.map(d=>({id:d.id,data:d.data()})),known=new Map(delta?existing.items.map(r=>[r.id,r]):[]);
      for(const row of changed)known.set(row.id,row);
      const items=delta?[...known.values()].sort((a,b)=>timestamp(b.data[x.field])-timestamp(a.data[x.field])).slice(0,cap):changed;
      if(gidx===generation)cached.set(key,{groupId:g.id,items,lastAt:now,fullAt:delta?existing.fullAt:now});
      return {stream:{groupId:g.id,kind:x.kind,items}};
     }catch(error){
-     if(currentUid()!==uid)throw Error('ACCOUNT_CHANGED');
+     requireCurrent();
      if(gidx===generation)cached.delete(JSON.stringify([g.id,x.kind]));
      // Fail closed on permission or connectivity failure: no stale cached
      // notification names, no cross-account or group fallback.
@@ -131,7 +136,7 @@ export function notificationSource({db,sdk,currentUid,maxGroups=10,size=8}){
    // Bound concurrency to the six bounded streams of one authorized group.
    // A single slow Firestore read no longer serializes all the other streams.
    const results=await Promise.all(jobs);
-   if(currentUid()!==uid)throw Error('ACCOUNT_CHANGED');
+   requireCurrent();
    for(const result of results){
     if(result.stream)streams.push(result.stream);
     else errors.push(result.error);
