@@ -17,7 +17,7 @@ function createHarness(failRefresh=false,online=true,{locked=false,badReceipt=fa
  const messages=[],announcements=[],opened=[],elements=new Map();
  function node(id){
   if(!elements.has(id))elements.set(id,{id,hidden:false,value:'',textContent:'',
-   disabled:false,className:'',setAttribute(name,val){this[name]=val}});
+   disabled:false,className:'',addEventListener(){},setAttribute(name,val){this[name]=val}});
   return elements.get(id);
  }
  node('taskTitle').value='通知測試';
@@ -128,3 +128,10 @@ async function flush(){await new Promise(resolve=>setImmediate(resolve))}
  assert.equal(t.messages.length,0,'do not report success for another receipt');
 }
 console.log('TASK_PUBLISH_SINGLE_SUBMISSION_RETURN_TO_LIST_AND_RETRY_ID_PASS');
+
+{
+ const t=createHarness();vm.runInContext('taskFilesUploading=true',t.ctx);
+ t.submit();await flush();
+ assert.equal(t.state.creations,0,'a still-uploading task attachment must not partially publish');
+ assert.match(t.announcements.at(-1),/附件上傳確認/);
+}

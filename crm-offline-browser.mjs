@@ -37,7 +37,7 @@ export function rememberReadRemoval(previous,id,now=Date.now()){
 }
 function workspaceSearchInfo(kind,item){
  if(kind==='notes')return richNotePlainText(String(item.content||''),attached);
- if(kind==='tasks')return [item.description,item.completionReply,item.status,item.dueDate].join(' ');
+ if(kind==='tasks')return [String(item.description||'').split('\n').map(line=>attachmentLine(line)?.name||line).join(' '),item.completionReply,item.status,item.dueDate].join(' ');
  const data=val(item.details)||{},lines=[data,...(Array.isArray(data.lineItems)?data.lineItems:[])];
  return [data.supplierName,shortBusinessName(data.supplierName),data.note,data.status,...lines.flatMap(l=>[l?.productName,l?.specification,l?.quantity,l?.arrivedQuantity,l?.unit])].join(' ');
 }
@@ -135,10 +135,8 @@ export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt
    const label=()=>pin.textContent=(preferences.read().pins||[]).includes(key)?'取消置頂':'置頂';label();pin.onclick=()=>{if(safe()&&preferences.pin(r.kind,idFor(r)))label();};area.append(pin);}
 
   const info=(label,v)=>{const s=str(v);if(s)area.append(node('p',label+'：'+s));};
-  if(r.kind==='notes'){
-   for(const block of parseNote(String(r.item.content||''),attached)){
-    if(block.type!=='attachment'){renderRichBlock(area,block);continue;}
-    const file=attachmentLine(block.line);const p=node('p',(file?.name||'舊 Drive 照片')+'：尚未確認離線副本。');area.append(p);
+  function showAttachment(file){
+    const p=node('p',(file?.name||'舊 Drive 照片')+'：尚未確認離線副本。');area.append(p);
     if(file&&readCachedAttachment){
      const button=node('button','查看已快取附件');button.type='button';button.className='alt';p.append(' ',button);
      button.onclick=async()=>{button.disabled=true;try{
@@ -148,9 +146,15 @@ export function renderOfflineWorkspace({root,snapshots,verifiedGroups,verifiedAt
       else{const u=URL.createObjectURL(data.blob),a=node('a','開啟已快取附件');a.href=u;a.download=file.name;a.rel='noopener';p.replaceChildren(a);setTimeout(()=>URL.revokeObjectURL(u),60_000);}
      }finally{button.disabled=false;}};
     }
+  }
+  if(r.kind==='notes'){
+   for(const block of parseNote(String(r.item.content||''),attached)){
+    if(block.type!=='attachment'){renderRichBlock(area,block);continue;}
+    showAttachment(attachmentLine(block.line));
    }
   }else if(r.kind==='tasks'){
-   for(const [key,label] of [['description','說明'],['status','狀態'],['dueDate','期限'],['executeDate','執行日'],['completionReply','完成回覆'],['extensionReason','延期原因'],['completedAt','完成時間']])info(label,r.item[key]);
+   for(const [key,label] of [['status','狀態'],['dueDate','期限'],['executeDate','執行日'],['completionReply','完成回覆'],['extensionReason','延期原因'],['completedAt','完成時間']])info(label,r.item[key]);
+   for(const line of String(r.item.description||'').split('\n')){const file=attachmentLine(line);if(file)showAttachment(file);else info('說明',line);}
   }else{
    const d=r.item.details||r.item;
    for(const [key,label] of [['supplierName','供應商'],['status','狀態'],['orderDate','訂貨日'],['dueDate','預計交期'],['note','備註']])info(label,key==='supplierName'?shortBusinessName(d[key]):d[key]);
