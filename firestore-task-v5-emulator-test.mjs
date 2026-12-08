@@ -4,6 +4,8 @@ import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertFails,assertSucceeds} from '@firebase/rules-unit-testing';
 import firebase from 'firebase/compat/app';
 import 'firebase/compat/firestore';
+import * as sdk from 'firebase/firestore';
+import {lotRecords,lotNoteStore} from './crm-lot-journal.mjs';
 const projectId='demo-honbin-task-v5-pending-gate';
 const env=await initializeTestEnvironment({
  projectId,firestore:{host:'127.0.0.1',port:8080,
@@ -165,5 +167,35 @@ try{
  }));
  assert.equal((await owner.doc(base+'completion_gate').get()).data().status,'DONE');
  assert.equal((await owner.doc(base+'completion_gate/extensionRequests/g1').get()).data().status,'REJECTED');
+ // Exercise the production Lot adapter using the real Firebase query API. A mock
+ // that accepts descending document-ID ranges cannot catch a server rejection.
+ const lotDays=[
+  {date:'2026-12-08',product:'SYN-A',lot:'NEW-01'},
+  {date:'2026-10-10',product:'SYN-B',lot:'ONLY-B'},
+  {date:'2026-10-09',product:'SYN-A',lot:'OLDER-01'}
+ ];
+ await env.withSecurityRulesDisabled(async ctx=>{
+  const db=ctx.firestore(),batch=db.batch();
+  for(const [i,input] of lotDays.entries()){
+   const id='crmLotV1_in_'+input.date,now=new Date();
+   const content='HONBIN_LOT_JOURNAL_V1\n'+JSON.stringify({kind:'in',date:input.date,rows:[{...input,id:'FixtureLot_'+i,qty:'1'}]});
+   batch.set(db.doc('groups/group_test/notes/'+id),{title:'Synthetic Lot',groupId:'group_test',ownerUid:uidOwner,version:1,content,createdAt:now,updatedAt:now,deleted:false});
+  }
+  await batch.commit();
+ });
+ function readLotCatalog(db,uid){
+  return lotRecords({getAccess:async()=>({uid,groupId:'group_test',role:'VIEWER'}),validAccess:()=>true,
+   ...lotNoteStore({db,sdk,validAccess:()=>true})}).inboundCatalogScan('2026-12-08');
+ }
+ const catalog=readLotCatalog(viewer,uidViewer);
+ const recent=await catalog();
+ assert.deepEqual(recent.products.find(x=>x.product==='SYN-A').lots.map(x=>x.lot),['NEW-01']);
+ assert.deepEqual(recent.products.find(x=>x.product==='SYN-B').lots.map(x=>x.lot),['ONLY-B']);
+ assert.equal(recent.complete,false);
+ const full=await catalog();
+ assert.deepEqual(full.products.find(x=>x.product==='SYN-A').lots.map(x=>x.lot),['NEW-01','OLDER-01']);
+ assert.equal(full.complete,true);
+ await assertFails(readLotCatalog(outsider,'uid_outside')());
+ console.log('LOT_CATALOG_ACTUAL_FIRESTORE_PAGING_PASS');
  console.log('TASK_V5_EMULATOR_PENDING_COMPLETION_DENIED_PASS');
 }finally{await env.cleanup()}
