@@ -709,7 +709,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button data-settings-section="backup" type="button">備份與還原 ＞</button>
  </nav>
  <button id="backSettingsMenu" type="button" class="alt" hidden>〈 返回共用雲端設定</button>
- <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/09 · noteLatest3</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
+ <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/09 · noteFallback4</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
  <div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="quickNotePreference" hidden><summary>快速記事偏好</summary><label>預設儲存位置<select id="defaultQuickNoteLocation"></select></label></details><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
@@ -807,7 +807,7 @@ import {localCloudHealth} from "./crm-local-health.mjs";
 import {createIndexedReadCache,migratingReadCache} from './crm-indexed-read-cache.mjs?v=20261208-offlineMerge1';
 import {createRichEditor,parseNote,renderRichBlock,richNotePlainText,setSavedStockCompletion} from './note-rich-editor.mjs?v=20261208-frozentables1';
 import {firebaseConfig,firestoreReadyForRealData} from './notes-preview-config.mjs';
-import {noteService} from './firebase-note-service.mjs?v=20261209-noteLatest3';
+import {noteService} from './firebase-note-service.mjs?v=20261209-noteFallback4';
 import {addDrivePhoto,photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
 import {readDefaultNotebook,saveDefaultNotebook} from './notebook-default.mjs?v=20261113-sections';
 import {manualNoteSearch} from './crm-manual-note-search.mjs?v=20261208-manualnote1';
@@ -2221,7 +2221,7 @@ function forgetConfirmedNotePage(){
  // the list nor stand in for the next read. Do not refresh a hidden panel.
  ++noteCloudRevision;++noteReadGeneration;notePageReady=null;clearRecentNotePages();
 }
-async function loadNotes({reset=true,visibleOnly=false,pagerReuse=false,quickCheck=false}={}){
+async function loadNotes({reset=true,visibleOnly=false,pagerReuse=false,quickCheck=false,allowFallback=true}={}){
  if(!navigator.onLine)noteOrder='desc';
  if(reset||!pagerReuse||!navigator.onLine)clearRecentNotePages();
  if(visibleOnly&&(!noteViewActive()||!$('noteEditor').hidden||cloudView?.kind==='note'))return;
@@ -2298,6 +2298,24 @@ async function loadNotes({reset=true,visibleOnly=false,pagerReuse=false,quickChe
   }catch(error){if(!stillCurrent())return;notePageReady=null;setPagerStatus('notePageStatus','記事未更新，請重新整理重試。','',true);throw error}
   if(!stillCurrent())return;
   if(quickCheck&&page.hasMore&&!page.items.length&&items.length)return;
+  // A bounded newest-first read is not evidence of an empty notebook.
+  // Try one small oldest-first read only on a foreground first-page miss.
+  if(allowFallback&&!quickCheck&&direction==='desc'&&loadIndex===0&&sc.mode==='SHARED'&&
+     !page.items.length&&page.hasMore&&page.cursor&&noteViewActive()&&!$('search').value.trim()&&!pinNotesOnly){
+   try{
+    const fallback=await notes.listPage({...sc,cursor:null,size:10,scanSize:10,direction:'asc',accept:x=>!lotOnlyNote(x)});
+    if(!stillCurrent())return;
+    if(fallback.items.length&&noteViewActive()&&!$('search').value.trim()&&!pinNotesOnly){
+     noteOrder='asc';noteCursorScope=JSON.stringify([s.uid,s.epoch,sc.mode,sc.groupId||'','asc']);
+     notesRoot.dataset.readScope=JSON.stringify([s.uid,s.epoch,sc.mode,sc.groupId||'',true,'asc']);
+     noteCursors=[null,fallback.cursor];noteHasMore=fallback.hasMore;
+     items=fallback.items;notePageReady=null;
+     $('notePrev').disabled=true;$('noteNext').disabled=!noteHasMore;
+     setPagerStatus('notePageStatus','先顯示最舊記事｜第 1 批','最新區段未找到可顯示的記事，可按「回到最新記事」繼續查看。',true);
+     renderNotes();return true;
+    }
+   }catch{if(!stillCurrent())return;}
+  }
   if(useMemo)pageAt=memo.confirmedAt;
   else{
    page={...page,items:page.items.filter(x=>!lotOnlyNote(x))};pageAt=Date.now();
@@ -3981,7 +3999,7 @@ $('taskGroup').onchange=()=>runCachedRead(async()=>{
  say(taskSelected?'已切換任務群組：'+taskSelected.name:'尚未選擇任務群組。');
 });
 $('search').oninput=renderNotes;
-$('noteOtherEnd').onclick=()=>runCachedRead(async()=>{if(!navigator.onLine||!selected||$('mode').value!=='SHARED')return;noteOrder=noteOrder==='desc'?'asc':'desc';await loadNotes();});
+$('noteOtherEnd').onclick=()=>runCachedRead(async()=>{if(!navigator.onLine||!selected||$('mode').value!=='SHARED')return;noteOrder=noteOrder==='desc'?'asc':'desc';await loadNotes({allowFallback:false});});
 $('notePrev').onclick=()=>runCachedRead(async()=>{if(notePageIndex>0){notePageIndex--;await loadNotes({reset:false,pagerReuse:true})}});
 $('noteNext').onclick=()=>runCachedRead(async()=>{if(noteHasMore){notePageIndex++;await loadNotes({reset:false,pagerReuse:true})}});
 $('taskReviewTab').onclick=()=>runCachedRead(async()=>{
