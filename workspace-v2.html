@@ -709,7 +709,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button data-settings-section="backup" type="button">備份與還原 ＞</button>
  </nav>
  <button id="backSettingsMenu" type="button" class="alt" hidden>〈 返回共用雲端設定</button>
- <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/09 · lotFloat1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
+ <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/09 · noteFirstVisible1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
  <div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="quickNotePreference" hidden><summary>快速記事偏好</summary><label>預設儲存位置<select id="defaultQuickNoteLocation"></select></label></details><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
@@ -2275,7 +2275,20 @@ async function loadNotes({reset=true,visibleOnly=false,pagerReuse=false}={}){
     checkGroupDirectory(s);
     const current=scope();
     if(current.mode!==sc.mode||current.groupId!==sc.groupId||selected?.role!==role)throw Error('NOTE_SCOPE_CHANGED');
-   },()=>notes.listPage({...sc,cursor,size:10}));
+   },async()=>{
+    // Lot journals and soft-deleted rows share the existing collection but
+    // do not belong in the user list. Skip empty raw pages with a strict cap.
+    // A normal populated page still uses one query and the same raw cursor.
+    let rawCursor=cursor;
+    for(let attempt=0;attempt<3;attempt++){
+     checkGroupDirectory(s);
+     const raw=await notes.listPage({...sc,cursor:rawCursor,size:10});
+     if(!stillCurrent())throw Error('NOTE_SCOPE_CHANGED');
+     const shown={...raw,items:raw.items.filter(x=>!lotOnlyNote(x))};
+     if(shown.items.length||!shown.hasMore||!shown.cursor||attempt===2)return shown;
+     rawCursor=shown.cursor;
+    }
+   });
   }catch(error){if(!stillCurrent())return;notePageReady=null;setPagerStatus('notePageStatus','記事未更新，請重新整理重試。','',true);throw error}
   if(!stillCurrent())return;
   if(useMemo)pageAt=memo.confirmedAt;
@@ -2369,7 +2382,10 @@ function renderNotes(){
    snapshotDate:item.updatedAt||item.createdAt,
    authorKey:PROFILE_RULES_ENABLED&&item.ownerUid?String(item.ownerUid):''}))
   .filter(row=>!pinNotesOnly||row.pinned).sort((a,b)=>Number(b.pinned)-Number(a.pinned));
- const empty=visible.length?'':term||noteHasMore?'目前批次沒有符合的記事；可檢查下一批。':'目前批次沒有記事。';
+ const empty=visible.length?'':term||pinNotesOnly
+  ?'目前篩選沒有符合的記事；可清空搜尋或按「全部」。'
+  :noteHasMore?'這一段沒有可顯示的記事，請按「下一批」繼續查看。'
+  :'目前沒有可顯示的共用記事。';
  // Reuse only the current DOM, never detached content or callbacks from another account.
  const cache=renderNotes.memo??=new WeakMap();
  const renderScope=JSON.stringify([uid,epoch,mode,selected?.id||'',selected?.role||'',online,empty]);
