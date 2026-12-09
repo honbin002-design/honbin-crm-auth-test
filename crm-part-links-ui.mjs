@@ -37,14 +37,17 @@ export function mountPartLinks(root,{customers,itemsFor,read,save,canEdit,bulk=n
   el('p','先選客戶，再查品號。不分課別或廠區時，直接新增品號對照，選「全客戶共用」即可。'),
   el('p','同一客戶有一課、二課或不同廠區時，先到「課別／廠區」新增，再把品號對照指定給該課別或廠區。'));
  work.append(controls,hint,actions,search,form,list,advanced);
- const bulkPanel=el('div'),bulkMessage=el('p'),bulkPreview=el('div');
+ const bulkTools=el('details'),bulkPanel=el('div'),bulkMessage=el('p'),bulkPreview=el('div');
+ bulkTools.id='partBulkTools';bulkTools.hidden=!bulk?.allowed();
  bulkPanel.className='part-actions';bulkPanel.hidden=!bulk?.allowed();bulkMessage.className='hint';bulkMessage.setAttribute('role','status');bulkMessage.setAttribute('aria-live','polite');
  bulkPreview.hidden=true;
  let bulkTicket=0,preview=null;
  const globalPreview=button('預覽全部本機舊對照',()=>void stageAll());
  const cancelAll=button('取消批次',()=>{if(!bulkWriting){++bulkTicket;preview=null;bulkPreview.hidden=true;bulkPreview.replaceChildren();bulkMessage.textContent='';globalPreview.disabled=false;}});
  bulkPanel.append(globalPreview,bulkMessage);
- root.replaceChildren(customerField,bulkPanel,bulkPreview,message,work,help);form.hidden=true;
+ bulkTools.append(el('summary','舊對照移轉'),bulkPanel,bulkPreview);
+ help.append(bulkTools);
+ root.replaceChildren(customerField,message,work,help);form.hidden=true;
  const bulkAllowed=()=>!disposed&&!!bulk?.allowed();
  const fingerprint=c=>c.revision??JSON.stringify(c.seedLinks||[]);
  async function stageAll(){
@@ -87,7 +90,11 @@ export function mountPartLinks(root,{customers,itemsFor,read,save,canEdit,bulk=n
     if(!bulkAllowed())return;
     const msg='已新增 '+result.added+' 筆。'+(result.skippedAtWrite?'確認時已有對照或出現衝突 '+result.skippedAtWrite+' 筆，未覆蓋。':'')+
       (result.stopped?'已暫停：尚未處理 '+result.remaining+' 筆'+(result.unconfirmed?'，另有 '+result.unconfirmed+' 筆結果未確認':'')+'。請重新預覽核對後再試。':'');
-    bulkMessage.textContent=msg;if(customer)void reload();
+    bulkMessage.textContent=msg;
+    if(!result.stopped&&!result.skippedAtWrite){
+      bulkTools.open=false;help.open=false;bulk?.notify?.(msg);
+    }
+    if(customer)void reload();
    }catch(e){if(bulkAllowed())bulkMessage.textContent='本輪未能完成。請重新預覽核對。'+String(e?.message||'');}
    finally{bulkWriting=false;busy=false;customerSearch.disabled=false;globalPreview.disabled=false;bulkPreview.hidden=true;}
  }
