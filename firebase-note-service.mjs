@@ -59,13 +59,14 @@ export function noteService({db,sdk,identity,currentUid}){
       .filter(n=>!n.deleted&&(!query||`${n.title}\n${n.content}`.toLocaleLowerCase('zh-Hant').includes(query)))
       .sort((a,b)=>(b.updatedAt?.toMillis?.()||0)-(a.updatedAt?.toMillis?.()||0));
   }
-  async function listPage({mode,groupId,cursor=null,size=10}){
+  async function listPage({mode,groupId,cursor=null,size=10,direction='desc'}){
     if(!Number.isSafeInteger(size)||size<1||size>25)throw Error('INVALID_NOTE_PAGE');
     const target=scope(mode,groupId);
     const {query,orderBy,limit,startAfter}=sdk;
     if(![query,orderBy,limit,startAfter].every(f=>typeof f==='function'))
       throw Error('NOTE_PAGING_SDK_REQUIRED');
-    const clauses=[orderBy('updatedAt','desc')];
+    if(direction!=='asc'&&direction!=='desc')throw Error('INVALID_NOTE_ORDER');
+    const clauses=[orderBy('updatedAt',direction)];
     if(cursor)clauses.push(startAfter(cursor));
     clauses.push(limit(size+1));
     const result=await getDocs(query(collectionRef(target),...clauses));
