@@ -365,6 +365,16 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
 #stockPanel #stockList{display:grid;gap:4px}
 #stockPanel #stockList button{text-align:left;overflow-wrap:anywhere}
 #stockPanel #stockCode{flex:1}
+/* Match the inline opening balance and date selector on mobile, including native iOS control metrics. */
+#stockPanel .rn-stock-controls{display:grid!important;grid-template-columns:auto minmax(0,1fr);gap:6px!important;align-items:start!important}
+#stockPanel .rn-stock-controls .rn-stock-opening{min-height:44px;align-items:center!important;white-space:nowrap}
+#stockPanel .rn-stock-controls .rn-stock-filter{display:grid!important;grid-template-columns:minmax(0,1fr);gap:4px}
+#stockPanel .rn-stock-controls :is(.rn-stock-opening-input,.rn-stock-filter select,.rn-stock-filter input){box-sizing:border-box!important;height:44px!important;min-height:44px!important;margin:0!important;padding:0 8px!important;border:1px solid #acb8c5!important;border-radius:9px!important;background:#fff!important;color:#172333;font-size:16px!important;line-height:normal!important}
+#stockPanel .rn-stock-controls .rn-stock-opening-input{width:76px!important}
+#stockPanel .rn-stock-controls :is(.rn-stock-filter select,.rn-stock-filter input){width:100%!important;min-width:0;max-width:100%}
+#stockPanel .rn-stock-controls .rn-stock-filter [hidden]{display:none!important}
+#stockPanel .rn-stock-controls .rn-stock-opening:not(:has(input)){align-self:start}
+
 #stockPanel #stockStatus:empty{display:none}
 #stockPanel #stockSave{margin-top:8px;width:100%}
 #lotJournalPanel{padding:2px 4px;margin:0}
@@ -738,7 +748,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button data-settings-section="backup" type="button">備份與還原 ＞</button>
  </nav>
  <button id="backSettingsMenu" type="button" class="alt" hidden>〈 返回共用雲端設定</button>
- <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/09 · productStock1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
+ <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/09 · stockField1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
  <div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="quickNotePreference" hidden><summary>快速記事偏好</summary><label>預設儲存位置<select id="defaultQuickNoteLocation"></select></label></details><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
@@ -834,8 +844,8 @@ import {offlineAttachments} from './crm-offline-attachments.mjs?v=20261208-attac
 import {localPreferences} from "./crm-local-preferences.mjs?v=20261208-daily7";
 import {localCloudHealth} from "./crm-local-health.mjs";
 import {createIndexedReadCache,migratingReadCache} from './crm-indexed-read-cache.mjs?v=20261208-offlineMerge1';
-import {mountProductStock,productStockStore} from "./crm-product-stock.mjs?v=20261209-productStock1";
-import {createRichEditor,parseNote,renderRichBlock,richNotePlainText,setSavedStockCompletion,newProductStockContent,validProductStockContent} from './note-rich-editor.mjs?v=20261209-productStock1';
+import {mountProductStock,productStockStore} from "./crm-product-stock.mjs?v=20261209-stockField1";
+import {createRichEditor,parseNote,renderRichBlock,richNotePlainText,setSavedStockCompletion,newProductStockContent,validProductStockContent} from './note-rich-editor.mjs?v=20261209-stockField1';
 import {firebaseConfig,firestoreReadyForRealData} from './notes-preview-config.mjs';
 import {noteService} from './firebase-note-service.mjs?v=20261209-noteFull7';
 import {addDrivePhoto,photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';

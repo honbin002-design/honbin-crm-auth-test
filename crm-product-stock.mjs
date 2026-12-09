@@ -96,7 +96,7 @@ export function mountProductStock({root,scope,store,createRichEditor,renderRichB
   const toggle=stockEditorRole(c.role)?async(row,old,next)=>{
    if(writing||read!==item)return false;
    const seq=generation;
-   try{const mod=await import('./note-rich-editor.mjs?v=20261209-productStock1');if(seq!==generation||read!==item||writing)return false;
+   try{const mod=await import('./note-rich-editor.mjs?v=20261209-stockField1');if(seq!==generation||read!==item||writing)return false;
     const content=mod.setSavedStockCompletion(item.content,0,row,old,next);
     writing=true;const saved=await store.write(c,{...item,content,expected:item.version});
     if(seq===generation)showItem(saved);return seq===generation;
