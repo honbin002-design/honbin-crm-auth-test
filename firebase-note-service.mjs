@@ -83,6 +83,23 @@ export function noteService({db,sdk,identity,currentUid}){
     // last row: visible records after the tenth match belong to the next page.
     return {items,cursor:last,hasMore:result.docs.length>consumed};
   }
+  async function listOrdinarySnapshot({mode,groupId}){
+    const target=scope(mode,groupId);
+    const {query,orderBy,documentId,startAt,endBefore,limit}=sdk;
+    if(target.mode!=='SHARED'||![query,orderBy,documentId,startAt,endBefore,limit].every(f=>typeof f==='function'))return null;
+    const base=collectionRef(target), byId=orderBy(documentId()), cap=61, read=sdk.getDocsFromServer??getDocs;
+    // '_' is immediately followed by '`' in the ASCII document ID space.
+    // These two single-field queries exclude every reserved Lot document.
+    const [left,right]=await Promise.all([
+      read(query(base,byId,endBefore('crmLotV1_'),limit(cap))),
+      read(query(base,byId,startAt('crmLotV1`'),limit(cap)))
+    ]);
+    verifySession();
+    if(left.metadata?.fromCache||right.metadata?.fromCache||left.docs.length>=cap||right.docs.length>=cap)return null;
+    return [...left.docs,...right.docs].map(serialize).filter(n=>!n.deleted&&!n.id.startsWith('crmLotV1_'))
+      .sort((a,b)=>(b.updatedAt?.toMillis?.()??b.createdAt?.toMillis?.()??0)-(a.updatedAt?.toMillis?.()??a.createdAt?.toMillis?.()??0)||
+       (a.id===b.id?0:a.id>b.id?-1:1));
+  }
   async function create({mode,groupId,noteId,title,content}){
     const target=scope(mode,groupId),ref=noteRef(target,noteId);
     const payload=textBody(title,content);
@@ -138,6 +155,6 @@ export function noteService({db,sdk,identity,currentUid}){
   }
   const update=options=>write({...options,remove:false});
   const softDelete=options=>write({...options,remove:true});
-  return Object.freeze({newId,list,listPage,create,update,softDelete});
+  return Object.freeze({newId,list,listPage,listOrdinarySnapshot,create,update,softDelete});
 }
 
