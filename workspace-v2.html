@@ -709,7 +709,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button data-settings-section="backup" type="button">備份與還原 ＞</button>
  </nav>
  <button id="backSettingsMenu" type="button" class="alt" hidden>〈 返回共用雲端設定</button>
- <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/09 · noteBrowse2</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
+ <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/09 · noteLatest3</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
  <div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="quickNotePreference" hidden><summary>快速記事偏好</summary><label>預設儲存位置<select id="defaultQuickNoteLocation"></select></label></details><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
@@ -807,7 +807,7 @@ import {localCloudHealth} from "./crm-local-health.mjs";
 import {createIndexedReadCache,migratingReadCache} from './crm-indexed-read-cache.mjs?v=20261208-offlineMerge1';
 import {createRichEditor,parseNote,renderRichBlock,richNotePlainText,setSavedStockCompletion} from './note-rich-editor.mjs?v=20261208-frozentables1';
 import {firebaseConfig,firestoreReadyForRealData} from './notes-preview-config.mjs';
-import {noteService} from './firebase-note-service.mjs?v=20261209-noteBrowse2';
+import {noteService} from './firebase-note-service.mjs?v=20261209-noteLatest3';
 import {addDrivePhoto,photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
 import {readDefaultNotebook,saveDefaultNotebook} from './notebook-default.mjs?v=20261113-sections';
 import {manualNoteSearch} from './crm-manual-note-search.mjs?v=20261208-manualnote1';
@@ -1180,7 +1180,7 @@ function resumeNoteTabRead(){
   previous.mode===active.mode&&previous.online===navigator.onLine&&previous.index===notePageIndex&&
   Date.now()>=previous.at&&Date.now()-previous.at<60000&&!focusedNote&&!document.documentElement.classList.contains('crm-rechecking'))return;
  void runCachedRead(async()=>{
-  try{await loadNotes({reset:focusedNote||(checkpoint.afterReconnect&&notePageIndex>0&&!noteCursors[notePageIndex]),visibleOnly:true});if(eligible()&&navigator.onLine)await restoreDraft();}
+  try{await loadNotes({reset:focusedNote||(checkpoint.afterReconnect&&notePageIndex>0&&!noteCursors[notePageIndex]),visibleOnly:true,quickCheck:!!checkpoint.afterReconnect});if(eligible()&&navigator.onLine)await restoreDraft();}
   catch(error){if(eligible())throw error;}
  });
 }
@@ -2221,7 +2221,7 @@ function forgetConfirmedNotePage(){
  // the list nor stand in for the next read. Do not refresh a hidden panel.
  ++noteCloudRevision;++noteReadGeneration;notePageReady=null;clearRecentNotePages();
 }
-async function loadNotes({reset=true,visibleOnly=false,pagerReuse=false}={}){
+async function loadNotes({reset=true,visibleOnly=false,pagerReuse=false,quickCheck=false}={}){
  if(!navigator.onLine)noteOrder='desc';
  if(reset||!pagerReuse||!navigator.onLine)clearRecentNotePages();
  if(visibleOnly&&(!noteViewActive()||!$('noteEditor').hidden||cloudView?.kind==='note'))return;
@@ -2266,7 +2266,7 @@ async function loadNotes({reset=true,visibleOnly=false,pagerReuse=false}={}){
   // Share only the in-flight read for this exact account, notebook and page.
   // The settled read is never reused, so explicit refresh still reads the server.
   const cursorKey=noteCursorIdentity(cursor);
-  const key=JSON.stringify([s.uid,s.epoch,s.network,s.revision,role,noteCloudRevision,direction,...cacheScope,cursorKey??cursor?.id??null]);
+  const key=JSON.stringify([s.uid,s.epoch,s.network,s.revision,role,noteCloudRevision,direction,quickCheck,...cacheScope,cursorKey??cursor?.id??null]);
   const verified=workspaceGroupListsAt,verifyAge=Date.now()-(verified?.at||0);
   const mayReuse=sc.mode==='SHARED'&&cursorKey!==null&&!!verified&&verified.uid===s.uid&&verified.epoch===s.epoch&&
    verified.network===s.network&&verified.revision===s.revision&&verifyAge>=0&&verifyAge<15000&&groupItems.some(entry=>entry.id===sc.groupId&&entry.role===role);
@@ -2278,34 +2278,39 @@ async function loadNotes({reset=true,visibleOnly=false,pagerReuse=false}={}){
     const current=scope();
     if(current.mode!==sc.mode||current.groupId!==sc.groupId||selected?.role!==role)throw Error('NOTE_SCOPE_CHANGED');
    },async()=>{
-    // Lot journals and soft-deleted rows share the existing collection but
-    // do not belong in the user list. Skip empty raw pages with a strict cap.
-    // A normal populated page still uses one query and the same raw cursor.
-    let rawCursor=cursor;
-    for(let attempt=0;attempt<3;attempt++){
+    // A populated page takes one read. Only widen a visible, empty page.
+    const normal=x=>!lotOnlyNote(x);
+    const request=(cursor,scanSize)=>notes.listPage({...sc,cursor,size:10,scanSize,direction,accept:normal});
+    let page=await request(cursor,10);
+    if(!stillCurrent())throw Error('NOTE_SCOPE_CHANGED');
+    if(page.items.length||!page.hasMore||!page.cursor||quickCheck||!noteViewActive())return page;
+    setPagerStatus('notePageStatus','正在略過不顯示的資料，尋找共用記事……','',true);
+    for(let pass=0;pass<6;pass++){
      checkGroupDirectory(s);
-     const raw=await notes.listPage({...sc,cursor:rawCursor,size:10,direction});
-     if(!stillCurrent())throw Error('NOTE_SCOPE_CHANGED');
-     const shown={...raw,items:raw.items.filter(x=>!lotOnlyNote(x))};
-     if(shown.items.length||!shown.hasMore||!shown.cursor||attempt===2)return shown;
-     rawCursor=shown.cursor;
+     if(!stillCurrent()||!noteViewActive())throw Error('NOTE_SCOPE_CHANGED');
+     const previous=page.cursor;
+     page=await request(previous,25);
+     if(!stillCurrent()||!noteViewActive())throw Error('NOTE_SCOPE_CHANGED');
+     if(page.items.length||!page.hasMore||!page.cursor||page.cursor.id===previous.id)return page;
     }
+    return page;
    });
   }catch(error){if(!stillCurrent())return;notePageReady=null;setPagerStatus('notePageStatus','記事未更新，請重新整理重試。','',true);throw error}
   if(!stillCurrent())return;
+  if(quickCheck&&page.hasMore&&!page.items.length&&items.length)return;
   if(useMemo)pageAt=memo.confirmedAt;
   else{
    page={...page,items:page.items.filter(x=>!lotOnlyNote(x))};pageAt=Date.now();
    if(mayReuse){recentNotePages.delete(key);recentNotePages.set(key,{page,since:performance.now(),confirmedAt:pageAt});
     while(recentNotePages.size>3)recentNotePages.delete(recentNotePages.keys().next().value);}
-   if(direction==='desc')void rememberSharedReadPage(cacheScope,page.items,stillCurrent);
+   if(direction==='desc'&&(page.items.length||!page.hasMore))void rememberSharedReadPage(cacheScope,page.items,stillCurrent);
   }
  }
  if(!stillCurrent())return;
  const all=page.items;noteHasMore=page.hasMore;noteCursors[loadIndex+1]=page.cursor;
  $('notePrev').disabled=notePageIndex===0;$('noteNext').disabled=!noteHasMore;
  setPagerStatus('notePageStatus',(direction==='asc'?'最舊優先｜':'')+'第 '+(notePageIndex+1)+' 批','每批最多 10 筆');
- items=all;renderNotes();markReady(pageAt??Date.now());
+ items=all;renderNotes();if(!quickCheck||all.length||!page.hasMore)markReady(pageAt??Date.now());else notePageReady=null;
  // The note page is authorized independently of the optional author labels.
  // Updating labels in place also preserves open menus, focus and scroll.
  if(PROFILE_RULES_ENABLED){
@@ -2386,7 +2391,7 @@ function renderNotes(){
   .filter(row=>!pinNotesOnly||row.pinned).sort((a,b)=>Number(b.pinned)-Number(a.pinned));
  const empty=visible.length?'':term||pinNotesOnly
   ?'目前篩選沒有符合的記事；可清空搜尋或按「全部」。'
-  :noteHasMore?'這一段沒有可顯示的記事。可按「下一批」，也可從另一端查找。'
+  :noteHasMore?'尚未找到這一段的共用記事。可按「下一批」繼續找，或改從最舊開始。'
   :'目前沒有可顯示的共用記事。';
  const otherEnd=$('noteOtherEnd');otherEnd.hidden=!online||mode!=='SHARED'||!selected||directionButtonHidden();
  otherEnd.textContent=noteOrder==='asc'?'回到最新記事':'從最舊記事開始找';
@@ -4311,7 +4316,7 @@ async function refreshChangedVisibleWorkspace(hints,stillCurrent){
  // poll, and a notification is never enough to grant access to its record.
  await refreshVisibleWorkspaceFromNotifications();
 }
-async function refreshVisibleWorkspaceFromNotifications(){
+async function refreshVisibleWorkspaceFromNotifications({manual=false}={}){
  const active=lastAppTab,labels={Notes:'共用記事',Tasks:'任務',Orders:'訂貨',Lot:'Lot 紀錄',Part:'品號對照',Settings:'設定'};
  if(document.hidden||localPrivateMode||!authenticated||document.documentElement.classList.contains('crm-rechecking')||busy||!labels[active])
   return {state:'skipped'};
@@ -4320,7 +4325,7 @@ async function refreshVisibleWorkspaceFromNotifications(){
  if(active==='Lot')return {state:'preserved'};
  if(active==='Notes'&&noteViewActive()){
   if(!$('noteEditor').hidden||cloudView?.kind==='note')return {state:'preserved'};
-  applied=await loadNotes({reset:false,visibleOnly:true});
+  applied=await loadNotes({reset:manual,visibleOnly:true,quickCheck:!manual});
  }else if(active==='Tasks'&&!$('tasksPanel').hidden&&taskSelected){
   if(!$('taskForm').hidden||cloudView?.kind==='task')return {state:'preserved'};
   applied=await loadTasks({reset:false});
@@ -4452,7 +4457,7 @@ async function start(){
     getGroups:async()=>{
      const ss=session();const allowed=await verifiedOrderGroups();check(ss);return allowed;
     },
-    refreshViews:refreshVisibleWorkspaceFromNotifications,onObservedChanges:refreshChangedVisibleWorkspace,
+    refreshViews:()=>refreshVisibleWorkspaceFromNotifications({manual:true}),onObservedChanges:refreshChangedVisibleWorkspace,
     getCurrentTab:()=>['Notes','Tasks','Orders','Lot','Part','Notifications','Settings'].find(name=>
      $('tab'+name).classList.contains('active'))||'Notes',
     restoreTab:name=>tab(['Notes','Tasks','Orders','Lot','Part','Notifications','Settings'].includes(name)?name:'Notes',

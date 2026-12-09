@@ -59,7 +59,7 @@ export function noteService({db,sdk,identity,currentUid}){
       .filter(n=>!n.deleted&&(!query||`${n.title}\n${n.content}`.toLocaleLowerCase('zh-Hant').includes(query)))
       .sort((a,b)=>(b.updatedAt?.toMillis?.()||0)-(a.updatedAt?.toMillis?.()||0));
   }
-  async function listPage({mode,groupId,cursor=null,size=10,direction='desc'}){
+  async function listPage({mode,groupId,cursor=null,size=10,direction='desc',scanSize=size,accept=null}){
     if(!Number.isSafeInteger(size)||size<1||size>25)throw Error('INVALID_NOTE_PAGE');
     const target=scope(mode,groupId);
     const {query,orderBy,limit,startAfter}=sdk;
@@ -68,12 +68,20 @@ export function noteService({db,sdk,identity,currentUid}){
     if(direction!=='asc'&&direction!=='desc')throw Error('INVALID_NOTE_ORDER');
     const clauses=[orderBy('updatedAt',direction)];
     if(cursor)clauses.push(startAfter(cursor));
-    clauses.push(limit(size+1));
+    if(!Number.isSafeInteger(scanSize)||scanSize<size||scanSize>25||accept!==null&&typeof accept!=='function')throw Error('INVALID_NOTE_SCAN');
+    clauses.push(limit(scanSize+1));
     const result=await getDocs(query(collectionRef(target),...clauses));
     verifySession();
-    const shown=result.docs.slice(0,size);
-    return {items:shown.map(serialize).filter(n=>!n.deleted),
-      cursor:shown.at(-1)||null,hasMore:result.docs.length>size};
+    const items=[];let last=null,consumed=0;
+    for(const snapshot of result.docs.slice(0,scanSize)){
+      last=snapshot;consumed++;
+      const note=serialize(snapshot);
+      if(!note.deleted&&(!accept||accept(note)))items.push(note);
+      if(items.length===size)break;
+    }
+    // Continue after the last consumed raw record, not the current query's
+    // last row: visible records after the tenth match belong to the next page.
+    return {items,cursor:last,hasMore:result.docs.length>consumed};
   }
   async function create({mode,groupId,noteId,title,content}){
     const target=scope(mode,groupId),ref=noteRef(target,noteId);
