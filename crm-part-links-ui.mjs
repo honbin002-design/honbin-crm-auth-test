@@ -1,3 +1,4 @@
+import {attachRelatedCandidates,rankedCandidates,shortBusinessName} from './crm-related-candidates.mjs?v=20261208-lotNextBalance1';
 // Isolated presentation candidate. Host supplies an authorized, stable-ID customer
 // directory and a verified internal item picker; neither names nor display codes
 // are treated as durable customer/item IDs.
@@ -7,25 +8,51 @@ export function mountPartLinks(root,{customers,itemsFor,read,save,canEdit,seedFo
  const select=(name,choices)=>{const n=el('select');n.setAttribute('aria-label',name);for(const [value,t] of choices){const o=el('option',t);o.value=value;n.append(o);}return n;};
  const field=(name,value='')=>{const n=el('input');n.setAttribute('aria-label',name);n.placeholder=name;n.value=value;return n;};
  const button=(t,action)=>{const n=el('button',t);n.type='button';n.addEventListener('click',action);return n;};
- let customer='',kind='part',data={units:[],parts:[]},ticket=0,loaded=false,editing=null,busy=false,dirty=false;
- const customerSearch=field('輸入客戶關鍵字');
- const pick=select('主客戶',[['','選擇主客戶'],...customers.map(v=>[v.id,v.name])]);
+ let customer='',kind='part',data={units:[],parts:[]},ticket=0,loaded=false,editing=null,busy=false,dirty=false,disposed=false,skuCombo=null;
+ const customerDirectory=new Map(customers.map(x=>[x.id,x]));
+ const customerSearch=field('客戶');customerSearch.type='search';customerSearch.placeholder='輸入客戶名稱或簡稱';
+ customerSearch.id='partCustomerSearch';customerSearch.setAttribute('enterkeyhint','search');
+ const customerField=el('div');customerField.className='part-field';
+ const label=el('label','客戶');label.htmlFor=customerSearch.id;
+ const dock=el('div');dock.className='part-candidate-dock';dock.hidden=true;
+ const selectedLabel=el('p');selectedLabel.className='hint';
+ customerField.append(label,customerSearch,dock,selectedLabel);
  const search=field('搜尋品號、課別或廠區');
  const message=el('p');message.setAttribute('role','status');message.setAttribute('aria-live','polite');
- const list=el('div'),form=el('form'),controls=el('div');
+ const list=el('div'),form=el('form'),controls=el('div'),actions=el('div'),work=el('div');
+ controls.className='part-modes';controls.setAttribute('role','group');controls.setAttribute('aria-label','對照類型');
+ actions.className='part-actions';work.hidden=true;
  const chooseParts=button('品號對照',()=>switchKind('part'));
  const chooseUnits=button('課別／廠區',()=>switchKind('unit'));
- const add=button('新增',()=>void openRow(null));add.hidden=true;
- const fromPhone=button('帶入本機對照',()=>showSeed());fromPhone.hidden=true;
- const seedPanel=el('div');seedPanel.hidden=true;
- controls.append(chooseParts,chooseUnits,add,fromPhone);
- root.replaceChildren(el('h2','共用品號對照'),customerSearch,pick,controls,search,message,seedPanel,form,list);form.hidden=true;
- function closeEditor(){form.hidden=true;form.replaceChildren();editing=null;dirty=false;}
- function canLeave(){return !busy&&(!dirty||confirmDiscard());}
+ const add=button('＋ 新增品號對照',()=>void openRow(null));add.hidden=true;
+ const fromPhone=button('預覽可帶入的對照',()=>showSeed());
+ const seedPanel=el('div');seedPanel.hidden=true;seedPanel.id='partLinkSeedPreview';
+ const advanced=el('details'),seedHelp=el('p','只把這台手機已有的品號對照加到共用記事簿，不含售價，不覆寫。確認前不會分享。');
+ advanced.hidden=true;advanced.append(el('summary','從本機帶入舊對照'),seedHelp,fromPhone,seedPanel);
+ const hint=el('p');hint.className='hint';
+ controls.append(chooseParts,chooseUnits);actions.append(add);
+ const help=el('details');help.append(el('summary','這裡怎麼用？'),
+  el('p','先選客戶，再查品號。不分課別或廠區時，直接新增品號對照，選「全客戶共用」即可。'),
+  el('p','同一客戶有一課、二課或不同廠區時，先到「課別／廠區」新增，再把品號對照指定給該課別或廠區。'));
+ work.append(controls,hint,actions,search,form,list,advanced);
+ root.replaceChildren(customerField,message,work,help);form.hidden=true;
+ const customerRows=customers.map(x=>({value:x.id,label:shortBusinessName(x.name)===x.name?x.name:(shortBusinessName(x.name)+'｜'+x.name),keys:[x.name,shortBusinessName(x.name)]}));
+ const customerCombo=attachRelatedCandidates(customerSearch,{dock,bounded:true,enabled:()=>!disposed&&!busy,
+   lookup:q=>rankedCandidates(customerRows,q,18),onPick:item=>{
+    const choice=customerDirectory.get(item.value);
+    if(!choice||!canLeave()){customerSearch.value=customerDirectory.get(customer)?.name||'';return;}
+    customerSearch.value=choice.name;selectedLabel.textContent='目前客戶：'+shortBusinessName(choice.name);
+    if(customer===choice.id&&loaded)return;
+    closeEditor();resetSeed();customer=choice.id;kind='part';search.value='';toggleEditButtons();void reload();
+   }
+ });
+ customerSearch.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.defaultPrevented&&!e.isComposing){e.preventDefault();show('請點候選中的客戶。');}});
+  function closeEditor(){skuCombo?.dispose();skuCombo=null;form.hidden=true;form.replaceChildren();editing=null;dirty=false;}
+ function canLeave(){return !disposed&&!busy&&(!dirty||confirmDiscard());}
  function toggleEditButtons(){chooseParts.setAttribute('aria-pressed',String(kind==='part'));chooseUnits.setAttribute('aria-pressed',String(kind==='unit'));}
  function switchKind(next){if(kind===next||!canLeave())return;closeEditor();resetSeed();kind=next;search.value='';toggleEditButtons();render();}
  function show(s){message.textContent=s;}
- function resetSeed(){seedPanel.hidden=true;seedPanel.replaceChildren();}
+ function resetSeed(){advanced.open=false;seedPanel.hidden=true;seedPanel.replaceChildren();}
  function seedCandidates(){
   if(typeof seedFor!=='function'||typeof addMissing!=='function'||!customer)return [];
   const known=new Set(data.parts.filter(x=>x.unitId===null).map(x=>String(x.customerPart).normalize('NFKC').trim().toUpperCase()));
@@ -41,19 +68,23 @@ export function mountPartLinks(root,{customers,itemsFor,read,save,canEdit,seedFo
   const cancel=button('取消帶入',resetSeed);
   const confirm=button('確認帶入 '+chosen.length+' 筆',async()=>{
    if(busy||customer!==key||!canEdit(key))return;
-   busy=true;confirm.disabled=true;pick.disabled=true;show('正在確認是否已寫入…');
+   busy=true;confirm.disabled=true;customerSearch.disabled=true;show('正在確認是否已寫入…');
    try{
     const result=await addMissing(key,chosen);
-    if(customer!==key)return;
+    if(disposed||customer!==key)return;
     data=result.state;resetSeed();show('加入 '+result.added+' 筆，略過 '+result.skipped+' 筆已有對照。');render();
    }catch(err){if(customer===key)show('未確認帶入，原對照未覆寫。'+String(err?.message||''));}
-   finally{busy=false;confirm.disabled=false;pick.disabled=false;}
+   finally{busy=false;confirm.disabled=false;customerSearch.disabled=false;}
   });
   seedPanel.replaceChildren(heading,preview,cancel,confirm);seedPanel.hidden=false;
  }
  function render(){
   add.hidden=!loaded||!customer||!canEdit(customer);
-  fromPhone.hidden=kind!=='part'||add.hidden||!seedCandidates().length;
+  work.hidden=!customer||!loaded;
+  add.textContent=kind==='part'?'＋ 新增品號對照':'＋ 新增課別／廠區';
+  hint.textContent=kind==='part'?'把內部品號配到客戶的叫法。':'同一客戶有不同課別或廠區時才需要設定。';
+  search.placeholder=kind==='part'?'搜尋這位客戶的品號對照':'搜尋這位客戶的課別／廠區';search.setAttribute('aria-label',search.placeholder);
+  advanced.hidden=kind!=='part'||add.hidden||!seedCandidates().length;
   const term=search.value.trim().toLocaleLowerCase('zh-TW');
   const index=new Map(data.units.map(x=>[x.id,x]));
   const source=kind==='part'?data.parts:data.units;
@@ -72,11 +103,11 @@ export function mountPartLinks(root,{customers,itemsFor,read,save,canEdit,seedFo
  async function reload(){
   const own=++ticket,key=customer;
   loaded=false;data={units:[],parts:[]};render();
-  if(!key){show('先選一間客戶。');return;}
+  if(!key){show('先輸入客戶名稱，再點候選。');return;}
   show('正在讀取對照…');
   try{
    const result=await read(key);
-   if(own!==ticket||customer!==key)return;
+   if(disposed||own!==ticket||customer!==key)return;
    data=result.state;loaded=true;show('');render();
   }catch{if(own===ticket){show('沒有讀到已授權的資料，請重新選取客戶。');render();}}
  }
@@ -92,34 +123,39 @@ export function mountPartLinks(root,{customers,itemsFor,read,save,canEdit,seedFo
   unit.value=String((type==='part'?row?.unitId:row?.parentId)??'');
   let collect;
   if(type==='part'){
-   const skuFilter=field('搜尋內部品號或名稱');
-   const label=x=>x.code+'｜'+x.name+(x.vendor?'｜'+x.vendor:'');
+   const skuField=el('div');skuField.className='part-field part-edit-field';
+   const skuFilter=field('內部品號');skuFilter.placeholder='輸入內部品號或產品名稱';skuFilter.type='search';
+   const skuDock=el('div');skuDock.className='part-candidate-dock';skuDock.hidden=true;
+   const itemLabel=x=>x.code+'｜'+x.name+(x.vendor?'｜'+x.vendor:'');
    const itemMap=new Map(itemChoices.map(x=>[x.id,x]));
-   const choices=query=>{
-    const term=query.trim().toLocaleLowerCase('zh-TW');
-    return itemChoices.filter(x=>!term||label(x).toLocaleLowerCase('zh-TW').includes(term)).slice(0,60);
-   };
-   const sku=select('內部庫存品項',[['','選內部品項'],...choices('').map(x=>[x.id,label(x)])]);
-   const previousItem=itemMap.get(row?.itemId);
-   if(previousItem&&![...sku.options].some(x=>x.value===previousItem.id)){
-    const o=el('option',label(previousItem));o.value=previousItem.id;sku.append(o);
-   }
-   skuFilter.oninput=()=>{
-    const chosen=itemMap.get(sku.value),matched=choices(skuFilter.value);
-    const next=select('內部庫存品項',[['','選內部品項'],...matched.map(x=>[x.id,label(x)])]);
-    if(chosen&&!matched.some(x=>x.id===chosen.id)){const o=el('option',label(chosen));o.value=chosen.id;next.append(o);}
-    sku.replaceChildren(...next.childNodes);sku.value=chosen?.id??'';
-   };
-   sku.value=row?.itemId??'';
-   const alias=field('客戶品號',row?.customerPart??'');
-   form.append(skuFilter,sku,alias,unit);
-   collect=()=>{const item=itemChoices.find(x=>x.id===sku.value);if(!item)throw Error('請先選內部品項。');
+   const skuRows=itemChoices.map(x=>({value:x.id,label:itemLabel(x),keys:[x.code,x.name,x.vendor]}));
+   let skuId=row?.itemId??'',picked=itemMap.get(skuId);
+   if(picked)skuFilter.value=itemLabel(picked);
+   const skuCaption=el('label','內部品號');skuFilter.id='partSkuSearch';skuCaption.htmlFor=skuFilter.id;
+   skuField.append(skuCaption,skuFilter,skuDock);
+   const alias=field('客戶品號',row?.customerPart??'');alias.value=row?.customerPart??'';
+   const aliasField=el('div');aliasField.className='part-field';
+   const aliasLabel=el('label','客戶品號');alias.id='partAlias';aliasLabel.htmlFor=alias.id;aliasField.append(aliasLabel,alias);
+   const scopeField=el('div');scopeField.className='part-field';
+   const scopeLabel=el('label','課別／廠區（選填）');unit.id='partSkuScope';scopeLabel.htmlFor=unit.id;scopeField.append(scopeLabel,unit);
+   form.append(skuField,aliasField,scopeField);
+   skuCombo=attachRelatedCandidates(skuFilter,{dock:skuDock,bounded:true,enabled:()=>!disposed&&!busy,
+     lookup:q=>rankedCandidates(skuRows,q,18),onPick:item=>{const record=itemMap.get(item.value);if(!record)return;
+       skuId=record.id;skuFilter.value=itemLabel(record);dirty=true;}
+   });
+   skuFilter.addEventListener('input',()=>{if(itemMap.get(skuId)&&skuFilter.value!==itemLabel(itemMap.get(skuId)))skuId='';});
+   skuFilter.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.defaultPrevented&&!e.isComposing){e.preventDefault();show('請從候選選擇內部品號。');}});
+   collect=()=>{const item=itemMap.get(skuId);if(!item)throw Error('請先從候選選擇內部品項。');
     return {itemId:item.id,internalCode:item.code,customerPart:alias.value,vendorPart:item.vendorPart||'',unitId:unit.value||null};};
   }else{
    const name=field('課別／廠區名稱',row?.name??'');
    const contact=field('聯絡人（選填）',row?.contact??'');
    const address=field('送貨地址（選填）',row?.address??'');
-   form.append(name,unit,contact,address);
+   for(const [i,f] of [name,unit,contact,address].entries()){
+    f.id='partUnitField'+i;
+    const group=el('div');group.className='part-field';
+    const label=el('label',f.getAttribute('aria-label'));label.htmlFor=f.id;group.append(label,f);form.append(group);
+   }
    collect=()=>({name:name.value,parentId:unit.value||null,contact:contact.value,address:address.value});
   }
   const cancel=button('取消',()=>{if(canLeave())closeEditor();});
@@ -130,23 +166,16 @@ export function mountPartLinks(root,{customers,itemsFor,read,save,canEdit,seedFo
   form.onsubmit=async ev=>{
    ev.preventDefault();if(busy||editing!==current||customer!==key||!canEdit(key))return;
    let draft;try{draft={...collect(),id:current.id,customerId:key};}catch(e){show(e.message);return;}
-   busy=true;submit.disabled=true;pick.disabled=true;show('正在確認儲存…');
+   busy=true;submit.disabled=true;customerSearch.disabled=true;show('正在確認儲存…');
    try{
     const result=await save(type,draft,current.rev);
-    if(editing!==current||customer!==key)return;
+    if(disposed||editing!==current||customer!==key)return;
     data=result.state;closeEditor();show('已儲存。');render();
    }catch(e){if(editing===current){show('未確認儲存，內容仍保留。'+String(e?.message||''));retry.hidden=false;}}
-   finally{busy=false;submit.disabled=false;pick.disabled=false;}
+   finally{busy=false;submit.disabled=false;customerSearch.disabled=false;}
   };
  }
- customerSearch.oninput=()=>{
-  const term=customerSearch.value.trim().toLocaleLowerCase('zh-TW');
-  const matched=customers.filter(x=>x.id===customer||!term||x.name.toLocaleLowerCase('zh-TW').includes(term));
-  const updated=select('主客戶',[['','選擇主客戶'],...matched.map(x=>[x.id,x.name])]);
-  pick.replaceChildren(...updated.childNodes);pick.value=customer;
- };
- pick.onchange=()=>{if(!canLeave()){pick.value=customer;return;}closeEditor();resetSeed();customer=pick.value;search.value='';void reload();};
  search.oninput=render;
- toggleEditButtons();render();show('先選一間客戶。');
- return Object.freeze({canClose:canLeave});
+ toggleEditButtons();render();show(customers.length?'輸入客戶名稱，再直接點候選。':'這台手機沒有可用的客戶。請先匯入成員主資料，再回來。');
+ return Object.freeze({canClose:canLeave,dispose(){disposed=true;++ticket;customerCombo.dispose();closeEditor();}});
 }

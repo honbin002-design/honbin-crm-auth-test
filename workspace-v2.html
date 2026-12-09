@@ -467,6 +467,26 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
 #workspaceAlert{position:fixed;pointer-events:none;z-index:91;inset:auto 8px max(12px,env(safe-area-inset-bottom)) auto;width:min(26rem,calc(100vw - 16px));max-height:70dvh;overflow:auto;box-sizing:border-box;padding:10px 12px;border:1px solid #d2a084;border-radius:10px;background:#fff7ed;color:#562f20;box-shadow:0 4px 16px #17335032;overflow-wrap:anywhere;white-space:pre-wrap}
 #workspaceAlert[hidden]{display:none}#workspaceAlert button{display:block;pointer-events:auto;margin:6px 0 0 auto;min-height:44px}
 </style>
+<style id="crm-part-picker-ui">
+.embedded #app>.workspace-nav>.nav:has(#tabPart:not([hidden])){grid-template-columns:repeat(6,minmax(0,1fr)) var(--crm-control)}
+@container workspace-shortcuts (max-width:21.7rem){.embedded #app>.workspace-nav>.nav:has(#tabPart:not([hidden])){grid-template-columns:repeat(4,minmax(0,1fr))}}
+@container workspace-shortcuts (max-width:10.75rem){.embedded #app>.workspace-nav>.nav:has(#tabPart:not([hidden])){grid-template-columns:repeat(3,minmax(0,1fr))}}
+#partPanel{min-width:0;overflow-wrap:anywhere}
+#partPanel .cloud-back-scope{display:flex;align-items:center;gap:5px 8px;flex-wrap:wrap}
+#partPanel h2{margin:0;font-size:1.05rem}
+#partPanel #partGroupBadge{margin:0}
+#partLinkMount .part-field{min-width:0;margin:.2rem 0}
+#partLinkMount .part-field>input,#partLinkMount label+input{width:100%}
+#partLinkMount .part-candidate-dock:not([hidden]){position:relative;z-index:1;max-height:clamp(100px,26vh,160px);overflow:auto}
+#partLinkMount .part-candidate-dock>.crm-candidate-popup:not([hidden]){position:static;max-height:none}
+#partLinkMount .part-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:5px 0}
+#partLinkMount .part-modes button[aria-pressed=true]{background:#205a9a;color:#fff}
+#partLinkMount .part-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px;margin:5px 0}
+#partLinkMount .part-actions button{padding:4px 9px}
+#partLinkMount .part-edit-field{grid-column:1/-1}
+#partLinkMount summary{cursor:pointer;min-height:44px;padding:8px 3px}
+#partLinkMount [hidden]{display:none!important}
+</style>
 </head><body>
 <header><div><h1>鴻繽記事與任務</h1></div><span class="pill" id="who">未登入</span></header>
 <a class="crm-return" href="/-hongbin-personal-crm-beta/">← 返回鴻繽 CRM</a><script>if(location.hash==='#crm-backup-advanced')document.querySelector('.crm-return').href='/-hongbin-personal-crm-beta/#backup';</script>
@@ -480,6 +500,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button id="tabTasks" type="button">任務</button>
   <button id="tabOrders" type="button" aria-label="訂貨管理">訂貨<span class="workspace-wide-name">管理</span></button>
   <button id="tabLot" type="button" aria-label="Lot 紀錄" hidden>Lot紀錄</button>
+  <button id="tabPart" type="button" hidden>品號對照</button>
   <button id="tabNotifications" type="button">通知 <span class="notice-count" id="notificationCount" hidden>0</span></button>
   <button id="tabSettings" type="button">設定</button><button class="workspace-refresh alt" id="refreshCloud" type="button" aria-label="重新整理目前共用工作區" title="重新整理" disabled>↻</button>
  </div></div>
@@ -514,7 +535,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <div class="panel compact-note-scope"><div hidden>
    <button type="button" id="privateNotes" class="alt" hidden>私人記事（本機）</button><button type="button" id="sharedNotes" hidden>共用記事</button></div>
    <div id="groupWrap" hidden>
-  <div class="compact-group-row cloud-back-scope"><button id="noteScopedBack" class="alt cloud-back-button" type="button">‹ 返回列表</button><button id="closePartLinks" type="button" class="alt cloud-back-button">‹ 返回記事</button>
+  <div class="compact-group-row cloud-back-scope"><button id="noteScopedBack" class="alt cloud-back-button" type="button">‹ 返回列表</button>
    <label class="cloud-scope-label" for="group">群組</label><select id="group" class="cloud-scope-select" aria-label="共用記事簿"></select>
    <button type="button" id="notebookOptionsToggle" class="alt" aria-label="記事簿管理" aria-expanded="false" aria-controls="notebookOptions">⋯</button>
    <p class="hint" id="role"></p>
@@ -531,7 +552,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
  </div>
   </div>
   <div class="panel workspace-notes"><div class="workspace-heading note-extra-actions"><h2 class="list-sr-heading">共用記事列表</h2><button class="alt" id="returnToSharedList" type="button" hidden>返回共用記事列表</button><button class="alt" id="resumeNoteDraft" type="button" hidden>繼續編輯草稿</button><button class="alt" id="deleteNoteDraft" type="button" hidden>刪除草稿</button></div>
-  <div class="note-list-controls"><input id="search" type="search" aria-label="搜尋目前這批記事" placeholder="搜尋這批記事"><button class="alt" id="newNote">＋ 新記事</button></div><div class="daily-filters" role="group" aria-label="共用記事篩選"><button id="noteShowAll" type="button" aria-pressed="true">全部</button><button id="noteShowPinned" type="button" aria-pressed="false">置頂</button><button id="noteUseTemplate" type="button">範本</button><button id="openPartLinks" type="button" hidden>品號對照</button></div><section id="partLinkPanel" hidden aria-label="共用品號對照"><p id="partLinkMessage" class="hint" role="status" hidden></p><div id="partLinkMount"></div></section>
+  <div class="note-list-controls"><input id="search" type="search" aria-label="搜尋目前這批記事" placeholder="搜尋這批記事"><button class="alt" id="newNote">＋ 新記事</button></div><div class="daily-filters" role="group" aria-label="共用記事篩選"><button id="noteShowAll" type="button" aria-pressed="true">全部</button><button id="noteShowPinned" type="button" aria-pressed="false">置頂</button><button id="noteUseTemplate" type="button">範本</button></div>
   <div id="notesList"></div><div class="pager"><button class="alt" id="notePrev" type="button">上一批</button><span id="notePageStatus" role="status">第 1 批</span><button class="alt" id="noteNext" type="button">下一批</button></div><details class="compact-help"><summary>記事操作說明</summary><p class="hint">直接點標題開啟；搜尋只篩選目前批次，按「下一批」可查較舊記事。</p></details></div>
   <div class="panel" id="noteEditor" hidden><h2 id="noteHeading">新增記事</h2>
    <p id="noteScopeRelated" class="hint" aria-live="polite" hidden></p><label for="noteTitle">標題</label><input id="noteTitle" maxlength="120">
@@ -542,6 +563,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   </div>
 
  </section>
+ <section id="partPanel" class="panel" hidden aria-labelledby="partPageTitle"><div class="cloud-back-scope"><button id="partBackToNotes" type="button" class="alt cloud-back-button">‹ 返回記事</button><h2 id="partPageTitle">品號對照</h2><span id="partGroupBadge" class="hint"></span></div><p id="partUnavailable" class="hint" hidden>目前無法開啟。請確認已連線且有鴻繽記事簿權限。</p><section id="partLinkPanel" hidden aria-label="共用品號對照"><p id="partLinkMessage" class="hint" role="status" hidden></p><div id="partLinkMount"></div></section></section>
  <section id="lotPanel" hidden aria-label="進出貨 Lot 紀錄">
   <div id="lotUnavailable" hidden><p class="hint" id="lotUnavailableText">請確認目前可連線並有鴻繽記事簿權限。</p><button class="alt" id="reopenLotJournal" type="button">重新開啟 Lot 紀錄</button></div>
  <section id="lotJournalPanel" hidden aria-labelledby="lotTitle">
@@ -1167,7 +1189,8 @@ function tab(name,{skipTaskLoad=false,skipNoteLoad=false,skipGroupRead=false,fro
  if(name==='Lot'&&!lotBound){void openLotJournal();return false;}
  if(name!=='Lot'&&lastAppTab==='Lot'&&lotUi?.active()&&!lotUi.canNavigate())return false;
  if(name!=='Lot')closeLotJournal();
- if(name!=='Notes'){closeNotebookMenus();closePartLinkPanel();}
+ if(name!=='Notes')closeNotebookMenus();
+ if(name!=='Part')closePartLinkPanel();
  if(name!=='Tasks'||skipTaskLoad||fromNotification)pendingTaskTabRead=null;
  if(name!=='Tasks'||fromNotification)clearRecentTaskStatusPages();
  if(name!=='Notes'||skipNoteLoad||fromNotification){pendingNoteTabRead=null;if(name!=='Notes'){++noteReadGeneration;clearRecentNotePages();}}
@@ -1177,7 +1200,7 @@ function tab(name,{skipTaskLoad=false,skipNoteLoad=false,skipGroupRead=false,fro
  if(!authenticated&&name!=='Settings'){
   say('請先到設定頁使用核准的 Google 帳號登入。');name='Settings';
  }
- if(!['Notes','Tasks','Orders','Lot','Notifications','Settings'].includes(name))name='Notes';
+ if(!['Notes','Tasks','Orders','Lot','Part','Notifications','Settings'].includes(name))name='Notes';
  const embedded=document.documentElement.classList.contains('embedded');
  const backupRoute=embedded?backupHostRequested:location.hash==='#crm-backup-advanced';
  const migration=$('migrationTools');$('workspaceNav').hidden=backupRoute&&name==='Settings';if(name==='Settings')clearCloudSettingsView();
@@ -1188,7 +1211,7 @@ function tab(name,{skipTaskLoad=false,skipNoteLoad=false,skipGroupRead=false,fro
  $('backupSignInHint').hidden=authenticated&&navigator.onLine;
  if(authenticated&&!embedded&&lastAppTab!==name&&['Notes','Tasks'].includes(lastAppTab))
   localPrefs.view(lastAppTab,{scroll:window.scrollY,filter:lastAppTab==='Tasks'?taskStatus:''});
- const changedTab=lastAppTab!==name;lastAppTab=name;ordersUi?.setViewActive?.(name==='Orders');
+ const changedTab=lastAppTab!==name;lastAppTab=name;ordersUi?.setViewActive?.(name==='Orders');updatePartLinkButton();
  if(name==='Tasks'&&changedTab&&!fromNotification){const previous=localPrefs.read().views?.Tasks?.filter;if(['OPEN','DONE'].includes(previous))taskStatus=previous;}
  if(changedTab&&authenticated&&!embedded&&!fromNotification&&['Notes','Tasks'].includes(name))
   requestAnimationFrame(()=>window.scrollTo({top:Number(localPrefs.read().views?.[name]?.scroll)||0,behavior:'instant'}));
@@ -1196,7 +1219,7 @@ function tab(name,{skipTaskLoad=false,skipNoteLoad=false,skipGroupRead=false,fro
  if(authenticated&&uid&&['Notes','Tasks','Orders'].includes(name)&&!fromNotification){try{localStorage.setItem('hongbin_crm_last_tab:'+uid,name)}catch{}}
  // A navigation tab represents exactly one full page, never a stacked
  // notification panel floating over the notes or task content.
- for(const n of ['Notes','Tasks','Orders','Lot','Notifications','Settings']){
+ for(const n of ['Notes','Tasks','Orders','Lot','Part','Notifications','Settings']){
   $('tab'+n).classList.toggle('active',n===name);
   if(n===name)$('tab'+n).setAttribute('aria-current','page');else $('tab'+n).removeAttribute('aria-current');
   (n==='Notifications'?$('notificationOverview'):
@@ -1240,7 +1263,7 @@ function openLocalPrivate(){
  closeLotJournal();closeNotebookMenus();ordersUi?.setViewActive?.(false);
   document.documentElement.classList.remove('private-backup-mode');
   tab(authenticated?'Notes':'Settings',{skipNoteLoad:true,skipGroupRead:true});localPrivateMode=true;updateConnectivityNotice();resumeLocalAfterAuth=!privateAccount();
-  for(const id of ['notesPanel','tasksPanel','ordersPanel','lotPanel','notificationOverview','settingsPanel'])$(id).hidden=true;
+  for(const id of ['notesPanel','tasksPanel','ordersPanel','lotPanel','partPanel','notificationOverview','settingsPanel'])$(id).hidden=true;
   $('notificationCenter').hidden=true;$('workspaceNav').hidden=true;
   localPrivate.show();
 }
@@ -2432,16 +2455,16 @@ function updateLotNav(){
 }
 let partLinkEpoch=0,partLinkClient=null,partLinkView=null;
 function partLinkAllowed(){
- return authenticated&&navigator.onLine&&!localPrivateMode&&scope().mode==='SHARED'&&selected&&companyLotGroup()?.id===selected.id;
+ return authenticated&&navigator.onLine&&!localPrivateMode&&window.parent!==window&&!!companyLotGroup();
 }
 function closePartLinkPanel(){
- ++partLinkEpoch;partLinkView=null;$('notesPanel').classList.remove('part-links-open');
+ ++partLinkEpoch;partLinkView?.dispose();partLinkView=null;
  $('partLinkPanel').hidden=true;$('partLinkMount').replaceChildren();
  $('partLinkMessage').hidden=true;
 }
 function updatePartLinkButton(){
- const allowed=partLinkAllowed();$('openPartLinks').hidden=!allowed;
- if(!allowed)closePartLinkPanel();
+ const allowed=partLinkAllowed();$('tabPart').hidden=!allowed;
+ if(!allowed){closePartLinkPanel();if(lastAppTab==='Part')$('partUnavailable').hidden=false;}
 }
 async function partLinkAccess(){
  if(!authenticated||!navigator.onLine||localPrivateMode)return null;
@@ -2476,12 +2499,16 @@ async function loadSalesPartOptions(fullName){
  return {customer,state:result.state};
 }
 async function openPartLinkPanel(){
- if(!partLinkAllowed()||lastAppTab!=='Notes'||!$('noteEditor').hidden)return;
+ if(!partLinkAllowed())return false;
+ if(lastAppTab==='Part'&&!$('partLinkPanel').hidden)return true;
+ tab('Part');
+ if(lastAppTab!=='Part')return false;
+ $('partUnavailable').hidden=true;$('partGroupBadge').textContent=companyLotGroup()?.name||'';
  const own=++partLinkEpoch,msg=$('partLinkMessage');
- $('partLinkPanel').hidden=false;$('notesPanel').classList.add('part-links-open');msg.hidden=false;msg.textContent='正在核對品號對照…';
- const active=()=>own===partLinkEpoch&&partLinkAllowed()&&lastAppTab==='Notes'&&!$('partLinkPanel').hidden;
+ $('partLinkPanel').hidden=false;msg.hidden=false;msg.textContent='正在核對品號對照…';
+ const active=()=>own===partLinkEpoch&&partLinkAllowed()&&lastAppTab==='Part'&&!$('partLinkPanel').hidden;
  try{
-  const [catalog,ac,client,ui]=await Promise.all([readPartMaster(),partLinkAccess(),partLinkCore(),import('./crm-part-links-ui.mjs?v=20261208-partLinks1')]);
+  const [catalog,ac,client,ui]=await Promise.all([readPartMaster(),partLinkAccess(),partLinkCore(),import('./crm-part-links-ui.mjs?v=20261209-partPicker1')]);
   if(!active())return;
   if(!ac||!currentPartLinkSession(ac))throw Error('未能核對此記事簿的授權。');
   partLinkView=ui.mountPartLinks($('partLinkMount'),{customers:catalog.customers,itemsFor:async()=>catalog.items,
@@ -2491,9 +2518,10 @@ async function openPartLinkPanel(){
    canEdit:()=>active()&&currentPartLinkSession(ac)&&['ADMIN','EDITOR'].includes(ac.role)});
   msg.hidden=!catalog.unresolvedCustomers;msg.textContent=catalog.unresolvedCustomers?'有 '+catalog.unresolvedCustomers+' 筆主客戶無法唯一辨識，暫不帶入。':'';
  }catch(err){if(active())msg.textContent=err?.message||'目前無法讀取品號對照。';}
+ return active();
 }
-$('openPartLinks').onclick=()=>void openPartLinkPanel();
-$('closePartLinks').onclick=()=>{if(partLinkView&&!partLinkView.canClose())return;closePartLinkPanel();$('openPartLinks').focus();};
+$('tabPart').onclick=()=>void selectWorkspaceTab('Part');
+$('partBackToNotes').onclick=()=>void selectWorkspaceTab('Notes');
 addEventListener('offline',updatePartLinkButton);
 
 function closeLotJournal(){
@@ -3511,7 +3539,7 @@ $('verifyCRMBackup').onchange=async e=>{try{const checkpoint=session();const res
 let userTabTicket=0;
 async function selectWorkspaceTab(name){
  if(taskFilesUploading){say('請先等任務附件上傳確認。');return false;}
- if(name!=='Notes'&&partLinkView&&!partLinkView.canClose())return false;
+ if(name!=='Part'&&partLinkView&&!partLinkView.canClose())return false;
  const ticket=++userTabTicket;
  if(!$('noteEditor').hidden){
   if(attachmentUploadBusy||clipboardImages.length){say('請先處理尚未上傳的附件，再切換頁面。');return;}
@@ -3526,6 +3554,7 @@ async function selectWorkspaceTab(name){
   }
  }
  if(name==='Lot')return openLotJournal();
+ if(name==='Part')return openPartLinkPanel();
  tab(name);if(name==='Settings'&&authenticated)selectCloudSettings('');return lastAppTab===name;
 }
 $('tabNotes').onclick=()=>selectWorkspaceTab('Notes');$('tabTasks').onclick=()=>selectWorkspaceTab('Tasks');$('tabOrders').onclick=()=>selectWorkspaceTab('Orders');$('tabLot').onclick=()=>selectWorkspaceTab('Lot');
@@ -4222,7 +4251,7 @@ async function refreshChangedVisibleWorkspace(hints,stillCurrent){
  await refreshVisibleWorkspaceFromNotifications();
 }
 async function refreshVisibleWorkspaceFromNotifications(){
- const active=lastAppTab,labels={Notes:'共用記事',Tasks:'任務',Orders:'訂貨',Lot:'Lot 紀錄',Settings:'設定'};
+ const active=lastAppTab,labels={Notes:'共用記事',Tasks:'任務',Orders:'訂貨',Lot:'Lot 紀錄',Part:'品號對照',Settings:'設定'};
  if(document.hidden||localPrivateMode||!authenticated||document.documentElement.classList.contains('crm-rechecking')||busy||!labels[active])
   return {state:'skipped'};
  const ss=session(),current=()=>active===lastAppTab&&!localPrivateMode&&!document.hidden;
@@ -4265,7 +4294,7 @@ async function start(){
  try{drafts=makeDraftStore({factory:indexedDB})}catch{drafts=null}
  $('login').disabled=false;
  authSdk.onAuthStateChanged(auth,async user=>{
-  dismissWorkspaceAlert();clearOfflineReconnect();resetCRMResume();closeNotebookMenus();closeLotJournal();sharedRecheck=null;notePageReady=null;pendingNoteTabRead=null;notePageIndex=0;noteCursors=[null];noteCursorScope='';invalidateHostSearch();document.documentElement.classList.remove('crm-rechecking');$('retrySharedMembership').hidden=true;
+  dismissWorkspaceAlert();clearOfflineReconnect();resetCRMResume();closeNotebookMenus();closeLotJournal();closePartLinkPanel();sharedRecheck=null;notePageReady=null;pendingNoteTabRead=null;notePageIndex=0;noteCursors=[null];noteCursorScope='';invalidateHostSearch();document.documentElement.classList.remove('crm-rechecking');$('retrySharedMembership').hidden=true;
   if(uid&&uid!==user?.uid)pendingQuickWorkspace=null;
   if(cloudNotifier){cloudNotifier.stop();cloudNotifier=null}
   $('offlineSessionSummary')?.remove();$('workOverview')?.remove();$('openWorkOverview').hidden=true;$('crmHealthStatus').textContent='';
@@ -4363,9 +4392,9 @@ async function start(){
      const ss=session();const allowed=await verifiedOrderGroups();check(ss);return allowed;
     },
     refreshViews:refreshVisibleWorkspaceFromNotifications,onObservedChanges:refreshChangedVisibleWorkspace,
-    getCurrentTab:()=>['Notes','Tasks','Orders','Lot','Notifications','Settings'].find(name=>
+    getCurrentTab:()=>['Notes','Tasks','Orders','Lot','Part','Notifications','Settings'].find(name=>
      $('tab'+name).classList.contains('active'))||'Notes',
-    restoreTab:name=>tab(['Notes','Tasks','Orders','Lot','Notifications','Settings'].includes(name)?name:'Notes',
+    restoreTab:name=>tab(['Notes','Tasks','Orders','Lot','Part','Notifications','Settings'].includes(name)?name:'Notes',
      {skipTaskLoad:true}),
     openNotifications:()=>tab('Notifications'),
     returnAnchor:item=>{
