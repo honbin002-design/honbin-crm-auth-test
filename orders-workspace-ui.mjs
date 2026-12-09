@@ -160,7 +160,7 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
   const common=customer?tail.filter(row=>row[4]&&[row[4]].some(name=>norm(name)===norm(customer))):[];
   const available=common.length&&!$('quickOrderIncludeAll').checked?common:[...new Set([...common,...tail])];
   const opts=available.filter(row=>row[0]||row[1]).map(row=>new Option(row[0]+(row[3]?'｜'+shortName('supplier',row[3]):''),row[1]||row[0]));
-  $('quickProductList').replaceChildren(...opts);productCue.refresh();
+  $('quickProductList').replaceChildren(...opts);productCue.refresh();refreshExtraProductCues();
   $('quickAllProducts').hidden=!common.length;
   return available;
  }
@@ -188,7 +188,7 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
      quickCustomerValue()!==client||$('quickOrderIncludeAll').checked!==all)return;
   $('quickAllProducts').hidden=!result.common;
   $('quickProductList').replaceChildren(...result.rows.filter(row=>row[0]||row[1]).map(row=>new Option(row[0]+(row[3]?'｜'+shortName('supplier',row[3]):''),row[1]||row[0])));
-  productCue.refresh();if(exact&&result.rows.length===1)applyProductRow(result.rows[0],key);
+  productCue.refresh();refreshExtraProductCues();if(exact&&result.rows.length===1)applyProductRow(result.rows[0],key);
  }
  async function refreshQuickCustomers(){
   const own=quickContext,ticket=++customerTicket;
@@ -257,6 +257,12 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
    if(unit&&!unitField.value.trim())unitField.value=unit;
    void preserveOrderDraft();
   }});
+ const extraProductCues=new Map();
+ function refreshExtraProductCues(){for(const cue of extraProductCues.values())cue.refresh();}
+ function clearExtraLines(){
+  for(const cue of extraProductCues.values())cue.dispose();
+  extraProductCues.clear();$('extraLines').replaceChildren();
+ }
  const supplierCue=attachRelatedCandidates(supplierInput,{enabled:maySuggest,
   lookup:q=>rankedCandidates(masterCandidates('supplier',q),q),
   onPick:item=>{setSupplier(item.value);void preserveOrderDraft();}});
@@ -343,7 +349,7 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
    const known=getRecordLinks(saved.pending.payload?.note).links?.customer;
    if(known){orderLinkedCustomer=known;setQuickCustomer(known.name);}
   }
-  $('extraLines').replaceChildren();saved.lines.forEach(addLine);
+  clearExtraLines();saved.lines.forEach(addLine);
   if(saved.pending)showStatus('上次建立結果尚未確認。請用原內容按儲存核對，不會另建一張。');
  }
  const saveBeforeLeave=()=>preserveOrderDraft();
@@ -586,8 +592,18 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
   if($('extraLines').children.length>=9){showStatus('每筆訂貨最多 10 個品號。',true);return}
   const row=document.createElement('div');row.className='lineRow';
   row.innerHTML=`<h3>品號 ${$('extraLines').children.length+2}</h3><div class="lineFields"><label>品號<input data-field="productName" maxlength="120" required value="${escapeHtml(line.productName||'')}"></label><label>包裝<input data-field="specification" maxlength="200" value="${escapeHtml(line.specification||'')}"></label><label>訂貨數量<input data-field="quantity" type="number" step="any" min="0.001" required value="${escapeHtml(line.quantity??'')}"></label><label>單位<input data-field="unit" maxlength="20" required value="${escapeHtml(line.unit||'KG')}"></label><label>已到貨數量<input data-field="arrivedQuantity" type="number" step="any" min="0" value="${escapeHtml(line.arrivedQuantity??0)}"></label></div><button type="button" data-remove-line>移除此品號</button>`;
-  row.querySelector('[data-remove-line]').onclick=()=>{row.remove();$('addLine').hidden=false;[...$('extraLines').children].forEach((item,i)=>item.querySelector('h3').textContent='品號 '+(i+2));preserveOrderDraft()};
+  row.querySelector('[data-remove-line]').onclick=()=>{extraProductCues.get(row)?.dispose();extraProductCues.delete(row);row.remove();$('addLine').hidden=false;[...$('extraLines').children].forEach((item,i)=>item.querySelector('h3').textContent='品號 '+(i+2));preserveOrderDraft()};
   $('extraLines').append(row);$('addLine').hidden=$('extraLines').children.length>=9;
+  const input=row.querySelector('[data-field="productName"]');
+  const cue=attachRelatedCandidates(input,{enabled:()=>maySuggest()&&row.isConnected,bounded:true,
+   lookup:q=>rankedCandidates([...(quickContext?asOptions('quickProductList'):[]),...masterCandidates('product',q)],q),
+   onPick:item=>{
+    const hits=masterCandidates('product',item.value,true).filter(r=>candidateKey(r.value)===candidateKey(item.value));
+    const unit=row.querySelector('[data-field="unit"]');
+    if(hits.length===1&&hits[0].unit&&(!unit.value.trim()||(!line.unit&&unit.value==='KG')))unit.value=hits[0].unit;
+    void preserveOrderDraft();
+   }});
+  extraProductCues.set(row,cue);
  }
  function extraData(){return [...$('extraLines').children].map(row=>Object.fromEntries(
   [...row.querySelectorAll('[data-field]')].map(field=>[field.dataset.field,
@@ -596,7 +612,7 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
   arrivedQuantity:Number(form.elements.namedItem('arrivedQuantity').value)},...extraData()]}
  function openEditor(id=null,copy=null){
   const item=items.find(x=>x.id===id);if(id&&!item)return;
-  clearView();editing=id;const form=$('form');form.reset();supplierIdentity=null;$('extraLines').replaceChildren();$('addLine').hidden=false;
+  clearView();editing=id;const form=$('form');form.reset();supplierIdentity=null;clearExtraLines();$('addLine').hidden=false;
   const skip=new Set(['arrivedQuantity','orderDate','dueDate','status','requesterUid','orderedByUid']);
   const data=item?.details||copy?.details||{};
   for(const [key,value] of Object.entries(data)){const field=form.elements.namedItem(key);if(field&&(!copy||!skip.has(key))){if(key==='supplierName')setSupplier(value);else field.value=value;}}
@@ -862,5 +878,5 @@ export function mountOrdersWorkspace({initialViewActive=true,container,db,sdk,au
   $('detail').scrollIntoView({block:'start',behavior:'smooth'});
   return true;
  }
- return {ready,openRecord,openQuick,closeQuick,setViewActive,visibleGroup:()=>viewActive&&!disposed&&auth.currentUser?.uid===owner&&$('editor').hidden&&$('arrivalEditor').hidden&&$('detail').hidden?groupId:null,isBusy:()=>saving,refresh,dispose(){disposed=true;customerCue.dispose();productCue.dispose();supplierCue.dispose();++epoch;orderServerPages.clear();stopQuickLookups();quickContext=null;quickDone=null;container.classList.remove('show-order-quick');window.removeEventListener('pagehide',saveBeforeLeave);setViewActive(false);root.replaceChildren()}};
+ return {ready,openRecord,openQuick,closeQuick,setViewActive,visibleGroup:()=>viewActive&&!disposed&&auth.currentUser?.uid===owner&&$('editor').hidden&&$('arrivalEditor').hidden&&$('detail').hidden?groupId:null,isBusy:()=>saving,refresh,dispose(){disposed=true;customerCue.dispose();productCue.dispose();supplierCue.dispose();clearExtraLines();++epoch;orderServerPages.clear();stopQuickLookups();quickContext=null;quickDone=null;container.classList.remove('show-order-quick');window.removeEventListener('pagehide',saveBeforeLeave);setViewActive(false);root.replaceChildren()}};
 }

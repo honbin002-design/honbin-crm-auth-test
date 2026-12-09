@@ -685,7 +685,9 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFo
   const ticket=++catalogStep;catalogBusy=true;syncCatalogStatus();
   try{
    if(!catalogScan)catalogScan=db.inboundCatalogScan(today());
-   const rows=await catalogScan();if(ticket!==catalogStep||!maySuggest())return;
+   // This scan belongs to the current authorized Lot view, not one form.
+   // Closing the first form while it loads must not strand the next form.
+   const rows=await catalogScan();if(ticket!==catalogStep)return;
    catalog=rows;catalogIndex=new Map(rows.products.map(p=>[candidateKey(p.product),p]));
   }catch(e){
    if(ticket!==catalogStep)return;catalog=null;catalogScan=null;catalogIndex.clear();catalogError=true;
