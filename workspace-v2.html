@@ -476,7 +476,12 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
 #partPanel h2{margin:0;font-size:1.05rem}
 #partPanel #partGroupBadge{margin:0}
 #partLinkMount .part-field{min-width:0;margin:.2rem 0}
-#partLinkMount .part-field>input,#partLinkMount label+input{width:100%}
+#partLinkMount label+input{width:100%}
+#partLinkMount .part-customer-row{display:grid;grid-template-columns:minmax(0,1fr) clamp(58px,16vw,72px);gap:6px;align-items:center}
+#partLinkMount .part-customer-row>input,#partLinkMount .part-customer-row>button{box-sizing:border-box;min-width:0;width:100%;height:44px;min-height:44px;margin:0}
+#partLinkMount .part-customer-row>input{font-size:16px}
+#partLinkMount .part-customer-row>button{padding:0 6px;white-space:nowrap}
+#partLinkMount .part-field>.hint:empty{display:none}
 #partLinkMount .part-candidate-dock:not([hidden]){position:relative;z-index:1;max-height:clamp(100px,26vh,160px);overflow:auto}
 #partLinkMount .part-candidate-dock>.crm-candidate-popup:not([hidden]){position:static;max-height:none}
 #partLinkMount .part-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:5px 0}
@@ -684,7 +689,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button data-settings-section="backup" type="button">備份與還原 ＞</button>
  </nav>
  <button id="backSettingsMenu" type="button" class="alt" hidden>〈 返回共用雲端設定</button>
- <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/09 · partBulkFold1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
+ <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/09 · partCustomerReset1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
  <div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="quickNotePreference" hidden><summary>快速記事偏好</summary><label>預設儲存位置<select id="defaultQuickNoteLocation"></select></label></details><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
@@ -2508,7 +2513,7 @@ async function openPartLinkPanel(){
  $('partLinkPanel').hidden=false;msg.hidden=false;msg.textContent='正在核對品號對照…';
  const active=()=>own===partLinkEpoch&&partLinkAllowed()&&lastAppTab==='Part'&&!$('partLinkPanel').hidden;
  try{
-  const [catalog,ac,client,ui]=await Promise.all([readPartMaster(),partLinkAccess(),partLinkCore(),import('./crm-part-links-ui.mjs?v=20261209-partBulkFold1')]);
+  const [catalog,ac,client,ui]=await Promise.all([readPartMaster(),partLinkAccess(),partLinkCore(),import('./crm-part-links-ui.mjs?v=20261209-partCustomerReset1')]);
   if(!active())return;
   if(!ac||!currentPartLinkSession(ac))throw Error('未能核對此記事簿的授權。');
   partLinkView=ui.mountPartLinks($('partLinkMount'),{customers:catalog.customers,itemsFor:async()=>catalog.items,

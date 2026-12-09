@@ -18,7 +18,11 @@ export function mountPartLinks(root,{customers,itemsFor,read,save,canEdit,bulk=n
  const label=el('label','客戶');label.htmlFor=customerSearch.id;
  const dock=el('div');dock.className='part-candidate-dock';dock.hidden=true;
  const selectedLabel=el('p');selectedLabel.className='hint';
- customerField.append(label,customerSearch,dock,selectedLabel);
+ const customerRow=el('div');customerRow.className='part-customer-row';
+ const clearCustomer=button('重置',resetCustomer);clearCustomer.className='alt';clearCustomer.id='partCustomerReset';
+ clearCustomer.setAttribute('aria-label','重置客戶搜尋');
+ customerRow.append(customerSearch,clearCustomer);
+ customerField.append(label,customerRow,dock,selectedLabel);
  const search=field('搜尋品號、課別或廠區');
  const message=el('p');message.setAttribute('role','status');message.setAttribute('aria-live','polite');
  const list=el('div'),form=el('form'),controls=el('div'),actions=el('div'),work=el('div');
@@ -80,7 +84,7 @@ export function mountPartLinks(root,{customers,itemsFor,read,save,canEdit,bulk=n
    const selected=preview;
    if(!selected||!bulkAllowed()||busy||bulkWriting||!canLeave())return;
    preview=null;bulkWriting=true;busy=true;closeEditor();resetSeed();
-   customerSearch.disabled=true;globalPreview.disabled=true;
+   customerSearch.disabled=clearCustomer.disabled=true;globalPreview.disabled=true;
    bulkPreview.replaceChildren();bulkMessage.textContent='正在重新確認本機主資料及權限…';
    try{
     const now=await bulk.catalog();
@@ -96,7 +100,7 @@ export function mountPartLinks(root,{customers,itemsFor,read,save,canEdit,bulk=n
     }
     if(customer)void reload();
    }catch(e){if(bulkAllowed())bulkMessage.textContent='本輪未能完成。請重新預覽核對。'+String(e?.message||'');}
-   finally{bulkWriting=false;busy=false;customerSearch.disabled=false;globalPreview.disabled=false;bulkPreview.hidden=true;}
+   finally{bulkWriting=false;busy=false;customerSearch.disabled=clearCustomer.disabled=false;globalPreview.disabled=false;bulkPreview.hidden=true;}
  }
  const customerRows=customers.map(x=>({value:x.id,label:shortBusinessName(x.name)===x.name?x.name:(shortBusinessName(x.name)+'｜'+x.name),keys:[x.name,shortBusinessName(x.name)]}));
  const customerCombo=attachRelatedCandidates(customerSearch,{dock,bounded:true,enabled:()=>!disposed&&!busy,
@@ -109,7 +113,15 @@ export function mountPartLinks(root,{customers,itemsFor,read,save,canEdit,bulk=n
    }
  });
  customerSearch.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.defaultPrevented&&!e.isComposing){e.preventDefault();show('請點候選中的客戶。');}});
-  function closeEditor(){skuCombo?.dispose();skuCombo=null;form.hidden=true;form.replaceChildren();editing=null;dirty=false;}
+ function resetCustomer(){
+  if(!canLeave())return;
+  ++ticket;
+  closeEditor();resetSeed();customer='';kind='part';loaded=false;data={units:[],parts:[]};
+  customerSearch.value='';search.value='';selectedLabel.textContent='';
+  toggleEditButtons();render();show('');
+  customerCombo.close(true);
+ }
+ function closeEditor(){skuCombo?.dispose();skuCombo=null;form.hidden=true;form.replaceChildren();editing=null;dirty=false;}
  function canLeave(){return !disposed&&!busy&&(!dirty||confirmDiscard());}
  function toggleEditButtons(){chooseParts.setAttribute('aria-pressed',String(kind==='part'));chooseUnits.setAttribute('aria-pressed',String(kind==='unit'));}
  function switchKind(next){if(kind===next||!canLeave())return;closeEditor();resetSeed();kind=next;search.value='';toggleEditButtons();render();}
@@ -130,13 +142,13 @@ export function mountPartLinks(root,{customers,itemsFor,read,save,canEdit,bulk=n
   const cancel=button('取消帶入',resetSeed);
   const confirm=button('確認帶入 '+chosen.length+' 筆',async()=>{
    if(busy||customer!==key||!canEdit(key))return;
-   busy=true;confirm.disabled=true;customerSearch.disabled=true;show('正在確認是否已寫入…');
+   busy=true;confirm.disabled=true;customerSearch.disabled=clearCustomer.disabled=true;show('正在確認是否已寫入…');
    try{
     const result=await addMissing(key,chosen);
     if(disposed||customer!==key)return;
     data=result.state;resetSeed();show('加入 '+result.added+' 筆，略過 '+result.skipped+' 筆已有對照。');render();
    }catch(err){if(customer===key)show('未確認帶入，原對照未覆寫。'+String(err?.message||''));}
-   finally{busy=false;confirm.disabled=false;customerSearch.disabled=false;}
+   finally{busy=false;confirm.disabled=false;customerSearch.disabled=clearCustomer.disabled=false;}
   });
   seedPanel.replaceChildren(heading,preview,cancel,confirm);seedPanel.hidden=false;
  }
@@ -228,13 +240,13 @@ export function mountPartLinks(root,{customers,itemsFor,read,save,canEdit,bulk=n
   form.onsubmit=async ev=>{
    ev.preventDefault();if(busy||editing!==current||customer!==key||!canEdit(key))return;
    let draft;try{draft={...collect(),id:current.id,customerId:key};}catch(e){show(e.message);return;}
-   busy=true;submit.disabled=true;customerSearch.disabled=true;show('正在確認儲存…');
+   busy=true;submit.disabled=true;customerSearch.disabled=clearCustomer.disabled=true;show('正在確認儲存…');
    try{
     const result=await save(type,draft,current.rev);
     if(disposed||editing!==current||customer!==key)return;
     data=result.state;closeEditor();show('已儲存。');render();
    }catch(e){if(editing===current){show('未確認儲存，內容仍保留。'+String(e?.message||''));retry.hidden=false;}}
-   finally{busy=false;submit.disabled=false;customerSearch.disabled=false;}
+   finally{busy=false;submit.disabled=false;customerSearch.disabled=clearCustomer.disabled=false;}
   };
  }
  search.oninput=render;
