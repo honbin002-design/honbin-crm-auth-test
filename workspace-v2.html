@@ -203,7 +203,7 @@ html:not(.quick-note) #app #notesPanel:has(#noteEditor:not([hidden])):has(#group
 #lotRows .lot-record-part{width:100%;min-height:44px;padding:2px 5px;color:#24577b;background:transparent;text-align:left;overflow-wrap:anywhere}
 #lotRows .lot-part-details{color:#526576;font-size:13px}
 </style><script>if(new URLSearchParams(location.search).get('embedded')==='1'&&window.self!==window.top)document.documentElement.classList.add('embedded')</script><style>#richNoteEditor textarea,#richNoteEditor input,#richNoteEditor select{font-size:16px!important}#richNoteEditor .rn-table-wrap textarea{min-height:0!important;padding:1px!important;line-height:1.2!important}#richNoteEditor .rn-orders,#richNoteEditor .rn-stock-summary,.rn-orders,.rn-stock-summary{width:100%;max-width:100%;min-width:0;box-sizing:border-box}.rn-orders table.rn-table,.rn-stock-summary table.rn-table{width:100%!important;min-width:0!important;max-width:100%!important;table-layout:fixed!important}.rn-orders table.rn-table td,.rn-stock-summary table.rn-table td{width:auto!important;min-width:0!important;max-width:none!important;padding:2px!important;white-space:normal!important;overflow-wrap:anywhere!important;box-sizing:border-box;font-size:12px!important}.rn-orders input{width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box;font-size:16px!important}.rn-orders td button{min-width:0!important;width:100%;padding:2px!important}</style><link rel="preconnect" href="https://www.gstatic.com" crossorigin><link rel="preconnect" href="https://firestore.googleapis.com" crossorigin><link rel="preconnect" href="https://securetoken.googleapis.com" crossorigin><style id="crm-ui-refinement">.embedded body{padding:4px 4px 8px!important}.embedded .panel{box-shadow:none;margin:5px 0;padding:8px 9px;border-radius:9px}.embedded .nav button{min-height:40px}.embedded .note-card,.embedded .task-card{padding:8px;margin:5px 0;box-shadow:none}.embedded .task-scope{margin:0 0 5px;padding:2px 0 5px}.embedded .list-tabs,.embedded .pager{margin:5px 0}.embedded #crmConnectivityNotice{font-size:12px;padding:3px 6px;margin:3px 0}.embedded #openWorkOverview{min-height:34px;padding:4px 8px}.embedded .compact-help{margin:3px 0}</style><style id="crm-refinement">
-.crm-rechecking :is(#notesPanel,#tasksPanel,#ordersPanel,#lotPanel,#cloudRecordView,#notificationOverview,#openWorkOverview){display:none!important}
+.crm-rechecking :is(#notesPanel,#tasksPanel,#ordersPanel,#lotPanel,#stockPanel,#cloudRecordView,#notificationOverview,#openWorkOverview){display:none!important}
 /* One metric for daily workspace controls. Rich editor and table geometry stay independent. */
 #app{--crm-control:44px;--crm-control-radius:9px;--crm-gap:6px}
 #app .nav button,#app .workspace-heading button,#app .list-tabs button,#app .list-controls button,#app .pager button,#app .compact-group-row>button,#app .record-actions button{min-height:var(--crm-control);border-radius:var(--crm-control-radius);padding:5px 8px;font-weight:650}
@@ -353,7 +353,20 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
 @container workspace-shortcuts (max-width:10.75rem){
  #app>.workspace-nav>.nav,#app>.workspace-nav>.nav:has(#tabLot:not([hidden])){grid-template-columns:repeat(3,minmax(0,1fr))}
 }
-#lotPanel{min-width:0}
+#lotPanel,#stockPanel{min-width:0}
+#app .workspace-nav #tabNotifications[hidden]{display:none!important}
+#stockPanel h2,#stockPanel h3{font-size:1rem;margin:0;overflow-wrap:anywhere;min-width:0}
+#stockPanel [hidden]{display:none!important}
+#stockPanel .cloud-back-scope{display:flex;align-items:center;gap:6px;justify-content:space-between;flex-wrap:wrap}
+#stockPanel .cloud-back-scope label{font-size:.83rem;display:flex;align-items:center;gap:4px}
+#stockPanel :is(input,select){font-size:16px;min-width:0}
+#stockPanel .stock-search-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px;margin:8px 0}
+#stockPanel .stock-search-row button{min-width:0;padding-inline:6px}
+#stockPanel #stockList{display:grid;gap:4px}
+#stockPanel #stockList button{text-align:left;overflow-wrap:anywhere}
+#stockPanel #stockCode{flex:1}
+#stockPanel #stockStatus:empty{display:none}
+#stockPanel #stockSave{margin-top:8px;width:100%}
 #lotJournalPanel{padding:2px 4px;margin:0}
 #lotJournalPanel h2{margin:0}
 #lotJournalPanel:not(.lot-form-open) .lot-heading #lotBack{display:none}
@@ -520,9 +533,25 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button id="tabOrders" type="button" aria-label="訂貨管理">訂貨<span class="workspace-wide-name">管理</span></button>
   <button id="tabLot" type="button" aria-label="Lot 紀錄" hidden>Lot紀錄</button>
   <button id="tabPart" type="button" hidden>品號對照</button>
-  <button id="tabNotifications" type="button">通知 <span class="notice-count" id="notificationCount" hidden>0</span></button>
+  <button id="tabStock" type="button" aria-label="產品進銷紀錄">產品進銷</button>
+  <button id="tabNotifications" type="button" hidden>通知 <span class="notice-count" id="notificationCount" hidden>0</span></button>
   <button id="tabSettings" type="button">設定</button><button class="workspace-refresh alt" id="refreshCloud" type="button" aria-label="重新整理目前共用工作區" title="重新整理" disabled>↻</button>
  </div></div>
+ <section id="stockPanel" hidden aria-label="產品進銷紀錄">
+  <p id="stockStatus" class="hint" role="status" aria-live="polite"></p>
+  <div id="stockListView" class="panel">
+   <div class="cloud-back-scope"><h2>產品進銷紀錄</h2><label>群組<select id="stockGroup" aria-label="產品進銷群組"></select></label></div>
+   <div class="stock-search-row"><input id="stockSearch" type="search" maxlength="120" placeholder="搜尋品號" aria-label="搜尋進銷品號"><button id="stockFind" class="alt" type="button">直接查品號</button><button id="stockNew" type="button" hidden>＋新增</button></div>
+   <div id="stockList" aria-label="產品品號清單"></div><button id="stockNext" type="button" class="alt" hidden>下一批</button>
+  </div>
+  <div id="stockView" class="panel" hidden>
+   <div class="record-actions cloud-back-scope"><button id="stockBack" class="alt" type="button">‹ 返回列表</button><h3></h3><button id="stockEdit" type="button" hidden>編輯</button></div><div id="stockBody"></div>
+  </div>
+  <div id="stockEditor" class="panel" hidden>
+   <form id="stockForm"><div class="cloud-back-scope"><button id="stockCancel" type="button" class="alt">‹ 返回</button><label for="stockCode">品號</label><input id="stockCode" maxlength="120" required autocomplete="off"></div>
+   <textarea id="stockSource" hidden aria-hidden="true"></textarea><div id="stockRich"></div><button id="stockSave" type="submit">儲存紀錄</button></form>
+  </div>
+ </section>
  <section id="ordersPanel" hidden aria-label="訂貨管理"><p id="ordersLoading" class="hint" role="status">訂貨資料載入中……</p><div id="ordersMount"></div></section>
  <section class="panel" id="cloudRecordView" data-mode="view" hidden aria-label="記事與任務詳細資料">
   <p id="cloudRecordMode" class="hint">資料檢視 · 唯讀</p>
@@ -709,7 +738,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button data-settings-section="backup" type="button">備份與還原 ＞</button>
  </nav>
  <button id="backSettingsMenu" type="button" class="alt" hidden>〈 返回共用雲端設定</button>
- <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/09 · noteFull7</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
+ <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/09 · productStock1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
  <div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="quickNotePreference" hidden><summary>快速記事偏好</summary><label>預設儲存位置<select id="defaultQuickNoteLocation"></select></label></details><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
@@ -805,7 +834,8 @@ import {offlineAttachments} from './crm-offline-attachments.mjs?v=20261208-attac
 import {localPreferences} from "./crm-local-preferences.mjs?v=20261208-daily7";
 import {localCloudHealth} from "./crm-local-health.mjs";
 import {createIndexedReadCache,migratingReadCache} from './crm-indexed-read-cache.mjs?v=20261208-offlineMerge1';
-import {createRichEditor,parseNote,renderRichBlock,richNotePlainText,setSavedStockCompletion} from './note-rich-editor.mjs?v=20261208-frozentables1';
+import {mountProductStock,productStockStore} from "./crm-product-stock.mjs?v=20261209-productStock1";
+import {createRichEditor,parseNote,renderRichBlock,richNotePlainText,setSavedStockCompletion,newProductStockContent,validProductStockContent} from './note-rich-editor.mjs?v=20261209-productStock1';
 import {firebaseConfig,firestoreReadyForRealData} from './notes-preview-config.mjs';
 import {noteService} from './firebase-note-service.mjs?v=20261209-noteFull7';
 import {addDrivePhoto,photoLine} from './firebase-drive-photo-links.mjs?v=20261103-v1';
@@ -958,7 +988,7 @@ function updateConnectivityNotice(){
  $('openWorkOverview').hidden=!navigator.onLine||!authenticated||localPrivateMode;
  el.textContent='目前離線：已顯示的資料可能不是最新版本，請恢復網路後再執行共用資料異動。';
 }
-window.addEventListener('offline',()=>{clearRecentNotePages();clearRecentTaskStatusPages();closeLotJournal();++sharedNetworkEpoch;membershipProof=null;groupReadFlight=null;sharedRecheck=null;$('workOverview')?.remove();invalidateHostSearch();updateConnectivityNotice();void sendCachedHomeSummary().catch(()=>{});});
+window.addEventListener('offline',()=>{stockUi?.park();closeProductStock();if(lastAppTab==='Stock')$('stockStatus').textContent='離線，請重新連線後查詢。';clearRecentNotePages();clearRecentTaskStatusPages();closeLotJournal();++sharedNetworkEpoch;membershipProof=null;groupReadFlight=null;sharedRecheck=null;$('workOverview')?.remove();invalidateHostSearch();updateConnectivityNotice();void sendCachedHomeSummary().catch(()=>{});});
 window.addEventListener('online',()=>{
  workspaceGroupListsAt=null;$('offlineSessionSummary')?.remove();updateConnectivityNotice();
  if(authenticated)void recheckSharedMembership();
@@ -992,6 +1022,7 @@ function recheckSharedMembership({fresh=false}={}){
     }
    }
    checkNetwork();document.documentElement.classList.remove('crm-rechecking');
+   if(lastAppTab==='Stock'&&!localPrivateMode)await enterProductStock();
    if(!changed&&!localPrivateMode){
     // A list can still show a formerly-online page if it was left open
     // across the outage. Get only the visible list after verification.
@@ -1216,6 +1247,8 @@ function tab(name,{skipTaskLoad=false,skipNoteLoad=false,skipGroupRead=false,fro
  if(name!=='Lot')closeLotJournal();
  if(name!=='Notes')closeNotebookMenus();
  if(name!=='Part')closePartLinkPanel();
+ if(name!=='Stock'&&lastAppTab==='Stock'&&authenticated&&stockUi&&!stockUi.canClose())return false;
+ if(name!=='Stock')closeProductStock();
  if(name!=='Tasks'||skipTaskLoad||fromNotification)pendingTaskTabRead=null;
  if(name!=='Tasks'||fromNotification)clearRecentTaskStatusPages();
  if(name!=='Notes'||skipNoteLoad||fromNotification){pendingNoteTabRead=null;if(name!=='Notes'){++noteReadGeneration;clearRecentNotePages();}}
@@ -1225,7 +1258,7 @@ function tab(name,{skipTaskLoad=false,skipNoteLoad=false,skipGroupRead=false,fro
  if(!authenticated&&name!=='Settings'){
   say('請先到設定頁使用核准的 Google 帳號登入。');name='Settings';
  }
- if(!['Notes','Tasks','Orders','Lot','Part','Notifications','Settings'].includes(name))name='Notes';
+ if(!['Notes','Tasks','Orders','Lot','Part','Stock','Notifications','Settings'].includes(name))name='Notes';
  const embedded=document.documentElement.classList.contains('embedded');
  const backupRoute=embedded?backupHostRequested:location.hash==='#crm-backup-advanced';
  const migration=$('migrationTools');$('workspaceNav').hidden=backupRoute&&name==='Settings';if(name==='Settings')clearCloudSettingsView();
@@ -1244,13 +1277,14 @@ function tab(name,{skipTaskLoad=false,skipNoteLoad=false,skipGroupRead=false,fro
  if(authenticated&&uid&&['Notes','Tasks','Orders'].includes(name)&&!fromNotification){try{localStorage.setItem('hongbin_crm_last_tab:'+uid,name)}catch{}}
  // A navigation tab represents exactly one full page, never a stacked
  // notification panel floating over the notes or task content.
- for(const n of ['Notes','Tasks','Orders','Lot','Part','Notifications','Settings']){
+ for(const n of ['Notes','Tasks','Orders','Lot','Part','Stock','Notifications','Settings']){
   $('tab'+n).classList.toggle('active',n===name);
   if(n===name)$('tab'+n).setAttribute('aria-current','page');else $('tab'+n).removeAttribute('aria-current');
   (n==='Notifications'?$('notificationOverview'):
    $(n.toLowerCase()+'Panel')).hidden=n!==name;
  }
  $('notificationCenter').hidden=name!=='Notifications';
+ if(name==='Stock'&&changedTab)void enterProductStock();
  if(name==='Orders'&&authenticated&&!fromNotification){
   if(navigator.onLine)void ensureOrders();
   else if(ordersUi)void ordersUi.refresh();
@@ -1288,7 +1322,7 @@ function openLocalPrivate(){
  closeLotJournal();closeNotebookMenus();ordersUi?.setViewActive?.(false);
   document.documentElement.classList.remove('private-backup-mode');
   tab(authenticated?'Notes':'Settings',{skipNoteLoad:true,skipGroupRead:true});localPrivateMode=true;updateConnectivityNotice();resumeLocalAfterAuth=!privateAccount();
-  for(const id of ['notesPanel','tasksPanel','ordersPanel','lotPanel','partPanel','notificationOverview','settingsPanel'])$(id).hidden=true;
+  for(const id of ['notesPanel','tasksPanel','ordersPanel','lotPanel','partPanel','stockPanel','notificationOverview','settingsPanel'])$(id).hidden=true;
   $('notificationCenter').hidden=true;$('workspaceNav').hidden=true;
   localPrivate.show();
 }
@@ -2550,6 +2584,39 @@ function updateLotNav(){
  picker.replaceChildren();if(group){const item=mk('option',group.name);item.value=group.id;picker.append(item);}
  updatePartLinkButton();
 }
+let stockUi=null,stockTicket=0,stockProof=null;
+function closeProductStock(){
+ ++stockTicket;stockProof=null;stockUi?.clear();
+}
+function stockScopeCurrent(c){
+ return !!c&&authenticated&&navigator.onLine&&lastAppTab==='Stock'&&
+  c.uid===uid&&c.epoch===epoch&&c.network===sharedNetworkEpoch&&c.revision===groupDirectoryRevision&&
+  auth?.currentUser?.uid===c.uid&&stockProof?.id===c.proof&&
+  stockProof.groups.some(g=>g.id===c.groupId&&g.role===c.role);
+}
+function stockScope(id){
+ const g=stockProof?.groups.find(g=>g.id===id);if(!g)return null;
+ const c={...stockProof.session,groupId:g.id,role:g.role,proof:stockProof.id};return stockScopeCurrent(c)?c:null;
+}
+async function enterProductStock(){
+ const seq=++stockTicket;
+ if(!navigator.onLine||!authenticated||lastAppTab!=='Stock'){$('stockStatus').textContent='請連線並登入後查詢產品進銷紀錄。';return false;}
+ const checkpoint=groupDirectoryCheckpoint(),preferred=$('stockGroup').value||selected?.id||'';
+ $('stockStatus').textContent='正在核對共用群組…';
+ try{
+  const verified=(await verifiedOrderGroups()).filter(g=>['VIEWER','EDITOR','ADMIN'].includes(g.role));
+  checkGroupDirectory(checkpoint);if(seq!==stockTicket||lastAppTab!=='Stock')return false;
+  stockProof={id:seq,session:checkpoint,groups:verified};
+  if(!stockUi){
+   const store=productStockStore({db,sdk,active:stockScopeCurrent,validContent:validProductStockContent});
+   stockUi=mountProductStock({root:$('stockPanel'),scope:stockScope,store,createRichEditor,renderRichBlock,parseNote,newContent:newProductStockContent,say,focus:()=>{
+    if(window.parent!==window&&document.documentElement.classList.contains('embedded'))window.parent.postMessage({type:'HONBIN_CLOUD_RECORD_VIEW'},location.origin);
+    else $('stockPanel').scrollIntoView({block:'start',behavior:'instant'});
+   }});
+  }
+  return await stockUi.openGroups(verified,preferred);
+ }catch(e){if(seq===stockTicket){stockProof=null;stockUi?.clear();$('stockStatus').textContent='無法核對產品進銷紀錄：'+String(e?.message||e);}return false;}
+}
 let partLinkEpoch=0,partLinkClient=null,partLinkView=null;
 function partLinkAllowed(){
  return authenticated&&navigator.onLine&&!localPrivateMode&&window.parent!==window&&!!companyLotGroup();
@@ -3711,6 +3778,7 @@ for(const b of $('cloudSettingsMenu').querySelectorAll('[data-settings-section]'
  selectCloudSettings(part);
 };
 $('tabNotifications').onclick=()=>selectWorkspaceTab('Notifications');
+$('tabStock').onclick=()=>selectWorkspaceTab('Stock');
 $('tabSettings').onclick=()=>selectWorkspaceTab('Settings');
 $('backTop').onclick=()=>window.scrollTo({top:0,behavior:'smooth'});
 let taskRosterJob=null,verifiedTaskRosterCache=null;
@@ -4404,12 +4472,13 @@ async function refreshChangedVisibleWorkspace(hints,stillCurrent){
  await refreshVisibleWorkspaceFromNotifications();
 }
 async function refreshVisibleWorkspaceFromNotifications({manual=false}={}){
- const active=lastAppTab,labels={Notes:'共用記事',Tasks:'任務',Orders:'訂貨',Lot:'Lot 紀錄',Part:'品號對照',Settings:'設定'};
+ const active=lastAppTab,labels={Notes:'共用記事',Tasks:'任務',Orders:'訂貨',Lot:'Lot 紀錄',Part:'品號對照',Stock:'產品進銷紀錄',Settings:'設定'};
  if(document.hidden||localPrivateMode||!authenticated||document.documentElement.classList.contains('crm-rechecking')||busy||!labels[active])
   return {state:'skipped'};
  const ss=session(),current=()=>active===lastAppTab&&!localPrivateMode&&!document.hidden;
  let applied=false;
  if(active==='Lot')return {state:'preserved'};
+ if(active==='Stock'){if(!manual||!$('stockEditor').hidden||!$('stockView').hidden)return {state:'preserved'};applied=await enterProductStock();return {state:applied?'updated':'skipped',view:labels.Stock};}
  if(active==='Notes'&&noteViewActive()){
   if(!$('noteEditor').hidden||cloudView?.kind==='note')return {state:'preserved'};
   applied=await loadNotes({reset:manual,visibleOnly:true,quickCheck:!manual});
@@ -4447,7 +4516,7 @@ async function start(){
  try{drafts=makeDraftStore({factory:indexedDB})}catch{drafts=null}
  $('login').disabled=false;
  authSdk.onAuthStateChanged(auth,async user=>{
-  dismissWorkspaceAlert();clearOfflineReconnect();resetCRMResume();closeNotebookMenus();closeLotJournal();closePartLinkPanel();sharedRecheck=null;notePageReady=null;noteOrder='desc';pendingNoteTabRead=null;notePageIndex=0;noteCursors=[null];noteCursorScope='';invalidateHostSearch();document.documentElement.classList.remove('crm-rechecking');$('retrySharedMembership').hidden=true;
+  dismissWorkspaceAlert();clearOfflineReconnect();resetCRMResume();closeNotebookMenus();closeLotJournal();closePartLinkPanel();stockUi?.forgetDraft();closeProductStock();sharedRecheck=null;notePageReady=null;noteOrder='desc';pendingNoteTabRead=null;notePageIndex=0;noteCursors=[null];noteCursorScope='';invalidateHostSearch();document.documentElement.classList.remove('crm-rechecking');$('retrySharedMembership').hidden=true;
   if(uid&&uid!==user?.uid)pendingQuickWorkspace=null;
   if(cloudNotifier){cloudNotifier.stop();cloudNotifier=null}
   $('offlineSessionSummary')?.remove();$('workOverview')?.remove();$('openWorkOverview').hidden=true;$('crmHealthStatus').textContent='';
