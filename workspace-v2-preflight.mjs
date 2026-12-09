@@ -140,7 +140,7 @@ assert.match(page,/id="notificationOverview"/);
 assert.match(page,/id="tabNotifications"/);
 assert.match(page,/<section class="notification-page" id="notificationOverview" hidden/);
 assert.match(page,/name!=='Notifications'\&\&!fromNotification/);
-assert.match(page,/\['Notes','Tasks','Orders','Lot','Notifications','Settings'\]/);
+assert.match(page,/\['Notes','Tasks','Orders','Lot','Part','Notifications','Settings'\]/);
 assert.match(page,/<button id="tabLot"[^>]*hidden/);
 assert.match(page,/lastAppTab==='Lot'&&lotUi\?\.active\(\)&&!lotUi\.canNavigate\(\)/);
 assert.match(page,/allowed\.filter\(x=>m\.isLotNotebook\(x\)\);if\(matching\.length!==1\|\|matching\[0\]\.id!==gid\)/);
@@ -340,3 +340,6 @@ let six='';
 for(let i=0;i<6;i++)six=addDrivePhoto(six,'https://drive.google.com/file/d/'+sampleId.slice(0,-1)+i+'/view');
 assert.throws(()=>addDrivePhoto(six,'https://drive.google.com/file/d/'+sampleId.slice(0,-1)+'X/view'));
 console.log('WORKSPACE_V2_STATIC_GATES_PASS');
+
+assert.match(page, /id="tabPart"/);
+assert.match(page, /selectWorkspaceTab\('Part'\)/);
