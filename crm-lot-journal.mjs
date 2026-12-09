@@ -1,7 +1,7 @@
 import {dataRead as readPartLinks,partLinksDocId} from './crm-part-links-store.mjs';
 import {freezeSaleLabels} from './crm-part-links-model.mjs';
 import {matchSaleSnapshot,packSaleSnapshot,snapshotDocId,stageSaleSnapshotWrite,verifySelectedLink} from './crm-lot-part-snapshot.mjs';
-import {attachRelatedCandidates,candidateKey,rankedCandidates,shortBusinessName} from './crm-related-candidates.mjs?v=20261208-partLinks1';
+import {attachRelatedCandidates,candidateKey,rankedCandidates,shortBusinessName} from './crm-related-candidates.mjs?v=20261209-lotFloat1';
 import {stageSalesLotExport,confirmSalesLotExport,getSalesLotMarks} from './lot-drive-export.mjs?v=20261208-lotmarks1';
 // Uses existing authorized shared notes; no database, rule or index migration.
 const kinds=Object.freeze({in:{title:'進貨 Lot 紀錄',date:'進貨日期',product:'進貨品號'},out:{title:'出貨 Lot 紀錄',date:'銷貨日期',product:'出貨品號'}});
@@ -648,7 +648,6 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFo
  }
 
  const candidateStatus=$('lotCandidateStatus'),candidateMore=$('lotCandidateMore');
- const salesCandidateDock=id=>()=>kind==='out'?($(id)||$('lotCandidateDock')):null;
  const qtyField=$('lotQty'), qtyPanel=$('lotCandidateQtyTools'), qtyStatus=$('lotCandidateQtyStatus'), qtyRefresh=$('lotCandidateQtyRefresh');
  const saleSteps=[productField,customerField,lotField,qtyField];
  const toNextSaleField=field=>{
@@ -743,12 +742,12 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFo
   return catalog&&!catalog.complete?'如無符合項目，可載入較早的進貨紀錄。':defaultHint;
  }
  const emptyHint=(data,what)=>data.rows?.length?data:{...data,hint:catalogHint(what)};
- const productCombo=attachRelatedCandidates(productField,{dock:salesCandidateDock('lotProductDock'),bounded:true,preferUp:true,enabled:maySuggest,toggleLabel:'顯示進貨品號候選',
+ const productCombo=attachRelatedCandidates(productField,{floating:true,bounded:true,preferUp:true,enabled:maySuggest,
   onOpen:()=>{if(kind==='out')void loadCatalog();},afterPick:()=>toNextSaleField(productField),
   lookup:q=>{if(kind==='in')return rankedCandidates(masterCandidates('product',q),q);
    return emptyHint(rankedCandidates([...catalogIndex.values()].map(p=>({value:p.product})),q),'無符合的進貨品號，可直接手填。');
   }});
- const lotCombo=attachRelatedCandidates(lotField,{dock:salesCandidateDock('lotCandidateDock'),bounded:true,enabled:()=>maySuggest()&&kind==='out',toggleLabel:'顯示此品號的批號候選',
+ const lotCombo=attachRelatedCandidates(lotField,{floating:true,bounded:true,enabled:()=>maySuggest()&&kind==='out',
   onOpen:()=>{void loadCatalog();void loadQtyBalance();},afterPick:()=>toNextSaleField(lotField),
   onPick:item=>{selectedLot={product:candidateKey(productField.value),value:item.value};},
   lookup:lotLookup});
@@ -774,7 +773,7 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFo
  }
  function addExtraLot(){
   if(!extraArea||saving||resolved||!maySuggest()||extraLotRows.length>=MAX_LOTS-1)return;
-  const group=el('div'),lotBox=el('div'),prodBox=el('div'),prodLabel=el('label',kinds[kind].product),label=el('label','Lot No'),qtyLabel=el('label','數量'),product=el('input'),lot=el('input'),qty=el('input'),dock=el('div'),prodDock=el('div'),remove=el('button','移除');
+  const group=el('div'),lotBox=el('div'),prodBox=el('div'),prodLabel=el('label',kinds[kind].product),label=el('label','Lot No'),qtyLabel=el('label','數量'),product=el('input'),lot=el('input'),qty=el('input'),lotFieldWrap=el('div'),productFieldWrap=el('div'),remove=el('button','移除');
   group.className='lot-extra-row';const suffix=String(crypto.randomUUID());
   product.id='lotProductLine_'+suffix;prodLabel.htmlFor=product.id;
   product.type='text';product.maxLength=100;product.required=true;product.autocomplete='off';product.enterKeyHint='next';
@@ -782,20 +781,21 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFo
   lot.id='lotLine_'+suffix;qty.id='lotQuantity_'+suffix;label.htmlFor=lot.id;qtyLabel.htmlFor=qty.id;
   lot.type='text';lot.maxLength=120;lot.required=true;lot.autocomplete='off';lot.enterKeyHint='next';
   qty.type='text';qty.inputMode='decimal';qty.maxLength=16;qty.required=true;qty.enterKeyHint='done';
-  dock.className='lot-anchored-dock';dock.hidden=true;remove.type='button';remove.className='alt';
-  prodBox.className='lot-extra-product';prodDock.className='lot-anchored-dock';prodDock.hidden=true;
-  prodBox.append(prodLabel,product,prodDock);lotBox.append(label,lot,dock);qtyLabel.append(qty);group.append(prodBox,remove,lotBox,qtyLabel);extraArea.append(group);
+  remove.type='button';remove.className='alt';
+  prodBox.className='lot-extra-product';productFieldWrap.className=lotFieldWrap.className='lot-candidate-field';
+  productFieldWrap.append(product);lotFieldWrap.append(lot);
+  prodBox.append(prodLabel,productFieldWrap);lotBox.append(label,lotFieldWrap);qtyLabel.append(qty);group.append(prodBox,remove,lotBox,qtyLabel);extraArea.append(group);
   const entry={group,product,lot,qty,selected:null,combo:null,productCue:null};
   function changeRowProduct(){
    if(entry.selected&&candidateKey(product.value)!==entry.selected.product&&lot.value===entry.selected.value)lot.value='';
    entry.selected=null;entry.combo?.close();dirty=true;
   }
-  entry.productCue=attachRelatedCandidates(product,{dock:()=>prodDock,bounded:true,preferUp:true,enabled:()=>maySuggest()&&group.isConnected,
-   toggleLabel:'顯示此列品號候選',onOpen:()=>{if(kind==='out')void loadCatalog();},onPick:changeRowProduct,afterPick:()=>lot.focus(),
+  entry.productCue=attachRelatedCandidates(product,{floating:true,bounded:true,preferUp:true,enabled:()=>maySuggest()&&group.isConnected,
+   onOpen:()=>{if(kind==='out')void loadCatalog();},onPick:changeRowProduct,afterPick:()=>lot.focus(),
    lookup:q=>kind==='in'?rankedCandidates(masterCandidates('product',q),q):emptyHint(rankedCandidates([...catalogIndex.values()].map(p=>({value:p.product})),q),'無符合的進貨品號，可直接手填。')});
   product.addEventListener('input',changeRowProduct);
   product.addEventListener('keydown',e=>{if(!e.defaultPrevented&&e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();lot.focus();}});
-  entry.combo=attachRelatedCandidates(lot,{dock:()=>dock,bounded:true,enabled:()=>maySuggest()&&kind==='out'&&group.isConnected,toggleLabel:'顯示此列批號候選',
+  entry.combo=attachRelatedCandidates(lot,{floating:true,bounded:true,enabled:()=>maySuggest()&&kind==='out'&&group.isConnected,
     onOpen:()=>{void loadCatalog();void loadQtyBalance(false,product.value);},afterPick:()=>qty.focus(),
     onPick:item=>{entry.selected={product:candidateKey(product.value),value:item.value};dirty=true;},
     lookup:q=>lotLookup(q,product.value)});
@@ -810,7 +810,7 @@ export function mountLotJournal({root,db,today,back,canEdit,lotExport,supplierFo
   const full=String(value||'').trim(),display=shortName('customer',full);
   selectedCustomer=full&&display?{full,display}:null;customerField.value=display||full;
  }
- const customerCombo=attachRelatedCandidates(customerField,{dock:salesCandidateDock('lotCustomerDock'),bounded:true,preferUp:true,enabled:()=>maySuggest()&&kind==='out',lookup:q=>rankedCandidates(masterCandidates('customer',q),q),onPick:item=>setCustomer(item.value),afterPick:()=>toNextSaleField(customerField)});
+ const customerCombo=attachRelatedCandidates(customerField,{floating:true,bounded:true,preferUp:true,enabled:()=>maySuggest()&&kind==='out',lookup:q=>rankedCandidates(masterCandidates('customer',q),q),onPick:item=>setCustomer(item.value),afterPick:()=>toNextSaleField(customerField)});
  for(const fld of saleSteps){
   fld.addEventListener('keydown',event=>{
    if(event.defaultPrevented||event.key!=='Enter'||event.isComposing||event.keyCode===229||!maySuggest()||kind!=='out')return;

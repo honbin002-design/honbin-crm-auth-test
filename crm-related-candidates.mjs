@@ -25,10 +25,10 @@ export function rankedCandidates(rows,query,limit=80){
  matched.sort((a,b)=>a.rank-b.rank);
  return {rows:matched.slice(0,limit),more:matched.length>limit};
 }
-export function attachRelatedCandidates(input,{lookup,enabled=()=>true,onOpen=()=>{},onPick=()=>{},inline=false,bounded=false,preferUp=false,toggleLabel='',dock=null,afterPick=()=>{}}){
+export function attachRelatedCandidates(input,{lookup,enabled=()=>true,onOpen=()=>{},onPick=()=>{},inline=false,bounded=false,preferUp=false,toggleLabel='',dock=null,floating=false,afterPick=()=>{}}){
  const d=input.ownerDocument,anchor=input.parentElement,menu=d.createElement('div'),id='crm-related-'+(++sequence);
  installStyle(input);anchor.classList.add('crm-candidate-anchor');
- menu.id=id;menu.className='crm-candidate-popup'+(inline?' crm-candidate-inline':'');menu.setAttribute('role','listbox');
+ menu.id=id;menu.className='crm-candidate-popup'+(inline?' crm-candidate-inline':'')+(floating?' crm-candidate-floating':'');menu.setAttribute('role','listbox');
  const sourceLabel=input.getAttribute('aria-labelledby');if(sourceLabel)menu.setAttribute('aria-labelledby',sourceLabel);
  menu.hidden=true;anchor.append(menu);
  const toggle=toggleLabel?d.createElement('button'):null;
@@ -38,7 +38,7 @@ export function attachRelatedCandidates(input,{lookup,enabled=()=>true,onOpen=()
   toggle.setAttribute('aria-expanded','false');toggle.hidden=!enabled();anchor.insertBefore(toggle,menu);
  }
  let rows=[],active=-1,picking=false,composing=false,dismissed=false,outsidePointer=false,blurTimer=0;
- let signature='',forcedOpen=false,docked=null,dockInteraction=false;
+ let signature='',forcedOpen=false,docked=null,dockInteraction=false,pressTimer=0;
  const focus=()=>input.getRootNode().activeElement===input;
  function releaseDock(){
   if(docked&&dockOwner.get(docked)===menu){dockOwner.delete(docked);docked.hidden=true;}
@@ -70,7 +70,7 @@ export function attachRelatedCandidates(input,{lookup,enabled=()=>true,onOpen=()
   menu.classList.toggle('crm-candidate-up',up);
   menu.style.maxHeight=Math.max(56,Math.min(170,up?above:below))+'px';
  }
- function close(hideForFocus=false){forcedOpen=false;if(boundedMenu.get(d)===close)boundedMenu.delete(d);if(hideForFocus)dismissed=true;menu.hidden=true;dockInteraction=false;releaseDock();active=-1;input.removeAttribute('aria-activedescendant');input.setAttribute('aria-expanded','false');toggle?.setAttribute('aria-expanded','false');}
+ function close(hideForFocus=false){clearTimeout(pressTimer);forcedOpen=false;if(boundedMenu.get(d)===close)boundedMenu.delete(d);if(hideForFocus)dismissed=true;menu.hidden=true;dockInteraction=false;releaseDock();active=-1;input.removeAttribute('aria-activedescendant');input.setAttribute('aria-expanded','false');toggle?.setAttribute('aria-expanded','false');}
  function choose(index){
   const item=rows[index];if(!item||!enabled())return;
   picking=true;input.value=item.value;
@@ -85,7 +85,7 @@ export function attachRelatedCandidates(input,{lookup,enabled=()=>true,onOpen=()
   const data=lookup(input.value)||{},options=data.rows||[];
   const next=JSON.stringify([options.map(x=>[x.value,x.label]),!!data.more,data.hint||'']);
   if(next===signature&&!menu.hidden){place();return;}
-  if(docked&&!menu.hidden&&rows.length&&options.length===rows.length&&options.every((row,i)=>row.value===rows[i].value)){
+  if((docked||floating)&&!menu.hidden&&rows.length&&options.length===rows.length&&options.every((row,i)=>row.value===rows[i].value)){
    // Quantity labels may arrive while a finger is on a row. Keep the same
    // real button through its native click instead of removing the touch target.
    const nodes=[...menu.querySelectorAll('[role=option]')];
@@ -96,11 +96,12 @@ export function attachRelatedCandidates(input,{lookup,enabled=()=>true,onOpen=()
    else{if(!h){h=d.createElement('div');h.className='crm-candidate-hint';menu.append(h);}h.textContent=hint;}
    signature=next;rows=options;return;
   }
+  if(floating&&dockInteraction&&!menu.hidden)return;
   signature=next;rows=options;active=-1;
   input.removeAttribute('aria-activedescendant');menu.replaceChildren();
   for(let i=0;i<rows.length;i++){
-   const choice=d.createElement(docked?'button':'div');choice.id=id+'-'+i;choice.role='option';choice.setAttribute('aria-selected','false');choice.textContent=rows[i].label;
-   if(docked){
+   const choice=d.createElement(docked||floating?'button':'div');choice.id=id+'-'+i;choice.role='option';choice.setAttribute('aria-selected','false');choice.textContent=rows[i].label;
+   if(docked||floating){
     choice.type='button';choice.tabIndex=-1;
     choice.addEventListener('mousedown',e=>e.preventDefault());
     // Keep the row in place until the native click is delivered. Selecting on
@@ -141,8 +142,13 @@ export function attachRelatedCandidates(input,{lookup,enabled=()=>true,onOpen=()
   }
  };
  const type=()=>{if(!picking&&!composing)open();};
- const blur=()=>{clearTimeout(blurTimer);if(forcedOpen||docked&&dockInteraction)return;if((inline||bounded)&&outsidePointer)blurTimer=setTimeout(()=>{outsidePointer=false;if(!focus())close();},350);else close();};
- menu.addEventListener('pointerdown',()=>{if(docked)dockInteraction=true;},{capture:true});
+ const blur=()=>{clearTimeout(blurTimer);if(forcedOpen||(docked||floating)&&dockInteraction)return;if((inline||bounded)&&outsidePointer)blurTimer=setTimeout(()=>{outsidePointer=false;if(!focus())close();},350);else close();};
+ menu.addEventListener('pointerdown',e=>{if(docked||floating&&e.target.closest('[role=option]')){clearTimeout(pressTimer);dockInteraction=true;}},{capture:true});
+ if(floating){
+  const release=delay=>{clearTimeout(pressTimer);pressTimer=setTimeout(()=>{dockInteraction=false;if(focus())update();else close();},delay);};
+  menu.addEventListener('pointerup',()=>release(350));
+  menu.addEventListener('pointercancel',()=>release(0));
+ }
  const begin=()=>{composing=true;close();};
  const end=()=>{composing=false;type();};
  const isOutside=e=>{const path=e.composedPath();return !path.includes(input)&&!path.includes(menu)&&!path.includes(toggle);};
@@ -176,7 +182,11 @@ export function attachRelatedCandidates(input,{lookup,enabled=()=>true,onOpen=()
  let viewport;
  try{const win=d.defaultView;viewport=(win.frameElement?win.parent:win).visualViewport;}catch{}
  if(bounded)viewport?.addEventListener('resize',place);
+ if(floating){
+  viewport?.addEventListener('scroll',place);
+  d.defaultView?.addEventListener('scroll',place,true);
+ }
  d.addEventListener('pointerdown',outside,true);d.addEventListener('click',afterClick,true);
  Object.entries({role:'combobox','aria-autocomplete':'list','aria-expanded':'false','aria-controls':id,autocomplete:'off'}).forEach(([k,v])=>input.setAttribute(k,v));
- return {refresh:update,close,dispose(){close();for(const [name,fn] of [['focus',open],['click',open],['blur',blur],['input',type],['keydown',keys],['compositionstart',begin],['compositionend',end]])input.removeEventListener(name,fn);d.removeEventListener('pointerdown',outside,true);d.removeEventListener('click',afterClick,true);clearTimeout(blurTimer);if(bounded)viewport?.removeEventListener('resize',place);toggle?.remove();menu.remove();}};
+ return {refresh:update,close,dispose(){close();for(const [name,fn] of [['focus',open],['click',open],['blur',blur],['input',type],['keydown',keys],['compositionstart',begin],['compositionend',end]])input.removeEventListener(name,fn);d.removeEventListener('pointerdown',outside,true);d.removeEventListener('click',afterClick,true);clearTimeout(blurTimer);if(bounded)viewport?.removeEventListener('resize',place);if(floating){viewport?.removeEventListener('scroll',place);d.defaultView?.removeEventListener('scroll',place,true);}toggle?.remove();menu.remove();}};
 }
