@@ -68,9 +68,10 @@ export function partLinksStore({db,sdk,access,stillValid}){
    return {rev:before.rev+1,state:after};
   });
  }
- async function addMissing(customerId,rows){
+ async function addMissing(customerId,rows,{respectUnitAliases=false,adminOnly=false}={}){
   if(!Array.isArray(rows)||!rows.length||rows.length>100)throw Error('每批最多核對 100 筆。');
   const c=await access();guard(c,true);
+  if(adminOnly&&c.role!=='ADMIN')throw Error('沒有批次帶入權限');
   const target=ref(c,customerId);
   const aliasKey=v=>String(v??'').normalize('NFKC').trim().toLocaleUpperCase('zh-TW');
   return sdk.runTransaction(db,async tx=>{
@@ -78,7 +79,7 @@ export function partLinksStore({db,sdk,access,stillValid}){
    const before=dataRead(c,customerId,snap);let after=before.state,added=0,skipped=0;
    for(const row of rows){
     if(row?.customerId!==customerId||row.unitId!==null)throw Error('只可帶入本客戶的共用對照。');
-    if(after.parts.some(r=>r.id===row.id||r.unitId===null&&aliasKey(r.customerPart)===aliasKey(row.customerPart))){skipped++;continue;}
+    if(after.parts.some(r=>r.id===row.id||(respectUnitAliases||r.unitId===null)&&aliasKey(r.customerPart)===aliasKey(row.customerPart))){skipped++;continue;}
     after=savePartLink(after,row,null);added++;
    }
    if(!added)return {rev:before.rev,state:after,added,skipped};

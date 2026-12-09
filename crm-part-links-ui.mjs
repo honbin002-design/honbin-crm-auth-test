@@ -1,13 +1,15 @@
+import {previewAllPartLinks,applyAllPartLinks} from './crm-part-links-bulk.mjs?v=20261209-partBulk1';
 import {attachRelatedCandidates,rankedCandidates,shortBusinessName} from './crm-related-candidates.mjs?v=20261208-lotNextBalance1';
 // Isolated presentation candidate. Host supplies an authorized, stable-ID customer
 // directory and a verified internal item picker; neither names nor display codes
 // are treated as durable customer/item IDs.
-export function mountPartLinks(root,{customers,itemsFor,read,save,canEdit,seedFor=null,addMissing=null,newId=()=>crypto.randomUUID(),confirmDiscard=()=>confirm('有未儲存的內容，要放棄這次修改嗎？')}){
+export function mountPartLinks(root,{customers,itemsFor,read,save,canEdit,bulk=null,seedFor=null,addMissing=null,newId=()=>crypto.randomUUID(),confirmDiscard=()=>confirm('有未儲存的內容，要放棄這次修改嗎？')}){
  const doc=root.ownerDocument;
  const el=(tag,t='')=>{const n=doc.createElement(tag);n.textContent=t;return n;};
  const select=(name,choices)=>{const n=el('select');n.setAttribute('aria-label',name);for(const [value,t] of choices){const o=el('option',t);o.value=value;n.append(o);}return n;};
  const field=(name,value='')=>{const n=el('input');n.setAttribute('aria-label',name);n.placeholder=name;n.value=value;return n;};
  const button=(t,action)=>{const n=el('button',t);n.type='button';n.addEventListener('click',action);return n;};
+ let bulkWriting=false;
  let customer='',kind='part',data={units:[],parts:[]},ticket=0,loaded=false,editing=null,busy=false,dirty=false,disposed=false,skuCombo=null;
  const customerDirectory=new Map(customers.map(x=>[x.id,x]));
  const customerSearch=field('客戶');customerSearch.type='search';customerSearch.placeholder='輸入客戶名稱或簡稱';
@@ -35,7 +37,60 @@ export function mountPartLinks(root,{customers,itemsFor,read,save,canEdit,seedFo
   el('p','先選客戶，再查品號。不分課別或廠區時，直接新增品號對照，選「全客戶共用」即可。'),
   el('p','同一客戶有一課、二課或不同廠區時，先到「課別／廠區」新增，再把品號對照指定給該課別或廠區。'));
  work.append(controls,hint,actions,search,form,list,advanced);
- root.replaceChildren(customerField,message,work,help);form.hidden=true;
+ const bulkPanel=el('div'),bulkMessage=el('p'),bulkPreview=el('div');
+ bulkPanel.className='part-actions';bulkPanel.hidden=!bulk?.allowed();bulkMessage.className='hint';bulkMessage.setAttribute('role','status');bulkMessage.setAttribute('aria-live','polite');
+ bulkPreview.hidden=true;
+ let bulkTicket=0,preview=null;
+ const globalPreview=button('預覽全部本機舊對照',()=>void stageAll());
+ const cancelAll=button('取消批次',()=>{if(!bulkWriting){++bulkTicket;preview=null;bulkPreview.hidden=true;bulkPreview.replaceChildren();bulkMessage.textContent='';globalPreview.disabled=false;}});
+ bulkPanel.append(globalPreview,bulkMessage);
+ root.replaceChildren(customerField,bulkPanel,bulkPreview,message,work,help);form.hidden=true;
+ const bulkAllowed=()=>!disposed&&!!bulk?.allowed();
+ const fingerprint=c=>c.revision??JSON.stringify(c.seedLinks||[]);
+ async function stageAll(){
+   if(!bulkAllowed()||busy||bulkWriting||!canLeave())return;
+   closeEditor();resetSeed();
+   preview=null;const step=++bulkTicket,live=()=>step===bulkTicket&&bulkAllowed();
+   globalPreview.disabled=true;bulkPreview.hidden=false;bulkPreview.replaceChildren(cancelAll);bulkMessage.textContent='正在取用本機對照…';
+   try{
+    const source=await bulk.catalog();if(!live())return;
+    const plan=await previewAllPartLinks({catalog:source,read,allowed:live,onProgress:(n,total)=>{if(live())bulkMessage.textContent='核對既有對照：'+n+'／'+total+' 位客戶。';}});
+    if(!live())return;
+    preview={plan,key:fingerprint(source),step};
+    const t=plan.tally;
+    const explanation=el('p','預覽：'+t.customers+' 位客戶，可新增 '+t.eligible+' 筆。已有 '+t.already+' 筆、衝突 '+t.conflicts+' 筆、本機未能對上 '+t.sourceSkipped+' 筆、暫時無法核對 '+t.readFailed+' 筆。');
+    explanation.setAttribute('role','status');
+    const details=el('details'),reasons=el('ul');
+    details.append(el('summary','查看未帶入原因'));
+    for(const it of plan.issues.slice(0,120))reasons.append(el('li',it.name+'：'+(it.kind==='conflict'?(it.code||'品號')+' 有不同對應，保留原資料':'暫時無法核對 '+it.count+' 筆，這次不帶入')));
+    if(plan.issues.length>120)reasons.append(el('li','另外 '+(plan.issues.length-120)+' 個項目保留不寫，可到個別客戶核對。'));
+    if(t.sourceSkipped)reasons.append(el('li','本機有 '+t.sourceSkipped+' 筆無法唯一對上客戶或品項，先略過。'));
+    details.append(reasons);details.hidden=!reasons.childNodes.length;
+    const confirmAll=button('確認帶入 '+t.eligible+' 筆',()=>void commitAll());
+    confirmAll.disabled=!t.eligible;bulkPreview.replaceChildren(explanation,details,
+      el('p','確認後會寫進目前的共用記事簿，成員可查看。只新增，不覆蓋，不帶價格。'),cancelAll,confirmAll);
+    bulkMessage.textContent='尚未寫入共用記事簿。';
+   }catch(e){if(live()){bulkMessage.textContent='無法完成預覽，未寫入任何對照。'+String(e?.message||'');bulkPreview.hidden=true;}}
+   finally{if(live())globalPreview.disabled=false;}
+ }
+ async function commitAll(){
+   const selected=preview;
+   if(!selected||!bulkAllowed()||busy||bulkWriting||!canLeave())return;
+   preview=null;bulkWriting=true;busy=true;closeEditor();resetSeed();
+   customerSearch.disabled=true;globalPreview.disabled=true;
+   bulkPreview.replaceChildren();bulkMessage.textContent='正在重新確認本機主資料及權限…';
+   try{
+    const now=await bulk.catalog();
+    if(!bulkAllowed())throw Error('已離開品號對照。');
+    if(fingerprint(now)!==selected.key){bulkMessage.textContent='本機對照已變更，請重新預覽。未寫入。';return;}
+    const result=await applyAllPartLinks({preview:selected.plan,addMissing:bulk.addMissing,allowed:bulkAllowed,onProgress:r=>{bulkMessage.textContent='已核對 '+r.processed+'／'+selected.plan.tally.eligible+' 筆。';}});
+    if(!bulkAllowed())return;
+    const msg='已新增 '+result.added+' 筆。'+(result.skippedAtWrite?'確認時已有對照或出現衝突 '+result.skippedAtWrite+' 筆，未覆蓋。':'')+
+      (result.stopped?'已暫停：尚未處理 '+result.remaining+' 筆'+(result.unconfirmed?'，另有 '+result.unconfirmed+' 筆結果未確認':'')+'。請重新預覽核對後再試。':'');
+    bulkMessage.textContent=msg;if(customer)void reload();
+   }catch(e){if(bulkAllowed())bulkMessage.textContent='本輪未能完成。請重新預覽核對。'+String(e?.message||'');}
+   finally{bulkWriting=false;busy=false;customerSearch.disabled=false;globalPreview.disabled=false;bulkPreview.hidden=true;}
+ }
  const customerRows=customers.map(x=>({value:x.id,label:shortBusinessName(x.name)===x.name?x.name:(shortBusinessName(x.name)+'｜'+x.name),keys:[x.name,shortBusinessName(x.name)]}));
  const customerCombo=attachRelatedCandidates(customerSearch,{dock,bounded:true,enabled:()=>!disposed&&!busy,
    lookup:q=>rankedCandidates(customerRows,q,18),onPick:item=>{
@@ -177,5 +232,5 @@ export function mountPartLinks(root,{customers,itemsFor,read,save,canEdit,seedFo
  }
  search.oninput=render;
  toggleEditButtons();render();show(customers.length?'輸入客戶名稱，再直接點候選。':'這台手機沒有可用的客戶。請先匯入成員主資料，再回來。');
- return Object.freeze({canClose:canLeave,dispose(){disposed=true;++ticket;customerCombo.dispose();closeEditor();}});
+ return Object.freeze({canClose:canLeave,dispose(){disposed=true;++ticket;++bulkTicket;preview=null;customerCombo.dispose();closeEditor();}});
 }

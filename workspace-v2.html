@@ -684,7 +684,7 @@ html.quick-note #localNoteForm>label:has(#localNoteFile){display:none}
   <button data-settings-section="backup" type="button">備份與還原 ＞</button>
  </nav>
  <button id="backSettingsMenu" type="button" class="alt" hidden>〈 返回共用雲端設定</button>
- <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/09 · partPicker1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
+ <div id="cloudLocalVersion" class="panel" hidden><h2>離線與版本</h2><p id="crmReleaseVersion">工作區版本：2026/12/09 · partBulk1</p><p id="crmHostReleaseVersion" hidden></p><p>已讀資料可離線查閱，保留時間與裝置剩餘容量會影響可見範圍。</p><p>本機用量為裝置估算，不是 Firebase 帳單。</p></div>
  <div class="workspace-setting-links"><button id="openWorkOverview" class="alt" type="button" hidden>已讀總覽／快搜</button><button id="jumpPhoneNotificationSettings" class="alt" type="button" hidden>手機通知設定</button></div><details class="panel" id="quickNotePreference" hidden><summary>快速記事偏好</summary><label>預設儲存位置<select id="defaultQuickNoteLocation"></select></label></details><details class="panel" id="migrationTools" hidden><summary>舊版移轉與備份驗證</summary><p class="hint" id="backupSignInHint">請先登入並連線，確認身分後再匯出或校驗。</p><button type="button" class="alt" id="fullCRMBackup" disabled>一鍵移轉備份</button><label>驗證備份檔<input id="verifyCRMBackup" type="file" disabled accept=".json,application/json" multiple></label></details>
   <details class="panel" id="localHealthPanel" hidden>
    <summary>本機狀態與顯示設定</summary>
@@ -2482,7 +2482,7 @@ async function readPartMaster(){
  return window.parent.honbinPartMaster(window);
 }
 async function partLinkCore(){
- if(!partLinkClient)partLinkClient=import('./crm-part-links-store.mjs?v=20261208-partLinks1').then(m=>
+ if(!partLinkClient)partLinkClient=import('./crm-part-links-store.mjs?v=20261209-partBulk1').then(m=>
   m.partLinksStore({db,sdk,access:partLinkAccess,stillValid:currentPartLinkSession})).catch(e=>{partLinkClient=null;throw e;});
  return partLinkClient;
 }
@@ -2508,14 +2508,28 @@ async function openPartLinkPanel(){
  $('partLinkPanel').hidden=false;msg.hidden=false;msg.textContent='正在核對品號對照…';
  const active=()=>own===partLinkEpoch&&partLinkAllowed()&&lastAppTab==='Part'&&!$('partLinkPanel').hidden;
  try{
-  const [catalog,ac,client,ui]=await Promise.all([readPartMaster(),partLinkAccess(),partLinkCore(),import('./crm-part-links-ui.mjs?v=20261209-partPicker1')]);
+  const [catalog,ac,client,ui]=await Promise.all([readPartMaster(),partLinkAccess(),partLinkCore(),import('./crm-part-links-ui.mjs?v=20261209-partBulk1')]);
   if(!active())return;
   if(!ac||!currentPartLinkSession(ac))throw Error('未能核對此記事簿的授權。');
   partLinkView=ui.mountPartLinks($('partLinkMount'),{customers:catalog.customers,itemsFor:async()=>catalog.items,
    read:id=>{if(!active())throw Error('已離開品號對照。');return client.read(id);},
    save:(kind,row,rev)=>{if(!active())throw Error('已離開品號對照。');return client.save(kind,row,rev);},
    seedFor:id=>catalog.seedLinks.filter(x=>x.customerId===id),addMissing:(id,rows)=>{if(!active())throw Error('已離開品號對照。');return client.addMissing(id,rows);},
-   canEdit:()=>active()&&currentPartLinkSession(ac)&&['ADMIN','EDITOR'].includes(ac.role)});
+   canEdit:()=>active()&&currentPartLinkSession(ac)&&['ADMIN','EDITOR'].includes(ac.role),
+   bulk:{
+    allowed:()=>active()&&currentPartLinkSession(ac)&&ac.role==='ADMIN',
+    catalog:async()=>{
+      const fresh=await readPartMaster();
+      if(!active()||!currentPartLinkSession(ac)||ac.role!=='ADMIN')throw Error('目前無法核對管理者權限。');
+      return fresh;
+    },
+    addMissing:async(id,rows)=>{
+      if(!active()||!currentPartLinkSession(ac)||ac.role!=='ADMIN')throw Error('目前無法核對管理者權限。');
+      const live=await partLinkAccess();
+      if(!live||live.role!=='ADMIN'||!active()||!currentPartLinkSession(live))throw Error('管理者權限已變更。');
+      return client.addMissing(id,rows,{respectUnitAliases:true,adminOnly:true});
+    }
+   }});
   msg.hidden=!catalog.unresolvedCustomers;msg.textContent=catalog.unresolvedCustomers?'有 '+catalog.unresolvedCustomers+' 筆主客戶無法唯一辨識，暫不帶入。':'';
  }catch(err){if(active())msg.textContent=err?.message||'目前無法讀取品號對照。';}
  return active();
