@@ -13,6 +13,40 @@ const required=[
  'TEST_VAPID_PRIVATE_KEY','TEST_PUSH_CONTACT','TEST_PUSH_START_ISO'
 ];
 const now=()=>Date.now();
+const taipeiClock=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+const bedtimeMs=23*60*60*1000;
+// Apple request timeout stays 12 seconds. Reserve 15 seconds, conservatively,
+// for the request and processing before the provider starts counting its TTL.
+const dispatchMarginMs=15000;
+const eventMaxAgeMs=15*60*1000;
+const budgetYield=Symbol('CRM_PHONE_PUSH_BUDGET_YIELD');
+const quietStop=Symbol('CRM_PHONE_PUSH_QUIET_STOP');
+function openingMs(value='11:00'){
+ if(!/^(?:[01]\d|2[0-2]):[0-5]\d$/.test(value))throw Error('INVALID_TAIPEI_PUSH_OPENING_STOP');
+ const [h,m]=value.split(':').map(Number);
+ return (h*60+m)*60*1000;
+}
+function taipeiMoment(time){
+ if(!Number.isSafeInteger(time)||time<0)throw Error('INVALID_TAIPEI_PUSH_CLOCK_STOP');
+ const parts=Object.fromEntries(taipeiClock.formatToParts(time).map(({type,value})=>[type,value]));
+ const ms=(Number(parts.hour)*3600+Number(parts.minute)*60+Number(parts.second))*1000+time%1000;
+ return {date:parts.year+'-'+parts.month+'-'+parts.day,ms};
+}
+function phoneTiming(time,open){
+ const {ms}=taipeiMoment(time);
+ const ttl=Math.min(3600,Math.floor((bedtimeMs-ms-dispatchMarginMs)/1000));
+ return ms>=open&&ttl>=1?{ttl}:null;
+}
+function withinPhoneDay(eventTime,runTime,open){
+ const event=taipeiMoment(eventTime),current=taipeiMoment(runTime);
+ if(eventTime>runTime)throw Error('INVALID_FUTURE_PUSH_EVENT_TIME_STOP');
+ return runTime-eventTime<=eventMaxAgeMs&&event.date===current.date&&event.ms>=open&&event.ms<bedtimeMs;
+}
+function requirePhoneWindow(time,open){
+ const timing=phoneTiming(time,open);
+ if(!timing)throw Object.assign(Error('CRM_PHONE_PUSH_QUIET_STOP'),{[quietStop]:true});
+ return timing;
+}
 // The public CRM sender switch is a second, independently deployable kill
 // switch. Any fetch failure or key/config mismatch must STOP before Firebase.
 async function verifiedPublicActivation(publicVapidKey){
@@ -39,6 +73,8 @@ async function main(){
   console.log('SAFE_HOLD: push sender disabled; no Firebase connection or delivery');
   return;
  }
+ const open=openingMs();
+ requirePhoneWindow(now(),open); // no Firebase or public config fetch after cutoff
  for(const key of required)if(!process.env[key])throw Error('MISSING_SECRET_OR_CONFIG_'+key);
  const activation=Date.parse(process.env.TEST_PUSH_START_ISO);
  if(!Number.isFinite(activation)||activation>now())throw Error('INVALID_ACTIVATION_TIME');
@@ -106,7 +142,7 @@ async function main(){
   const fresh=await ref.get();
   return fresh.exists&&notificationEventStillRelevant(event,fresh.data(),uid);
  }
- async function sendEvent(event){
+ async function sendEvent(event,eventTime){
   for(const uid of event.recipients){
    // Revoking the author or completer must stop an old event from
    // notifying any former group relationship as well as the recipient.
@@ -121,7 +157,7 @@ async function main(){
     // A live ACL probe is a synthetic, never-deliverable entry. Do not send to
     // it even if a network failure prevented the owner-only cleanup.
     if(device.id.startsWith('probe_'))continue;
-    if(deliveriesThisRun>=30)throw Error('PUSH_RUN_DELIVERY_BUDGET_STOP');
+    if(!withinPhoneDay(eventTime,now(),open))return;
     // Membership can be revoked while this job is processing other devices.
     if(!await approved(uid)||!await approved(event.actorUid)||
       !await stillMember(event.payload.groupId,uid)||
@@ -130,12 +166,14 @@ async function main(){
     const subscription=device.data();
     if(!appleEndpoint(subscription.endpoint)||!subscription.p256dh||
       !subscription.auth)continue;
+    requirePhoneWindow(now(),open); // avoid making an unnecessary delivery claim
     const id=digest(event.eventId+':'+uid+':'+device.id);
     const receipt=db.collection('notificationDeliveryLedger').doc(id);
     const claimed=await db.runTransaction(async tx=>{
      const prior=await tx.get(receipt);
      const data=prior.exists?prior.data():null;
-     if(data?.status==='SENT')return false;
+     if(data?.status==='SENT'||data?.status==='SKIPPED_QUIET'||data?.status==='SKIPPED_STALE')return false;
+     if(deliveriesThisRun>=30)throw Object.assign(Error('PUSH_RUN_DELIVERY_BUDGET_YIELD'),{[budgetYield]:true});
      if(data?.status==='SENDING'&&now()-(tsMillis(data.claimedAt))<20*60*1000)
       throw Error('PUSH_DELIVERY_IN_PROGRESS_STOP');
      if((data?.attempts||0)>=3)throw Error('PUSH_DELIVERY_RETRIES_EXHAUSTED');
@@ -169,14 +207,27 @@ async function main(){
      const summary=[record.title,previewContent].filter(x=>typeof x==='string')
       .join(' · ').split('\n').filter(line=>!line.startsWith('📎 CRM附件 ')&&!line.startsWith('📷')).join(' ');
      payload.preview=summary.replace(/[\u0000-\u001f]/g,' ').slice(0,160);
+     // Compute immediately before issuing the provider request, with no awaits in between.
+     const dispatchAt=now();
+     const timing=phoneTiming(dispatchAt,open);
+     if(!timing){
+      await receipt.update({status:'SKIPPED_QUIET',skippedAt:FieldValue.serverTimestamp()});
+      throw Object.assign(Error('CRM_PHONE_PUSH_QUIET_STOP'),{[quietStop]:true});
+     }
+     const freshTtl=Math.floor((eventMaxAgeMs-(dispatchAt-eventTime)-dispatchMarginMs)/1000);
+     if(!withinPhoneDay(eventTime,dispatchAt,open)||freshTtl<1){
+      await receipt.update({status:'SKIPPED_STALE',skippedAt:FieldValue.serverTimestamp()});
+      continue;
+     }
      const response=await webpush.sendNotification({
       endpoint:subscription.endpoint,
       keys:{p256dh:subscription.p256dh,auth:subscription.auth}
-     },JSON.stringify(payload),{TTL:3600,urgency:'high',timeout:12000});
+     },JSON.stringify(payload),{TTL:Math.min(timing.ttl,freshTtl),urgency:'high',timeout:12000});
      if(response?.statusCode!==201&&response?.statusCode!==202)
       throw Object.assign(Error('APPLE_PUSH_NOT_ACCEPTED'),{statusCode:Number(response?.statusCode)||0});
      await receipt.update({status:'SENT',sentAt:FieldValue.serverTimestamp()});
     }catch(err){
+     if(err?.[quietStop])throw err;
      const status=Number(err.statusCode)||0;
      await receipt.update({status:'FAILED',failedAt:FieldValue.serverTimestamp(),
       httpStatus:status});
@@ -202,6 +253,7 @@ async function main(){
   {kind:'SHARED_NOTE_CREATED',collection:'notes',field:'createdAt'}
  ];
  for(const stream of streams){
+  requirePhoneWindow(now(),open);
   const checkpoint=db.collection('notificationSenderCursors').doc(stream.kind);
   const last=await checkpoint.get();
   if(last.exists&&last.data().activation!==process.env.TEST_PUSH_START_ISO)
@@ -221,10 +273,13 @@ async function main(){
   }
   const batch=await query.get();
   for(const doc of batch.docs){
+   const at=now();requirePhoneWindow(at,open);
+   const time=doc.get(stream.field);
+   if(typeof time?.toMillis!=='function'||time.toMillis()<activation)throw Error('INVALID_EVENT_TIME_STOP');
    const groupRef=doc.ref.parent.parent;
    if(!groupRef||groupRef.parent.id!=='groups')throw Error('INVALID_EVENT_PATH');
-   const live=await groupRef.get();
-   if(live.exists){
+   const live=withinPhoneDay(time.toMillis(),at,open)?await groupRef.get():null;
+   if(live?.exists){
     const group={id:groupRef.id,...live.data()};
     const memberBatch=await groupRef.collection('members').limit(31).get();
     if(memberBatch.size>30)throw Error('PUSH_GROUP_MEMBER_LIMIT_STOP');
@@ -236,11 +291,8 @@ async function main(){
      // Invalid/deleted state has no recipient; retain no private payload.
      console.error('TEST_PUSH_EVENT_SKIPPED',stream.kind);
     }
-    if(event)await sendEvent(event);
+    if(event)await sendEvent(event,time.toMillis());
    }
-   const time=doc.get(stream.field);
-   if(typeof time?.toMillis!=='function'||time.toMillis()<activation)
-    throw Error('INVALID_EVENT_TIME_STOP');
    await checkpoint.set({activation:process.env.TEST_PUSH_START_ISO,
     path:doc.ref.path,time,scannedAt:FieldValue.serverTimestamp()});
   }
@@ -248,11 +300,13 @@ async function main(){
  // Changed notes and orders use collection-scoped automatic indexing. A
  // bounded group list and one durable cursor per group avoid requiring a new
  // production collection-group index or re-reading old change events.
+ requirePhoneWindow(now(),open);
  const groupBatch=await db.collection('groups').orderBy(FieldPath.documentId()).limit(11).get();
  if(groupBatch.size>10)throw Error('PUSH_GROUP_COUNT_LIMIT_STOP');
  const legacy=await db.collection('notificationSenderCursors').doc('CHANGE_EVENT').get();
  if(legacy.exists)throw Error('LEGACY_CHANGE_CURSOR_MIGRATION_REQUIRED_STOP');
  for(const groupDoc of groupBatch.docs){
+  requirePhoneWindow(now(),open);
   if(!/^[A-Za-z0-9_-]+$/.test(groupDoc.id))throw Error('INVALID_PUSH_GROUP_ID_STOP');
   const checkpoint=db.collection('notificationSenderCursors').doc('CHANGE_EVENT_'+groupDoc.id);
   const last=await checkpoint.get();
@@ -270,8 +324,11 @@ async function main(){
   }
   const batch=await query.get();
   for(const doc of batch.docs){
-   const live=await groupDoc.ref.get();
-   if(live.exists){
+   const at=now();requirePhoneWindow(at,open);
+   const time=doc.get('changedAt');
+   if(typeof time?.toMillis!=='function'||time.toMillis()<activation)throw Error('INVALID_EVENT_TIME_STOP');
+   const live=withinPhoneDay(time.toMillis(),at,open)?await groupDoc.ref.get():null;
+   if(live?.exists){
     const group={id:groupDoc.id,...live.data()};
     const memberBatch=await groupDoc.ref.collection('members').limit(31).get();
     if(memberBatch.size>30)throw Error('PUSH_GROUP_MEMBER_LIMIT_STOP');
@@ -281,11 +338,8 @@ async function main(){
      itemId:doc.id,record:doc.data()})}catch{
      console.error('TEST_PUSH_EVENT_SKIPPED','CHANGE_EVENT');
     }
-    if(event)await sendEvent(event);
+    if(event)await sendEvent(event,time.toMillis());
    }
-   const time=doc.get('changedAt');
-   if(typeof time?.toMillis!=='function'||time.toMillis()<activation)
-    throw Error('INVALID_EVENT_TIME_STOP');
    await checkpoint.set({activation:process.env.TEST_PUSH_START_ISO,
     path:doc.ref.path,time,scannedAt:FieldValue.serverTimestamp()});
   }
@@ -293,6 +347,8 @@ async function main(){
  console.log('TEST_PUSH_SENDER_FINISHED_WITHOUT_EXPOSING_RECIPIENT_DATA');
 }
 main().catch(e=>{
+ if(e?.[quietStop]){console.log('SAFE_HOLD: outside Taipei phone notification window or cutoff reached');return;}
+ if(e?.[budgetYield]){console.log('SAFE_YIELD: delivery cap reached; last fully processed cursor preserved');return;}
  console.error('TEST_PUSH_SENDER_SAFE_STOP',String(e.message||'unknown'));
  process.exitCode=1;
 });
